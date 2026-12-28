@@ -11,6 +11,8 @@ const DIGITS: Readonly<Record<string, string>> = {
   "@": "a",
   $: "s",
 };
+// Tried beside DIGITS, not instead: in "fu9ck" the 9 only separates.
+const MORE_DIGITS: Readonly<Record<string, string>> = { ...DIGITS, "8": "b", "9": "g" };
 
 // Letters and zeros of other writing systems that look like Latin ones.
 const LOOKALIKES: Readonly<Record<string, string>> = Object.fromEntries(
@@ -241,36 +243,87 @@ function usesOneAlphabet(name: string, outsiders: readonly RegExp[]): boolean {
   return outsiders.some((outsider) => !outsider.test(small));
 }
 
-const spelledOf = (text: string): string =>
-  [...text].map((letter) => DIGITS[letter] ?? letter).join("");
+const spellingsOf = (text: string): string[] =>
+  [DIGITS, MORE_DIGITS].map((digits) =>
+    [...text].map((letter) => digits[letter] ?? letter).join(""),
+  );
 
-function mapLists(
-  lists: NameWordLists,
-  latin: (entry: string) => string,
-  native: (entry: string) => string,
-): NameWordLists {
-  return {
-    inside: lists.inside.map(latin),
-    words: lists.words.map(latin),
-    nativeInside: lists.nativeInside.map(native),
-    nativeWords: lists.nativeWords.map(native),
-  };
+// A word typed one letter at a time, as in "s h i t".
+function spelledOutOf(tokens: readonly string[]): string[] {
+  const joined = [""];
+  for (const token of tokens) {
+    if (codePointsOf(token) === 1) joined[joined.length - 1] += token;
+    else joined.push("");
+  }
+  return joined;
 }
 
-// `listed` is already in the form the name is read in here
-function containsListedWord(name: string, listed: NameWordLists): boolean {
+// Where camel case starts a new word, as in "ShitKing" or "SHITKing".
+const HUMP = /(?<=\p{Ll})(?=\p{Lu})|(?<=\p{Lu})(?=\p{Lu}\p{Ll})/gu;
+
+// Three or more of a letter in a row are stretching; keeping only three bounds backtracking.
+function cappedRuns(text: string): string {
+  let capped = "";
+  let previous = "";
+  let run = 0;
+  for (const letter of text) {
+    run = letter === previous ? run + 1 : 1;
+    previous = letter;
+    if (run <= 3) capped += letter;
+  }
+  return capped;
+}
+
+// For `cappedRuns` text: each letter as often as listed, or three times. Entries hold letters only,
+// so nothing needs escaping.
+function stretchableSource(entry: string): string {
+  const runs: { letter: string; length: number }[] = [];
+  for (const letter of entry) {
+    const last = runs.at(-1);
+    if (last?.letter === letter) last.length += 1;
+    else runs.push({ letter, length: 1 });
+  }
+  return runs
+    .map(({ letter, length }) => {
+      if (length === 1) return `${letter}(?:${letter}${letter})?`;
+      if (length === 2) return `${letter}${letter}${letter}?`;
+      return letter.repeat(3);
+    })
+    .join("");
+}
+
+type FoldedWordLists = {
+  readonly inside: readonly RegExp[];
+  readonly words: readonly RegExp[];
+  readonly nativeInside: readonly string[];
+  readonly nativeWords: readonly string[];
+};
+
+const foldedListsOf = (lists: NameWordLists): FoldedWordLists => ({
+  inside: lists.inside.map((entry) => new RegExp(stretchableSource(plainOf(entry)), "u")),
+  words: lists.words.map((entry) => new RegExp(`^${stretchableSource(plainOf(entry))}$`, "u")),
+  nativeInside: lists.nativeInside.map(nativeOf),
+  nativeWords: lists.nativeWords.map(nativeOf),
+});
+
+function containsListedWord(name: string, listed: FoldedWordLists): boolean {
   const plain = plainOf(name);
-  const letters = spelledOf(plain).replace(/\P{L}+/gu, "");
+  const letters = spellingsOf(plain).map((text) => cappedRuns(text.replace(/\P{L}+/gu, "")));
   const readings = readingsOf(name);
   const words = readings
+    .flatMap((text) => [text, text.replace(HUMP, " ")])
     .map(plainOf)
-    .flatMap((text) => [text, spelledOf(text)])
-    .flatMap((text) => text.split(/\P{L}+/u));
+    .flatMap((text) => [text, ...spellingsOf(text)])
+    .flatMap((text) => {
+      const tokens = text.split(/\P{L}+/u);
+      return [...tokens, ...spelledOutOf(tokens)];
+    })
+    .map(cappedRuns);
   const nativeLetters = nativeOf(name).replace(/[^\p{L}\p{M}]+/gu, "");
   const nativeWords = readings.flatMap((text) => nativeOf(text).split(/[^\p{L}\p{M}]+/u));
   return (
-    listed.inside.some((part) => letters.includes(part)) ||
-    listed.words.some((word) => words.includes(word)) ||
+    listed.inside.some((part) => letters.some((text) => part.test(text))) ||
+    listed.words.some((word) => words.some((text) => word.test(text))) ||
     listed.nativeInside.some((part) => nativeLetters.includes(part)) ||
     listed.nativeWords.some((word) => nativeWords.includes(word))
   );
@@ -280,17 +333,24 @@ function containsListedWord(name: string, listed: NameWordLists): boolean {
 // name is not normalized, so an accented or foreign letter stays the letter it is.
 const literalOf = (word: string): string => word.normalize("NFC").toLowerCase();
 
+const literalListsOf = (lists: NameWordLists): NameWordLists => ({
+  inside: lists.inside.map(literalOf),
+  words: lists.words.map(literalOf),
+  nativeInside: lists.nativeInside.map(literalOf),
+  nativeWords: lists.nativeWords.map(literalOf),
+});
+
 function containsLiteralWord(name: string, listed: NameWordLists): boolean {
   const lower = name.toLowerCase();
-  const letters = spelledOf(lower).replace(/\P{L}+/gu, "");
+  const letters = spellingsOf(lower).map((text) => text.replace(/\P{L}+/gu, ""));
   const readings = readingsOf(lower);
   const words = readings
-    .flatMap((text) => [text, spelledOf(text)])
+    .flatMap((text) => [text, ...spellingsOf(text)])
     .flatMap((text) => text.split(/\P{L}+/u));
   const nativeLetters = lower.normalize("NFC").replace(/[^\p{L}\p{M}]+/gu, "");
   const nativeWords = readings.flatMap((text) => text.normalize("NFC").split(/[^\p{L}\p{M}]+/u));
   return (
-    listed.inside.some((part) => letters.includes(part)) ||
+    listed.inside.some((part) => letters.some((text) => text.includes(part))) ||
     listed.words.some((word) => words.includes(word)) ||
     listed.nativeInside.some((part) => nativeLetters.includes(part)) ||
     listed.nativeWords.some((word) => nativeWords.includes(word))
@@ -355,12 +415,15 @@ export function createNameRules(options: NameRulesOptions): NameRules {
     nativeInside: given.nativeInside.filter(isNativeMatchable),
     nativeWords: given.nativeWords.filter(isNativeMatchable),
   };
-  const listed = mapLists(lists, plainOf, nativeOf);
-  const isLiteral = storedLists.matching === "literal";
-  const storedListed = isLiteral
-    ? mapLists(storedLists, literalOf, literalOf)
-    : mapLists(storedLists, plainOf, nativeOf);
-  const containsStoredWord = isLiteral ? containsLiteralWord : containsListedWord;
+  const listed = foldedListsOf(lists);
+  let containsStoredWord: (name: string) => boolean;
+  if (storedLists.matching === "literal") {
+    const literal = literalListsOf(storedLists);
+    containsStoredWord = (name) => containsLiteralWord(name, literal);
+  } else {
+    const folded = foldedListsOf(storedLists);
+    containsStoredWord = (name) => containsListedWord(name, folded);
+  }
   const outsiders = outsidersOf(alphabets);
   const allowed =
     allowedCharacters === undefined ? null : new RegExp(`^[${allowedCharacters}]*$`, "u");
@@ -441,7 +504,7 @@ export function createNameRules(options: NameRulesOptions): NameRules {
     lengthSchema: judged(z.string().overwrite(composed), lengthProblemOf),
     clip,
     isShowable: (storedName) =>
-      storedName.length <= maxInputUnits && !containsStoredWord(storedName, storedListed),
+      storedName.length <= maxInputUnits && !containsStoredWord(storedName),
     keyOf: (name) => nameKeyOf(name.slice(0, maxInputUnits)),
     unusableStoredEntries,
   };

@@ -11,8 +11,13 @@ import {
 } from "@apple/app-store-server-library";
 import { APPLE_ROOT_CA_G3 } from "./apple-root-ca.ts";
 import type { ProductKind } from "./catalog.ts";
-import { failure } from "./errors.ts";
-import type { AppleApiCredentials, AppleStoreSettings } from "./settings.ts";
+import { failure, httpStatusOf } from "./errors.ts";
+import {
+  type AppleApiCredentials,
+  type AppleStoreSettings,
+  appleCredentialsOf,
+  assertStoreSettings,
+} from "./settings.ts";
 import { appleGraceAwareExpiresAtMs, isSubscriptionActive } from "./subscription.ts";
 import type {
   PurchaseOutcome,
@@ -74,6 +79,43 @@ export function appleApiFor(
   );
 }
 
+// Apple's verifier caches checked certificate chains per instance.
+function oncePerEnvironment<T>(
+  create: (environment: StoreEnvironment) => T,
+): (environment: StoreEnvironment) => T {
+  const created = new Map<StoreEnvironment, T>();
+  return (environment) => {
+    const instance = created.get(environment) ?? create(environment);
+    created.set(environment, instance);
+    return instance;
+  };
+}
+
+export type AppleClients = {
+  readonly verifier?: AppleContext["verifier"] | undefined;
+  readonly api?: AppleContext["api"];
+};
+
+/** What every Apple check needs. Build it once and keep it. */
+export function createAppleContext(
+  apple: AppleStoreSettings,
+  acceptSandbox: boolean,
+  clients: AppleClients = {},
+): AppleContext {
+  assertStoreSettings({ apple, acceptSandbox });
+  const credentials = appleCredentialsOf(apple);
+  return {
+    bundleId: apple.bundleId,
+    acceptSandbox,
+    verifier: oncePerEnvironment(
+      clients.verifier ?? ((environment) => appleVerifierFor(apple, environment)),
+    ),
+    api:
+      clients.api ??
+      (credentials && ((environment) => appleApiFor(apple, credentials, environment))),
+  };
+}
+
 export type AppleDecoded<T> =
   { readonly ok: true; readonly value: T; readonly environment: StoreEnvironment } | StoreFailure;
 
@@ -86,6 +128,7 @@ const isFinalRejection = (error: unknown): error is VerificationException =>
 const UNKNOWN_TRANSACTION_ERRORS: ReadonlySet<number> = new Set([
   APIError.ORIGINAL_TRANSACTION_ID_NOT_FOUND,
   APIError.TRANSACTION_ID_NOT_FOUND,
+  APIError.INVALID_TRANSACTION_ID,
 ]);
 
 const isUnknownTransaction = (error: unknown): boolean =>
@@ -108,14 +151,15 @@ function appleFailure(error: unknown): StoreFailure {
   return failure("store_unavailable", error);
 }
 
-/** Production first, then the sandbox where accepted. */
+// Production first, then the sandbox where accepted.
+export const appleEnvironmentsOf = (context: AppleContext): readonly StoreEnvironment[] =>
+  context.acceptSandbox ? ["production", "sandbox"] : ["production"];
+
 export async function decodeApple<T>(
   context: AppleContext,
   decode: (verifier: AppleVerifier) => Promise<T>,
 ): Promise<AppleDecoded<T>> {
-  const environments: readonly StoreEnvironment[] = context.acceptSandbox
-    ? ["production", "sandbox"]
-    : ["production"];
+  const environments = appleEnvironmentsOf(context);
   let rejection: VerificationException | undefined;
   for (const environment of environments) {
     try {
@@ -226,6 +270,48 @@ export async function verifyApplePurchase(
       isConsumed: false,
     },
   };
+}
+
+// Sandbox purchases are unknown to production, and production refuses the key of an app that was
+// never released (401).
+const mayBeSandboxPurchase = (error: unknown): boolean =>
+  isUnknownTransaction(error) || httpStatusOf(error) === 401;
+
+// The id comes from the app and becomes part of the request path.
+const APPLE_TRANSACTION_ID = /^\d{1,32}$/;
+
+/** For an app that sends only the transaction id: asks Apple for the signed transaction first. */
+export async function verifyApplePurchaseById(
+  context: AppleContext,
+  transactionId: string,
+  productId: string,
+  kind: ProductKind,
+): Promise<PurchaseOutcome> {
+  if (!context.api) return failure("store_not_configured");
+  if (!APPLE_TRANSACTION_ID.test(transactionId)) return failure("apple_transaction_unknown");
+  let miss: StoreFailure | undefined;
+  for (const environment of appleEnvironmentsOf(context)) {
+    try {
+      const info = await context.api(environment).getTransactionInfo(transactionId);
+      if (info.signedTransactionInfo === undefined) return failure("apple_status_missing");
+      const outcome = await verifyApplePurchase(
+        context,
+        info.signedTransactionInfo,
+        productId,
+        kind,
+      );
+      // Another spelling of the id must not pass as a purchase of its own.
+      if (outcome.ok && outcome.purchase.transactionId !== transactionId) {
+        return failure("apple_transaction_unknown");
+      }
+      return outcome;
+    } catch (error) {
+      // After a 401 production has not looked, so a sandbox "unknown" must not settle it.
+      if (miss === undefined || !isUnknownTransaction(error)) miss = appleFailure(error);
+      if (!mayBeSandboxPurchase(error)) break;
+    }
+  }
+  return miss ?? failure("apple_transaction_unknown");
 }
 
 export async function appleSubscriptionState(

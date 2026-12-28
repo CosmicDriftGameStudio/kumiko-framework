@@ -4,10 +4,10 @@ import {
   type AppleApi,
   type AppleContext,
   type AppleVerifier,
-  appleApiFor,
   appleEnvironmentOf,
+  appleEnvironmentsOf,
   appleSubscriptionState,
-  appleVerifierFor,
+  createAppleContext,
   decodeTransaction,
   recheckApplePurchase,
   verifyApplePurchase,
@@ -29,13 +29,7 @@ import {
   recheckGooglePurchase,
   verifyGooglePurchase,
 } from "./google.ts";
-import {
-  appleCredentialsOf,
-  assertStoreSettings,
-  once,
-  type StartSetting,
-  type StoreSettings,
-} from "./settings.ts";
+import { assertStoreSettings, once, type StartSetting, type StoreSettings } from "./settings.ts";
 import type {
   FailureStatus,
   RecheckOutcome,
@@ -146,34 +140,6 @@ export type StoreEngineOptions = {
   readonly log?: PaymentLog | undefined;
 };
 
-// Apple's verifier caches checked certificate chains per instance.
-function oncePerEnvironment<T>(
-  create: (environment: StoreEnvironment) => T,
-): (environment: StoreEnvironment) => T {
-  const created = new Map<StoreEnvironment, T>();
-  return (environment) => {
-    const instance = created.get(environment) ?? create(environment);
-    created.set(environment, instance);
-    return instance;
-  };
-}
-
-function appleContextOf(settings: StoreSettings, clients: StoreClients): AppleContext | undefined {
-  const { apple } = settings;
-  if (!apple) return undefined;
-  const credentials = appleCredentialsOf(apple);
-  return {
-    bundleId: apple.bundleId,
-    acceptSandbox: settings.acceptSandbox,
-    verifier: oncePerEnvironment(
-      clients.appleVerifier ?? ((environment) => appleVerifierFor(apple, environment)),
-    ),
-    api:
-      clients.appleApi ??
-      (credentials && ((environment) => appleApiFor(apple, credentials, environment))),
-  };
-}
-
 function googleClientOf(
   { google }: StoreSettings,
   clients: StoreClients,
@@ -195,7 +161,12 @@ export function createStoreEngine(options: StoreEngineOptions) {
   const stores = once(() => {
     const settings = typeof options.settings === "function" ? options.settings() : options.settings;
     assertStoreSettings(settings);
-    const apple = appleContextOf(settings, clients);
+    const apple =
+      settings.apple &&
+      createAppleContext(settings.apple, settings.acceptSandbox, {
+        verifier: clients.appleVerifier,
+        api: clients.appleApi,
+      });
     const google = googleClientOf(settings, clients);
     return {
       acceptSandbox: settings.acceptSandbox,
@@ -461,21 +432,20 @@ export function createStoreEngine(options: StoreEngineOptions) {
       const api = apple?.api;
       if (!api) return undefined;
       const { acceptSandbox } = apple;
-      const environments: readonly StoreEnvironment[] = acceptSandbox
-        ? ["production", "sandbox"]
-        : ["production"];
-      return environments.map((environment) => async (sinceMs: number, nowMs: number) => {
-        try {
-          return await appleNotificationHistory(api(environment), sinceMs, nowMs);
-        } catch (error) {
-          // Apple's production refuses the key of every app that has never been released
-          if (environment === "production" && acceptSandbox && httpStatusOf(error) === 401) {
-            log.warn("Apple Production: 401, expected only before the app is released");
-            return [];
+      return appleEnvironmentsOf(apple).map(
+        (environment) => async (sinceMs: number, nowMs: number) => {
+          try {
+            return await appleNotificationHistory(api(environment), sinceMs, nowMs);
+          } catch (error) {
+            // Apple's production refuses the key of every app that has never been released
+            if (environment === "production" && acceptSandbox && httpStatusOf(error) === 401) {
+              log.warn("Apple Production: 401, expected only before the app is released");
+              return [];
+            }
+            throw storeRefusal(`Apple ${appleEnvironmentOf(environment)}`, error);
           }
-          throw storeRefusal(`Apple ${appleEnvironmentOf(environment)}`, error);
-        }
-      });
+        },
+      );
     },
     /** undefined without Google credentials */
     get googleVoidedPurchases() {

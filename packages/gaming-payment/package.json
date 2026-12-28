@@ -24,6 +24,10 @@
       "types": "./src/catalog.ts",
       "default": "./src/catalog.ts"
     },
+    "./stores": {
+      "types": "./src/stores.ts",
+      "default": "./src/stores.ts"
+    },
     "./testing": {
       "types": "./src/testing.ts",
       "default": "./src/testing.ts"
@@ -66,6 +70,10 @@
       "./catalog": {
         "types": "./dist/catalog.d.ts",
         "default": "./dist/catalog.js"
+      },
+      "./stores": {
+        "types": "./dist/stores.d.ts",
+        "default": "./dist/stores.js"
       },
       "./testing": {
         "types": "./dist/testing.d.ts",

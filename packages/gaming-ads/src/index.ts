@@ -3,6 +3,7 @@ export {
   type AdmobSsvVerifier,
   createAdmobSsvVerifier,
 } from "./admob-ssv.ts";
+export { readSignedCallbackParams } from "./callback-route.ts";
 export { type GrantedEventPayload, grantedEventSchema } from "./claim-grant.ts";
 export { GRANTED_EVENT_QN } from "./constants.ts";
 export {

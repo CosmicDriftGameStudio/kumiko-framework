@@ -8,6 +8,30 @@ Rewarded video ads for games and apps built with [Kumiko](https://github.com/Cos
 bun add @cosmicdrift/kumiko-gaming-ads
 ```
 
+## Only the callback check
+
+Take `createAdReward` (below) when claims, limits and the callback route may run the way this package
+does them. A game with its own callback route checks the signature with `createAdmobSsvVerifier` and
+reads the parameters with `readSignedCallbackParams`:
+
+```ts illustration
+import {
+  createAdmobSsvVerifier,
+  readSignedCallbackParams,
+} from "@cosmicdrift/kumiko-gaming-ads";
+
+// No settings needed: without a fetcher of your own, Google's public keys are downloaded.
+const verifier = createAdmobSsvVerifier({ fetchVerifierKeys: undefined });
+const checked = await verifier.verifyRequest(request.url);
+if (checked.verdict !== "valid") return refuse(checked.verdict);
+const params = readSignedCallbackParams(checked.signedContent);
+if (params === undefined) return refuse("ambiguous");
+```
+
+Read only these parameters, never those of the raw URL: it can be re-encoded to split differently.
+`undefined` means a part without a name or a repeated name. Check `ad_unit` against your own units,
+since any AdMob publisher can produce validly signed callbacks.
+
 ## One description of your placements
 
 Server and app import the same value. `./contract` is plain data and names, without anything that runs on a server.

@@ -416,3 +416,115 @@ describe("input a client controls", () => {
     expect(rules.check(`   bob   `)).toMatchObject({ isAllowed: true, name: "bob" });
   });
 });
+
+describe("disguised spellings", () => {
+  test.each(["fuuuck", "shiiit", "Fuuuuuuck", "niiigggger", "f u u u c k", "Shiiit King"])(
+    "a stretched listed word is refused: %s",
+    (name) => {
+      expect(isNameAllowed(name)).toBe(false);
+    },
+  );
+
+  // "fuuck" stays allowed because doubled letters are ordinary in names; only three in a row count
+  // as stretching.
+  test.each(["Hoooligan", "Coool", "Aaaron", "Shiiitake", "Essex", "Annnna", "fuuck"])(
+    "stays allowed: %s",
+    (name) => {
+      expect(isNameAllowed(name)).toBe(true);
+    },
+  );
+
+  test.each(["8itch", "ni99er", "Ni9ger", "8lyat", "fu9ck", "Fuck89"])(
+    "8 and 9 can stand for b and g, or separate letters as before: %s",
+    (name) => {
+      expect(isNameAllowed(name)).toBe(false);
+    },
+  );
+
+  test.each(["Agent89", "Player98", "Max1989", "8ball", "Gamer99"])("stays allowed: %s", (name) => {
+    expect(isNameAllowed(name)).toBe(true);
+  });
+
+  test.each([
+    "s_h_i_t",
+    "S.h.1.t",
+    "a d m i n",
+    "xx s h i t",
+    "ShitKing",
+    "shit_king",
+    "Shit42",
+    "Sh1tKing",
+    "SHITKing",
+    "KingShit",
+    "太郎ShitKing",
+  ])("a short listed word spelled out or set off as a word is refused: %s", (name) => {
+    expect(isNameAllowed(name)).toBe(false);
+  });
+
+  // "shitking" and "Shitking" stay allowed because without a visible boundary they cannot be told
+  // apart from Shitake or Matsushita.
+  test.each([
+    "Shitake",
+    "Shiitake",
+    "Matsushita",
+    "MatsuShita",
+    "Essex",
+    "EssexBoy",
+    "Wickham",
+    "ScunthorpeFC",
+    "J.R.R. Tolkien",
+    "shitking",
+    "Shitking",
+  ])("stays allowed: %s", (name) => {
+    expect(isNameAllowed(name)).toBe(true);
+  });
+
+  test.each([
+    "Wichser",
+    "W1chs3r",
+    "Wixxer",
+    "Wixer",
+    "Fick dich",
+    "FickDich",
+    "Ficker",
+    "Arschficker",
+    "Mutterficker",
+    "Arsch",
+    "Arschgeige",
+    "Schlampe",
+    "Hure",
+    "Nutte",
+    "Missgeburt",
+    "Mißgeburt",
+    "Schwuchtel",
+    "Schwanzlutscher",
+    "Drecksau",
+    "Spast",
+    "Spasti",
+    "Scheiße",
+    "Scheisse",
+    "Neger",
+    "Kanake",
+    "Bastard",
+    "Sieg Heil",
+  ])("a German insult is refused: %s", (name) => {
+    expect(isNameAllowed(name)).toBe(false);
+  });
+
+  // Surnames and words that contain an insult, so those entries only count as a word of their own.
+  test.each([
+    "Fickert",
+    "Fickenscher",
+    "Marschner",
+    "Hurel",
+    "Nutter",
+    "Schlamperl",
+    "Spastowski",
+    "Negerin",
+    "Scheisser",
+    "Wichmann",
+    "Arschavin",
+  ])("stays allowed: %s", (name) => {
+    expect(isNameAllowed(name)).toBe(true);
+  });
+});

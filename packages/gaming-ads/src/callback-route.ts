@@ -26,7 +26,7 @@ const callbackParamsSchema = z.object({
  * without a name is ambiguous and yields undefined: the signature covers the decoded text, so
  * an encoded `&` inside a value would otherwise let two readers see different parameters.
  */
-function parseSignedContent(signedContent: string): Map<string, string> | undefined {
+export function readSignedCallbackParams(signedContent: string): Map<string, string> | undefined {
   const params = new Map<string, string>();
   for (const part of signedContent.split("&")) {
     const separator = part.indexOf("=");
@@ -123,7 +123,7 @@ export function createCallbackRoute(
       }
 
       // Only the signed content is read: the raw URL may split parameters differently than it was signed.
-      const search = parseSignedContent(result.signedContent);
+      const search = readSignedCallbackParams(result.signedContent);
       if (search === undefined) {
         logLostReward("ambiguous-parameters");
         throw new ExtraRouteRejection(403, { error: { code: "ad_reward_ambiguous_callback" } });
