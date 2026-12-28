@@ -5,7 +5,9 @@ import type {
   EditStepListSection,
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { SELECT_OPTION_TONES } from "@cosmicdrift/kumiko-types/fields";
+import { PII_ERASED_SENTINEL } from "@cosmicdrift/kumiko-types/kms-adapter-types";
 import { isOneOf, propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
+import { shownText } from "../shown-text.ts";
 import { definedProps, translatedProps } from "./defined-props.ts";
 import type {
   EditChartSectionViewModel,
@@ -28,8 +30,8 @@ export function computeStepListSectionViewModel(
   return {
     kind: "stepList" as const,
     ...definedProps(sectionSpec, ["id"]),
-    ...(title !== undefined && { title: translate(title) }),
-    ...(subtitle !== undefined && { subtitle: translate(subtitle) }),
+    ...(title !== undefined && { title: translateRecordText(translate, title) }),
+    ...(subtitle !== undefined && { subtitle: translateRecordText(translate, subtitle) }),
     items: entries.flatMap((entry) => stepListItems(entry, translate)),
   };
 }
@@ -42,10 +44,12 @@ function stepListItems(entry: unknown, translate: Translate) {
   const description = readOptionalString(entry, "description");
   return [
     {
-      title: translate(title),
-      ...(status !== undefined && { status: translate(status) }),
+      title: translateRecordText(translate, title),
+      ...(status !== undefined && { status: translateRecordText(translate, status) }),
       ...(isOneOf(SELECT_OPTION_TONES, statusTone) && { statusTone }),
-      ...(description !== undefined && { description: translate(description) }),
+      ...(description !== undefined && {
+        description: translateRecordText(translate, description),
+      }),
     },
   ];
 }
@@ -53,6 +57,11 @@ function stepListItems(entry: unknown, translate: Translate) {
 function readOptionalString(entry: unknown, key: string): string | undefined {
   const value = propertyOf(entry, key);
   return typeof value === "string" ? value : undefined;
+}
+
+// Record texts may be i18n keys, but the erased marker must never reach translate as one.
+function translateRecordText(translate: Translate, text: string): string {
+  return text === PII_ERASED_SENTINEL ? shownText(translate, text) : translate(text);
 }
 
 // The record's text under `field` when it is a non-empty string, else the declared fallback.
@@ -75,7 +84,7 @@ export function computeChartSectionViewModel(
     kind: "chart" as const,
     ...definedProps(sectionSpec, ["id"]),
     title: translate(sectionSpec.title),
-    ...(subtitle !== undefined && { subtitle: translate(subtitle) }),
+    ...(subtitle !== undefined && { subtitle: translateRecordText(translate, subtitle) }),
     chart: sectionSpec.chart,
     data: values[sectionSpec.field],
     ...definedProps(sectionSpec, ["actions"]),
@@ -101,7 +110,9 @@ export function computeRelatedListSectionViewModel(
     title: translate(sectionSpec.title),
     query: sectionSpec.query,
     columns: sectionSpec.columns,
-    ...(description !== undefined && { description: translate(description) }),
+    ...(description !== undefined && {
+      description: translateRecordText(translate, description),
+    }),
     ...translatedProps(sectionSpec, ["footnote"], translate),
     ...definedProps(sectionSpec, [
       "headerProgress",

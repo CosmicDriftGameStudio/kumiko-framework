@@ -14,7 +14,7 @@ import { dueLabel } from "../headless/format/day-label.ts";
 import { telHref } from "../headless/format/phone.ts";
 import { computeStepListSectionViewModel } from "../headless/index.ts";
 import { pluralKey } from "../headless/plural-key.ts";
-import { shownText } from "../i18n.tsx";
+import { shownText } from "../headless/shown-text.ts";
 import type { BannerProps } from "../primitives.tsx";
 import { serverNowMs } from "../server-clock.ts";
 import { InsetContainer } from "./inset-container.tsx";

@@ -3240,7 +3240,8 @@ describe("ticket:reply", () => {
       turns.find((t) => t.payload.kind === "proposal"),
       "proposal",
     );
-    const preview = JSON.stringify(proposal?.calls[0]);
+    // Only the preview: the raw input of the call always carries what the model passed.
+    const preview = JSON.stringify(proposal?.calls[0]?.preview?.rows);
     expect(preview).toContain("customer@example.com");
     expect(preview).not.toContain("attacker@example.net");
   });

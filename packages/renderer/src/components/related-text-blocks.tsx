@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import type { ErrorNotice } from "../app/error-reference.tsx";
 import type { ListRowViewModel } from "../headless/index.ts";
-import { shownText, useTranslation } from "../i18n.tsx";
+import { shownText } from "../headless/shown-text.ts";
+import { useTranslation } from "../i18n.tsx";
 import { type DataTableRowAction, usePrimitives } from "../primitives.tsx";
 import { editActionOf } from "./related-photo-grid.tsx";
 import { RenderEditActionButton } from "./render-edit-action-button.tsx";

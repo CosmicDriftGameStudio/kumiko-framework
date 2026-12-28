@@ -9,7 +9,7 @@ import type {
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import type { Translate } from "../headless/index.ts";
-import { shownText } from "../i18n.tsx";
+import { shownText } from "../headless/shown-text.ts";
 import { isSelectOptionTone } from "../status-tone.ts";
 
 /** A server-sent text: the translated `i18nKey` with `params`, else the literal (also while the client has no such key). */

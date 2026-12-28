@@ -20,7 +20,6 @@ import {
   resolveTranslationValue,
   type TranslationValue,
 } from "@cosmicdrift/kumiko-framework/ui-types";
-import { PII_ERASED_SENTINEL } from "@cosmicdrift/kumiko-types/kms-adapter-types";
 import {
   createContext,
   type ReactNode,
@@ -43,11 +42,6 @@ export type TranslationsByLocale = Readonly<Record<string, TranslationBundle>>;
 export type TranslationsByKey = Readonly<
   Record<string, Readonly<Record<string, TranslationValue>>>
 >;
-
-/** A record text as shown: erased personal data reads as such, never as its raw marker. */
-export function shownText(translate: (key: string) => string, value: string): string {
-  return value === PII_ERASED_SENTINEL ? translate("kumiko.pii.erased") : value;
-}
 
 /** Pivot key-first server translations to locale-first client bundles; for a key in several
  *  sources the last one wins. Pass all sources at once: merging them one by one copies the whole
