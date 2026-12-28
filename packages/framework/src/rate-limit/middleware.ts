@@ -28,7 +28,8 @@ import type { RateLimitDecision, RateLimitResolver } from "./resolver.ts";
 //   L1 and http-route — **fail-open** when Redis is down: a cache outage must
 //           not take the whole API down. Counted and logged (throttled).
 //   L2 (auth endpoints) — **fail-closed**: brute-force protection must hold.
-//   L3   — fail-closed (dispatcher path, enforceRateLimit): a Redis
+//   L3   — fail-closed (dispatcher path, enforceRateLimit), except queries that
+//          declare whenUnavailable: "allow": a Redis
 //           failure answers 503 rate_limit_unavailable.
 
 export type GlobalIpRateLimitOptions = {

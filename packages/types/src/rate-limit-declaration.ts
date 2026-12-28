@@ -20,11 +20,19 @@ export const RATE_LIMIT_PERS = [
 
 export type RateLimitPer = (typeof RATE_LIMIT_PERS)[number];
 
+// What a bucket does when the counter store is unreachable. "allow" is for query handlers only;
+// a per-process window then stands in for the shared counter.
+export const RATE_LIMIT_WHEN_UNAVAILABLE = ["reject", "allow"] as const;
+
+export type RateLimitWhenUnavailable = (typeof RATE_LIMIT_WHEN_UNAVAILABLE)[number];
+
 export type RateLimitOption = {
   readonly per: RateLimitPer;
   readonly limit: number;
   readonly windowSeconds: number;
   readonly cost?: number;
+  /** Default "reject" (503). With several buckets all of them must say "allow". */
+  readonly whenUnavailable?: RateLimitWhenUnavailable;
 };
 
 // Bucket keyed by a string field of the parsed write payload (e.g. the
@@ -56,11 +64,13 @@ export type PayloadRateLimitOption = {
 
 export function isRateLimitOption(value: unknown): value is RateLimitOption {
   const cost = propertyOf(value, "cost");
+  const whenUnavailable = propertyOf(value, "whenUnavailable");
   return (
     isOneOf(RATE_LIMIT_PERS, propertyOf(value, "per")) &&
     typeof propertyOf(value, "limit") === "number" &&
     typeof propertyOf(value, "windowSeconds") === "number" &&
-    (cost === undefined || typeof cost === "number")
+    (cost === undefined || typeof cost === "number") &&
+    (whenUnavailable === undefined || isOneOf(RATE_LIMIT_WHEN_UNAVAILABLE, whenUnavailable))
   );
 }
 

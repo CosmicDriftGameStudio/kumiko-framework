@@ -82,6 +82,23 @@ r.queryHandler({
 });
 ```
 
+## Queries that keep answering while Redis is down
+
+The buckets live in Redis. While it is disconnected, a handler with a `rateLimit` answers 503
+`rate_limit_unavailable`. A query that only reads the database can opt out of that:
+
+```ts illustration
+r.queryHandler({
+  // ...
+  access: { roles: ["anonymous"] },
+  rateLimit: { per: "ip", limit: 60, windowSeconds: 60, whenUnavailable: "allow" },
+});
+```
+
+During the outage the same limit is counted per process, so N replicas together allow N times as
+much. With several buckets every one of them must say `"allow"`. Boot rejects the option on write
+and stream handlers.
+
 ## Extra routes
 
 Hand-written `extraRoutes` take the same `rateLimit` as `r.httpRoute`. buildServer enforces it through the shared Redis store before the body limit, `verify()` and the handler, so the limit holds across replicas and restarts. `"ip+handler"` keeps one bucket per `METHOD path`, `"ip"` shares one bucket with every route that declares it.

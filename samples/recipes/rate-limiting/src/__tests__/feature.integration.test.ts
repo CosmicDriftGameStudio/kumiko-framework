@@ -261,3 +261,30 @@ describe("ctx.visitorKey — daily pseudonym of the HTTP caller", () => {
     expect(await visitorKeyFor({ "user-agent": "RecipeBrowser/1" })).toBeNull();
   });
 });
+
+describe("L3 — whenUnavailable on a query (opening-hours) while the counter store is down", () => {
+  let outage: TestStack;
+  const down = async (): Promise<never> => {
+    throw new Error("redis is down");
+  };
+
+  beforeAll(async () => {
+    outage = await setupTestStack({
+      features: [createRateLimitShowcaseFeature()],
+      extraContext: () => ({ rateLimit: { enforce: down, check: down } }),
+    });
+  });
+  afterAll(async () => {
+    await outage.cleanup();
+  });
+
+  test("the query answers up to its limit, a query without the option is refused", async () => {
+    const statusOf = async (name: string, payload: object) =>
+      (await outage.http.query(`rl-showcase:query:${name}`, payload, admin)).status;
+
+    expect(await statusOf("opening-hours", {})).toBe(200);
+    expect(await statusOf("opening-hours", {})).toBe(200);
+    expect(await statusOf("opening-hours", {})).toBe(429);
+    expect(await statusOf("expensive-search", { q: "kumiko" })).toBe(503);
+  });
+});

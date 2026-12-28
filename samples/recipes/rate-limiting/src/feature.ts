@@ -58,6 +58,15 @@ export function createRateLimitShowcaseFeature(): FeatureDefinition {
       ],
     });
 
+    // Reads only the database, so it keeps answering while Redis is down, behind a per-process window.
+    r.queryHandler({
+      name: "opening-hours",
+      schema: z.object({}),
+      handler: async () => ({ open: true }),
+      access: { roles: ["Admin", "User"] },
+      rateLimit: { per: "user", limit: 2, windowSeconds: 60, whenUnavailable: "allow" },
+    });
+
     // A daily pseudonym of the HTTP caller for anonymous dedup and per-visitor limits, absent outside HTTP.
     r.queryHandler({
       name: "visitor-key",

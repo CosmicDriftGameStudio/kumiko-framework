@@ -970,6 +970,7 @@ export {
   type PayloadRateLimitOption,
   type PayloadRateLimitScope,
   RATE_LIMIT_PERS,
+  RATE_LIMIT_WHEN_UNAVAILABLE,
   type RateLimitDeclaration,
   type RateLimitDisabled,
   type RateLimitOption,
@@ -981,8 +982,7 @@ export {
 /** Undoes a reservation made before the handler transaction. */
 export type ReservationRelease = () => Promise<void>;
 
-/** The dispatcher's own open handler transaction: a reservation must settle on it, not on
- *  HandlerContext, whose db is fail-closed for r.systemScope() handlers. */
+/** The dispatcher's open handler tx: HandlerContext's db is fail-closed for r.systemScope(). */
 export type ReservationConfirmContext = {
   readonly tx: DbTx;
   readonly tenantId: TenantId;

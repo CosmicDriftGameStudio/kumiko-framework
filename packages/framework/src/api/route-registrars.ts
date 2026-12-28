@@ -164,7 +164,7 @@ export type HealthRoutesOptions = {
 //   /health/ready — only when a lifecycle is wired. Short-circuits to
 //                   503 during drain; otherwise runs dependency checks
 //                   (DB/Redis/Dispatcher-lag) in parallel with a per-check
-//                   timeout.
+//                   timeout. A lone Redis failure answers 200 "degraded".
 export function registerHealthRoutes(app: Hono, options: HealthRoutesOptions): void {
   app.get(Routes.health, (c) => c.json({ status: "ok" }));
 
@@ -200,9 +200,10 @@ export function registerHealthRoutes(app: Hono, options: HealthRoutesOptions): v
       return c.json({ status: "not_ready", state, uptimeSec: lifecycle.uptimeSec() }, 503);
     }
     const result = await probe();
+    const readyStatus = result.degraded ? "degraded" : "ready";
     return c.json(
       {
-        status: result.ok ? "ready" : "not_ready",
+        status: result.ok ? readyStatus : "not_ready",
         state,
         uptimeSec: lifecycle.uptimeSec(),
         checks: result.checks,

@@ -97,6 +97,21 @@ export function validateRateLimitDisabledReason(
   }
 }
 
+export function validateRateLimitWhenUnavailable(
+  ref: HandlerRef,
+  rateLimit: DeclaredRateLimit,
+): void {
+  // skip: queries only read, so letting them through without the shared counter is allowed
+  if (ref.kind === "query") return;
+  const options = declaredRateLimitOptions(rateLimit);
+  if (!options.some(({ whenUnavailable }) => whenUnavailable === "allow")) return;
+  throw bootRuleError(HANDLER_ACCESS_RULES.allowWhenUnavailableOutsideQuery, {
+    message:
+      `${handlerPlace(ref)} declares rateLimit.whenUnavailable: "allow" — only query handlers may ` +
+      `run without the shared counter. Drop the option.`,
+  });
+}
+
 export function validateRateLimitCost(
   ref: HandlerRef,
   handler: FeatureDefinition["writeHandlers"][string],

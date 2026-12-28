@@ -91,8 +91,8 @@ export type HttpRouteHandler = (
 /** Same shape as a handler's `rateLimit`, restricted to the IP-keyed
  *  buckets: a route has no dispatcher identity to key on. `"ip+handler"`
  *  keeps one bucket per route ("METHOD path"), `"ip"` shares one across
- *  every route that declares it. */
-export type HttpRouteRateLimit = Omit<RateLimitOption, "per"> & {
+ *  every route that declares it. Without Redis a route always answers. */
+export type HttpRouteRateLimit = Omit<RateLimitOption, "per" | "whenUnavailable"> & {
   readonly per: "ip" | "ip+handler";
 };
 

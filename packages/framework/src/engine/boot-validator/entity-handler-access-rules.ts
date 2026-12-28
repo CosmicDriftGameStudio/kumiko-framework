@@ -73,6 +73,11 @@ export const HANDLER_ACCESS_RULES = {
     summary: "A runsWhenFeatureOff handler is also dispatchOnly.",
     fix: "Add dispatchOnly: true, or drop runsWhenFeatureOff so the feature gate applies.",
   },
+  allowWhenUnavailableOutsideQuery: {
+    id: "rate-limit/allow-when-unavailable-outside-query",
+    summary: 'Only a query handler declares whenUnavailable: "allow".',
+    fix: "Drop whenUnavailable; a write or stream is refused while the counter store is down.",
+  },
   costWithoutRateLimit: {
     id: "rate-limit/cost-without-rate-limit",
     summary: "rateLimitCost requires an active rateLimit.",

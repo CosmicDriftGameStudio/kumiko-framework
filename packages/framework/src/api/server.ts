@@ -177,8 +177,9 @@ export type ServerOptions = {
   //   - Dispatcher consumer-lag (opt-in via maxDispatcherLag — off by default
   //     because a default threshold would false-503 small deployments that
   //     legitimately lag during bursts)
-  // Checks run in parallel with a per-check timeout; any failed check drops
-  // the probe to 503 with a JSON body listing which check failed.
+  // Checks run in parallel with a per-check timeout; a failed DB or lag check
+  // drops the probe to 503, a failed Redis ping answers 200 "degraded". The
+  // JSON body lists which check failed.
   readiness?: {
     readonly timeoutMs?: number;
     readonly maxDispatcherLag?: bigint;

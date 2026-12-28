@@ -5102,7 +5102,7 @@ type PreTransactionReservation = (event: WriteEvent, ctx: ReservationContext) =>
 type PreparedOrSkipped<TPrepared, TWhenNested> = [ TWhenNested ] extends [ BeforeTransactionWhenNested ] ? TPrepared | undefined : TPrepared; // The `prepared` type a handler sees: with `beforeTransactionWhenNested: "skip"` a nested run leaves it undefined.
 type PreparedWriteEvent<TPayload = unknown, TPrepared = unknown> = WriteEvent<TPayload> & ([ TPrepared ] extends [ undefined ] ? { prepared?: undefined; } : { prepared: TPrepared; }); // What a handler sees when its `beforeTransaction` phase ran: the phase's `data` as `prepared`; absent for handlers without the phase.
 type QueryHandlerFn<TPayload = unknown, TResult = unknown> = (query: QueryEvent<TPayload>, context: HandlerContext) => Promise<TResult>;
-type ReservationConfirmContext = { // The dispatcher's own open handler transaction: a reservation must settle on it, not on HandlerContext, whose db is fail-closed for r.systemScope() handlers.
+type ReservationConfirmContext = { // The dispatcher's open handler tx: HandlerContext's db is fail-closed for r.systemScope().
   tx: DbTx;
   tenantId: TenantId;
 };
@@ -5229,7 +5229,7 @@ type HttpRouteHandlerDeps = { // Dependencies provided to the handler by the fra
   clientIp: string; // Caller IP resolved via the server's configured, trustedProxyHops-aware resolver (same one requestIdMiddleware uses for `/api/*`) — a route handler needing the caller's IP (rate limiting, audit) should read this instead of parsing X-Forwarded-For itself, which trusts whichever hop count the deployment actually has in front of it.
 };
 type HttpRouteMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS"; // Subset of HTTP methods actively supported.
-type HttpRouteRateLimit = Omit<RateLimitOption, "per"> & { // Same shape as a handler's `rateLimit`, restricted to the IP-keyed buckets: a route has no dispatcher identity to key on.
+type HttpRouteRateLimit = Omit<RateLimitOption, "per" | "whenUnavailable"> & { // Same shape as a handler's `rateLimit`, restricted to the IP-keyed buckets: a route has no dispatcher identity to key on.
   per: "ip" | "ip+handler";
 };
 type HttpRouteSystemDispatch = { // Opt-in of a route to in-process calls as the tenant's system user.
@@ -5638,6 +5638,7 @@ type PayloadRateLimitOption = {
 };
 type PayloadRateLimitScope = "ip";
 const RATE_LIMIT_PERS: ["user", "tenant", "ip", "user+handler", "tenant+handler", "ip+handler"];
+const RATE_LIMIT_WHEN_UNAVAILABLE: ["reject", "allow"];
 type RateLimitDeclaration = RateLimitOption | RateLimitOptions | RateLimitDisabled;
 type RateLimitDisabled = {
   disabled: true;
@@ -5648,11 +5649,13 @@ type RateLimitOption = {
   limit: number;
   windowSeconds: number;
   cost?: number;
+  whenUnavailable?: RateLimitWhenUnavailable; // Default "reject" (503).
 };
 type RateLimitOptions = [ RateLimitOption, ...RateLimitOption[] ];
 type RateLimitPayloadBucket = {
   payloadField: string;
 };
+type RateLimitWhenUnavailable = (typeof RATE_LIMIT_WHEN_UNAVAILABLE)[number];
 ```
 
 ## packages/types/src/rate-limit-types.ts

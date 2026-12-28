@@ -31,7 +31,10 @@ import type {
 import { IRREVERSIBLE_WITHOUT_ENTRY_HANDLER_CASES } from "@cosmicdrift/kumiko-types/config";
 import type { MetricOptions, SecretOptions } from "@cosmicdrift/kumiko-types/feature";
 import type { AgentRisk, ClaimKeyType, RateLimitPer } from "@cosmicdrift/kumiko-types/handlers";
-import { ESCAPE_HATCH_GRANTS } from "@cosmicdrift/kumiko-types/handlers";
+import {
+  ESCAPE_HATCH_GRANTS,
+  RATE_LIMIT_WHEN_UNAVAILABLE,
+} from "@cosmicdrift/kumiko-types/handlers";
 import type { HookPhase } from "@cosmicdrift/kumiko-types/hook-phase";
 import type { HttpRouteMethod } from "@cosmicdrift/kumiko-types/http-route";
 import type { NavDefinition } from "@cosmicdrift/kumiko-types/nav";
@@ -210,6 +213,7 @@ const rateLimitOptionSchema = z
     limit: z.number(),
     windowSeconds: z.number(),
     cost: z.number().optional(),
+    whenUnavailable: z.enum(RATE_LIMIT_WHEN_UNAVAILABLE).optional(),
   })
   .strict();
 

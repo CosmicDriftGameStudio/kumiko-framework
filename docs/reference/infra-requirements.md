@@ -60,6 +60,14 @@ Redis is required as soon as any of the following are in use:
 | SSE broadcast (realtime pub/sub) | `packages/framework/src/redis/index.ts`, `stack/redis.ts` |
 | Readiness probe includes Redis check once any of the above is wired | `packages/framework/src/api/readiness.ts` |
 
+A Redis outage does not take a replica out of rotation: `/health/ready` answers
+200 with status `degraded`, within 500 ms. While Redis is disconnected, queries
+whose rate limit declares `whenUnavailable: "allow"` keep answering behind a
+per-process window; other rate-limited handlers and auth endpoints are refused.
+On a connection that stays up but delivers nothing, requests that need Redis,
+those queries included, wait: commands already sent are repeated after the
+reconnect, only rate limits checked after the drop fail at once.
+
 A deployment with no rate limiting, no jobs, and no realtime SSE can run
 Postgres-only — but in practice, realtime SSE is a core selling point of
 Kumiko, so most real deployments end up needing Redis.
