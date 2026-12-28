@@ -181,11 +181,11 @@ export function AgentProvider({ children }: { readonly children: ReactNode }) {
   }
 
   // Delta frames are ephemeral drafts; only persisted turns are shown until a draft bubble exists.
-  // A history load that answers after a send also holds the turns already frozen or streamed.
+  // One turn per id, the newest wins: a retry's error turn can repeat the id of the one before.
   const turns = useMemo(() => {
     const byId = new Map<string, AgentTurn>();
     for (const turn of [...committed, ...streamView.turnFrames]) {
-      if (!byId.has(turn.id)) byId.set(turn.id, turn);
+      byId.set(turn.id, turn);
     }
     return [...byId.values()];
   }, [committed, streamView.turnFrames]);
@@ -240,7 +240,10 @@ export function AgentProvider({ children }: { readonly children: ReactNode }) {
         }
         return;
       }
-      setCommitted((current) => [...result.data.turns, ...current]);
+      const loaded = result.data.turns;
+      const loadedIds = new Set(loaded.map((turn) => turn.id));
+      // An answer that arrives after a send also holds turns already on screen.
+      setCommitted((current) => [...loaded, ...current.filter((turn) => !loadedIds.has(turn.id))]);
     },
     [dispatcher, adoptConversationId],
   );

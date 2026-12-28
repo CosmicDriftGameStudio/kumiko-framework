@@ -72,3 +72,9 @@ describe("withEnv", () => {
     expect(key in process.env).toBe(false);
   });
 });
+
+test("a changed time zone goes back to UTC, not to the machine's zone", async () => {
+  const hour = () => new Date("2026-10-04T10:15:00Z").getHours();
+  await withEnv({ TZ: "Pacific/Kiritimati" }, () => expect(hour()).toBe(0));
+  expect(hour()).toBe(10);
+});

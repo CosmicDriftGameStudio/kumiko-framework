@@ -33,7 +33,7 @@ export function useAgentPanelSend(
   const { failureKey, turnPersistedSinceSend, markSend } = useSendFailure(
     error,
     status,
-    turns.length,
+    turns.at(-1),
   );
   const send = useCallback(
     (...args: Parameters<typeof sendUntracked>) => {
