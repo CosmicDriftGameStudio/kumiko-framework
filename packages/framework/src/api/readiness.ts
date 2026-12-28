@@ -1,8 +1,8 @@
 // Readiness probe: runs a set of checks in parallel with a per-check timeout
 // and aggregates into a single result. Used by /health/ready when the caller
-// wires DB / Redis / Dispatcher — any of those down drops the probe to 503
+// wires DB / Redis / Dispatcher. A failed required check drops the probe to 503
 // so load balancers stop routing new traffic even while `lifecycle.state()`
-// is still "ready".
+// is still "ready". A failed non-required check (Redis) only marks it degraded.
 //
 // Design:
 //   - Every check produces a `ReadinessCheckResult` — no thrown errors leak.
@@ -20,6 +20,8 @@ import { runWithTimeout } from "../utils/run-with-timeout.ts";
 export type ReadinessCheck = {
   readonly name: string;
   readonly run: () => Promise<void>;
+  /** Default true. `false`: a failure reports "degraded" instead of taking the process out of rotation. */
+  readonly required?: boolean;
 };
 
 export type ReadinessCheckResult = {
@@ -30,7 +32,10 @@ export type ReadinessCheckResult = {
 };
 
 export type ReadinessResult = {
+  /** Every required check passed. */
   readonly ok: boolean;
+  /** At least one non-required check failed. */
+  readonly degraded: boolean;
   readonly checks: readonly ReadinessCheckResult[];
 };
 
@@ -39,6 +44,8 @@ export type ReadinessProbeOptions = {
 };
 
 const DEFAULT_TIMEOUT_MS = 2_000;
+// Orchestrator probes often give up after 1s; a check that only degrades must answer well before that.
+const NON_REQUIRED_TIMEOUT_MS = 500;
 
 export function createReadinessProbe(
   checks: readonly ReadinessCheck[],
@@ -48,15 +55,19 @@ export function createReadinessProbe(
 
   return async () => {
     const results = await Promise.all(checks.map((check) => runOne(check, timeoutMs)));
+    const failed = checks.filter((_, i) => results[i]?.ok !== true);
     return {
-      ok: results.every((r) => r.ok),
+      ok: failed.every((check) => check.required === false),
+      degraded: failed.some((check) => check.required === false),
       checks: results,
     };
   };
 }
 
 async function runOne(check: ReadinessCheck, timeoutMs: number): Promise<ReadinessCheckResult> {
-  const result = await runWithTimeout(check.run, timeoutMs);
+  const budgetMs =
+    check.required === false ? Math.min(timeoutMs, NON_REQUIRED_TIMEOUT_MS) : timeoutMs;
+  const result = await runWithTimeout(check.run, budgetMs);
   if (result.ok) return { name: check.name, ok: true, latencyMs: result.latencyMs };
   return {
     name: check.name,
@@ -80,7 +91,11 @@ export function dbPingCheck(db: DbConnection): ReadinessCheck {
 export function redisPingCheck(redis: Redis): ReadinessCheck {
   return {
     name: "redis",
+    // Public reads work without Redis, and every replica shares it: a 503 would take them all out at once.
+    required: false,
     run: async () => {
+      // PING would sit in the offline queue until the connection is back.
+      if (redis.status !== "ready") throw new Error(`redis not ready (status: ${redis.status})`);
       const reply = await redis.ping();
       if (reply !== "PONG") throw new Error(`unexpected PING reply: ${reply}`);
     },

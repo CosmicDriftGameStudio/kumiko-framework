@@ -5102,7 +5102,7 @@ type PreTransactionReservation = (event: WriteEvent, ctx: ReservationContext) =>
 type PreparedOrSkipped<TPrepared, TWhenNested> = [ TWhenNested ] extends [ BeforeTransactionWhenNested ] ? TPrepared | undefined : TPrepared; // The `prepared` type a handler sees: with `beforeTransactionWhenNested: "skip"` a nested run leaves it undefined.
 type PreparedWriteEvent<TPayload = unknown, TPrepared = unknown> = WriteEvent<TPayload> & ([ TPrepared ] extends [ undefined ] ? { prepared?: undefined; } : { prepared: TPrepared; }); // What a handler sees when its `beforeTransaction` phase ran: the phase's `data` as `prepared`; absent for handlers without the phase.
 type QueryHandlerFn<TPayload = unknown, TResult = unknown> = (query: QueryEvent<TPayload>, context: HandlerContext) => Promise<TResult>;
-type ReservationConfirmContext = { // The dispatcher's own open handler transaction: a reservation must settle on it, not on HandlerContext, whose db is fail-closed for r.systemScope() handlers.
+type ReservationConfirmContext = { // The dispatcher's open handler tx: HandlerContext's db is fail-closed for r.systemScope().
   tx: DbTx;
   tenantId: TenantId;
 };
@@ -5638,6 +5638,7 @@ type PayloadRateLimitOption = {
 };
 type PayloadRateLimitScope = "ip";
 const RATE_LIMIT_PERS: ["user", "tenant", "ip", "user+handler", "tenant+handler", "ip+handler"];
+const RATE_LIMIT_WHEN_UNAVAILABLE: ["reject", "allow"];
 type RateLimitDeclaration = RateLimitOption | RateLimitOptions | RateLimitDisabled;
 type RateLimitDisabled = {
   disabled: true;
@@ -5648,11 +5649,13 @@ type RateLimitOption = {
   limit: number;
   windowSeconds: number;
   cost?: number;
+  whenUnavailable?: RateLimitWhenUnavailable; // Default "reject" (503).
 };
 type RateLimitOptions = [ RateLimitOption, ...RateLimitOption[] ];
 type RateLimitPayloadBucket = {
   payloadField: string;
 };
+type RateLimitWhenUnavailable = (typeof RATE_LIMIT_WHEN_UNAVAILABLE)[number];
 ```
 
 ## packages/types/src/rate-limit-types.ts

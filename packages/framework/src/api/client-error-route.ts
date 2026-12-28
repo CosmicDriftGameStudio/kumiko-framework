@@ -5,6 +5,7 @@ import * as z from "zod";
 import { createFallbackLogger, scrubLogText } from "../logging/index.ts";
 import type { Meter } from "../observability/types/index.ts";
 import { httpRouteRateLimit, respondRateLimited } from "../rate-limit/middleware.ts";
+import { createProcessWindows } from "../rate-limit/process-window.ts";
 import type { RateLimitDecision, RateLimitResolver } from "../rate-limit/resolver.ts";
 import { Routes } from "./api-constants.ts";
 import {
@@ -35,49 +36,24 @@ function stripQueryAndFragment(path: string): string {
   return path.split(/[?#]/, 1)[0] ?? "";
 }
 
-const MAX_TRACKED_IPS = 10_000;
-
 // Without Redis there is no shared limiter; a per-process window still bounds log flooding.
 function inMemoryIpRateLimit(
   clientIpResolver: ClientIpResolver,
   now: () => number,
 ): MiddlewareHandler {
-  const windowMs = WINDOW_SECONDS * 1000;
-  const windows = new Map<string, { count: number; startedAt: number }>();
-
-  function evictExpired(nowMs: number): void {
-    if (windows.size > MAX_TRACKED_IPS) {
-      for (const [ip, window] of windows) {
-        if (nowMs - window.startedAt >= windowMs) windows.delete(ip);
-      }
-    }
-    // Map keeps insertion order and touched IPs are re-inserted, so the front is the least recently
-    // seen; clear() would let an attacker rotating addresses reset every other IP's window.
-    for (const ip of windows.keys()) {
-      if (windows.size <= MAX_TRACKED_IPS) break;
-      windows.delete(ip);
-    }
-  }
+  const windows = createProcessWindows(now);
 
   return async (c, next) => {
     const rateLimitIpKey = rateLimitKeyOfClientIp(
       clientIpResolver.resolve(clientIpSourceFromHonoContext(c)),
     );
-    const nowMs = now();
-    evictExpired(nowMs);
-    const existing = windows.get(rateLimitIpKey);
-    const window =
-      existing && nowMs - existing.startedAt < windowMs ? existing : { count: 0, startedAt: nowMs };
-    window.count += 1;
-    windows.delete(rateLimitIpKey);
-    windows.set(rateLimitIpKey, window);
-    if (window.count > REPORTS_PER_WINDOW) {
-      const resetAtMs = window.startedAt + windowMs;
+    const { count, resetAtMs } = windows.hit(rateLimitIpKey, 1, WINDOW_SECONDS * 1000);
+    if (count > REPORTS_PER_WINDOW) {
       const decision: RateLimitDecision = {
         allowed: false,
         limit: REPORTS_PER_WINDOW,
         remaining: 0,
-        retryAfterSeconds: Math.max(1, Math.ceil((resetAtMs - nowMs) / 1000)),
+        retryAfterSeconds: Math.max(1, Math.ceil((resetAtMs - now()) / 1000)),
         windowSeconds: WINDOW_SECONDS,
         resetAt: Temporal.Instant.fromEpochMilliseconds(resetAtMs),
       };

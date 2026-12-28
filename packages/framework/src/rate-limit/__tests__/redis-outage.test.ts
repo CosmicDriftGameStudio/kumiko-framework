@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { Hono } from "hono";
 import { Redis } from "ioredis";
 import { createClientIpResolver } from "../../api/client-ip.ts";
+import { createReadinessProbe, redisPingCheck } from "../../api/readiness.ts";
+import { registerHealthRoutes } from "../../api/route-registrars.ts";
+import { createLifecycle } from "../../lifecycle/index.ts";
 import { logRedisConnectionState } from "../../redis/client.ts";
 import { authEndpointRateLimit, globalIpRateLimit, httpRouteRateLimit } from "../middleware.ts";
 import { createRateLimitResolver } from "../resolver.ts";
@@ -68,6 +71,30 @@ describe("rate limiting while Redis is unreachable", () => {
     const res = await appWithAllLimiters().request("/api/auth/login", { method: "POST" });
 
     expect(res.status).toBe(503);
+  });
+
+  test("readiness answers 200 degraded when only Redis is down", async () => {
+    const lifecycle = createLifecycle();
+    lifecycle.markReady();
+    const app = new Hono();
+    registerHealthRoutes(app, { lifecycle, readiness: { redis } });
+
+    const res = await app.request("/health/ready");
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      status: "degraded",
+      checks: [{ name: "redis", ok: false }],
+    });
+  });
+
+  test("readiness stays not ok when a required check fails too", async () => {
+    const probe = createReadinessProbe([
+      redisPingCheck(redis),
+      { name: "db", run: () => Promise.reject(new Error("connection refused")) },
+    ]);
+
+    expect(await probe()).toMatchObject({ ok: false, degraded: true });
   });
 
   test("repeated fail-open requests warn only once per 30 seconds", async () => {

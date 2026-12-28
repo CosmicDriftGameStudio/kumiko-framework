@@ -90,6 +90,23 @@ r.queryHandler({
 });
 ```
 
+## Queries that keep answering while Redis is down
+
+The buckets live in Redis. While it is disconnected, a handler with a `rateLimit` answers 503
+`rate_limit_unavailable`. A query that only reads the database can opt out of that:
+
+```ts illustration
+r.queryHandler({
+  // ...
+  access: { roles: ["anonymous"] },
+  rateLimit: { per: "ip", limit: 60, windowSeconds: 60, whenUnavailable: "allow" },
+});
+```
+
+During the outage the same limit is counted per process, so N replicas together allow N times as
+much. With several buckets every one of them must say `"allow"`. Boot rejects the option on write
+and stream handlers.
+
 ## Extra routes
 
 Hand-written `extraRoutes` take the same `rateLimit` as `r.httpRoute`. buildServer enforces it through the shared Redis store before the body limit, `verify()` and the handler, so the limit holds across replicas and restarts. `"ip+handler"` keeps one bucket per `METHOD path`, `"ip"` shares one bucket with every route that declares it.
@@ -398,6 +415,33 @@ describe("ctx.visitorKey — daily pseudonym of the HTTP caller", () => {
     expect(await visitorKeyFor({ "user-agent": "RecipeBrowser/1" })).toBeNull();
   });
 });
+
+describe("L3 — whenUnavailable on a query (opening-hours) while the counter store is down", () => {
+  let outage: TestStack;
+  const down = async (): Promise<never> => {
+    throw new Error("redis is down");
+  };
+
+  beforeAll(async () => {
+    outage = await setupTestStack({
+      features: [createRateLimitShowcaseFeature()],
+      extraContext: () => ({ rateLimit: { enforce: down, check: down } }),
+    });
+  });
+  afterAll(async () => {
+    await outage.cleanup();
+  });
+
+  test("the query answers up to its limit, a query without the option is refused", async () => {
+    const statusOf = async (name: string, payload: object) =>
+      (await outage.http.query(`rl-showcase:query:${name}`, payload, admin)).status;
+
+    expect(await statusOf("opening-hours", {})).toBe(200);
+    expect(await statusOf("opening-hours", {})).toBe(200);
+    expect(await statusOf("opening-hours", {})).toBe(429);
+    expect(await statusOf("expensive-search", { q: "kumiko" })).toBe(503);
+  });
+});
 ```
 
 ### src/feature.ts
@@ -461,6 +505,15 @@ export function createRateLimitShowcaseFeature(): FeatureDefinition {
       additionalRateLimits: [
         { per: { payloadField: "caseId" }, scope: "ip", limit: 2, windowSeconds: 60 },
       ],
+    });
+
+    // Reads only the database, so it keeps answering while Redis is down, behind a per-process window.
+    r.queryHandler({
+      name: "opening-hours",
+      schema: z.object({}),
+      handler: async () => ({ open: true }),
+      access: { roles: ["Admin", "User"] },
+      rateLimit: { per: "user", limit: 2, windowSeconds: 60, whenUnavailable: "allow" },
     });
 
     // A daily pseudonym of the HTTP caller for anonymous dedup and per-visitor limits, absent outside HTTP.

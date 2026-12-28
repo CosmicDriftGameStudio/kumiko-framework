@@ -8,6 +8,7 @@ import {
   validateRateLimitBucketList,
   validateRateLimitCost,
   validateRateLimitDisabledReason,
+  validateRateLimitWhenUnavailable,
 } from "./entity-handler-rate-limit.ts";
 import {
   validateDispatchOnly,
@@ -52,6 +53,7 @@ function validateAccessRules(feature: FeatureDefinition): void {
       validateRateLimitBucketList(ref, handler.rateLimit);
       validateAnonymousRateLimit(ref, handler.access, handler.rateLimit);
       validateRateLimitDisabledReason(ref, handler.rateLimit);
+      validateRateLimitWhenUnavailable(ref, handler.rateLimit);
     }
   }
 }
