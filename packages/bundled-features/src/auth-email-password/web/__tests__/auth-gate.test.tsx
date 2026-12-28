@@ -475,14 +475,15 @@ describe("the server ended the session", () => {
     expect(screen.queryByTestId("protected")).toBeNull();
   });
 
-  test("a request refused while another tab replaced the session shows no hint", async () => {
+  test("a request refused while another tab switched the tenant shows no hint", async () => {
     const refuseRequest = renderWithSignal(protectedChild);
     await screen.findByTestId("protected");
-    const sessionReads = requestsTo(backend, "/api/auth/tenants").length;
+    const profileReads = requestsTo(backend, "/api/query").length;
 
+    backend.activeTenantId = "t2";
     refuseRequest(true);
 
-    await waitFor(() => expect(requestsTo(backend, "/api/auth/tenants").length).toBe(sessionReads + 1));
+    await waitFor(() => expect(requestsTo(backend, "/api/query").length).toBe(profileReads + 1));
     await settle();
     expect(screen.queryByText(SESSION_ENDED_TEXT)).toBeNull();
     screen.getByTestId("protected");
