@@ -27,15 +27,15 @@ beforeEach(() => {
 });
 
 describe("BrandingLogoTile", () => {
-  test("without a logoFile it draws nothing, also no letter", () => {
-    const { container } = render(<BrandingLogoTile letter="K" />);
+  test("without a logoFile it draws nothing", () => {
+    const { container } = render(<BrandingLogoTile />);
     expect(container.innerHTML).toBe("");
     expect(useQuerySpy.mock.calls[0]?.[0]).toBe(BRANDING_TOKENS_QUERY_QN);
   });
 
   test("with a logoFile it shows an img keyed by the file id", () => {
     tokens = { logoFile: FILE_ID };
-    const { container } = render(<BrandingLogoTile letter="K" />);
+    const { container } = render(<BrandingLogoTile />);
     expect(container.querySelector("img")?.getAttribute("src")).toBe(
       `${BRANDING_LOGO_ROUTE}?v=${FILE_ID}`,
     );

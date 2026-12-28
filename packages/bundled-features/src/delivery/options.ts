@@ -45,8 +45,8 @@ export type UnsubscribePageOptions = {
   // Extra link on the confirmation page of a recipient without account, e.g. to narrow
   // the subscription instead of ending it. `labelKey` is a mail translation key.
   readonly changeLink?: { readonly path: string; readonly labelKey: string };
-  // Set when the app deletes a recipient without account on unsubscribe: there is nothing
-  // left to undo, so the result page links here to subscribe again instead.
+  // Set when the app deletes a recipient without account on unsubscribe: the result page's
+  // button reads "Subscribe again", lifts the block and then forwards to this path.
   readonly resubscribePath?: string;
 };
 

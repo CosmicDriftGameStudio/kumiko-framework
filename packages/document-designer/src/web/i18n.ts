@@ -247,11 +247,11 @@ export const DOCUMENT_DESIGNER_I18N: Readonly<Record<string, Localized>> = {
   "documentDesigner.mail.origin.creating": {
     en: "New version for {language}. It is stored when you save.",
   },
-  "documentDesigner.mail.reset.title": { en: "Reset to the system template?" },
+  "documentDesigner.mail.reset.title": { en: "Restore the standard version?" },
   "documentDesigner.mail.reset.description": {
-    en: "Your customisation of this template is removed in all languages. The system template applies again.",
+    en: "Your customisation of this template is removed in all languages. The standard version applies again.",
   },
-  "documentDesigner.mail.reset.confirm": { en: "Reset" },
+  "documentDesigner.mail.reset.confirm": { en: "Restore" },
   "documentDesigner.mail.placeholder.title": { en: "Placeholders" },
   "documentDesigner.mail.placeholder.missing": { en: "missing" },
   "documentDesigner.mail.placeholder.hint": {

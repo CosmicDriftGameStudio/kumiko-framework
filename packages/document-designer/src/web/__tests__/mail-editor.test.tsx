@@ -732,7 +732,7 @@ describe("MailEditor", () => {
       withRows([], rowOf("t-1", "Mandant"), { "template-resolver:write:reset-to-system": system }),
     );
     const before = await screen.findByTestId("mail-editor-center");
-    await confirmDialog("document-designer-reset-open", "Reset");
+    await confirmDialog("document-designer-reset-open", "Restore");
     await waitFor(() => expect(senderValue()).toBe("System"));
     expect(screen.getByTestId("mail-editor-center")).not.toBe(before);
   });
@@ -770,7 +770,7 @@ describe("MailEditor", () => {
   const linked = JSON.stringify({ terms: { kind: "file", fileRefId: "f", fileName: "t.pdf" } });
   test.each([
     ["attachment", "resource-remove", "mail-attachment-remove-terms", "Remove", "resource"],
-    ["reset", "reset-to-system", "document-designer-reset-open", "Reset", "reset"],
+    ["reset", "reset-to-system", "document-designer-reset-open", "Restore", "reset"],
   ])("a successful save removes the %s error banner", async (_, write, open, confirm, banner) => {
     const row = rowOf("t-1", "Mandant", { linkedResources: linked });
     const refused = `template-resolver:write:${write}`;

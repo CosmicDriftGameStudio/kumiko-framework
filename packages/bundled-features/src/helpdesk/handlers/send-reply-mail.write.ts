@@ -111,7 +111,6 @@ export function createSendReplyMailHandler(opts: HelpdeskOptions) {
               timeZone: recipientTimeZone(reporterProfile ?? {}, ctx.tz.tenant),
               link: reporterUserId ? opts.reporterLink?.(request.id) : undefined,
               replyMessage: reply.message,
-              authorName: reply.authorName,
               appName: opts.appName,
               locale,
             }),

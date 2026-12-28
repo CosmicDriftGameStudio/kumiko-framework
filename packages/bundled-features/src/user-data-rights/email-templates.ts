@@ -23,15 +23,15 @@ export const GDPR_MAIL_EN: Readonly<Record<string, string>> = {
   "gdpr.mail.account": "Account: {email}",
   "gdpr.mail.requestedAt": "Requested on {requestedAt}.",
   "gdpr.mail.notYou":
-    "Not you? Then someone else has got into your account. Sign in and check your sign-in details and devices under Account & Security.",
+    "Didn't request this? An admin may have done it for you. If you're not sure, check your sign-in details and devices under Account & Security.",
   "gdpr.mail.exportReady.subject": "{app}: Your data export is ready",
   "gdpr.mail.exportReady.intro":
-    "your requested data export for {app} is ready. Click the button to download it.",
+    "your data export for {app} is ready. Click the button to download it.",
   "gdpr.mail.exportReady.button": "Download data export",
   "gdpr.mail.exportReady.expiry": "The download link expires on {when}.",
   "gdpr.mail.exportFailed.subject": "{app}: Your data export failed",
   "gdpr.mail.exportFailed.intro":
-    "your requested data export for {app} could not be created. Please request the export again.",
+    "your data export for {app} could not be created. Please request the export again.",
   "gdpr.mail.deletionRequested.subject": "{app}: Account deletion requested",
   "gdpr.mail.deletionRequested.intro":
     "we received your request to delete your {app} account. Your account and associated data will be permanently deleted on {when}.",

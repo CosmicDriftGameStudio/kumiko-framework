@@ -63,7 +63,7 @@ describe("one marketing switch over several mails", () => {
     expect(effectiveCategoryMode(view([row("app:notify:tips", false)]))).toBe("never");
   });
 
-  test("undo after switching a mix off does not switch the refused mail on again", () => {
+  test("switching a mix off offers no undo that could switch the refused mail on again", () => {
     const state: SettingsChannelState = {
       channel: "email",
       own: null,
@@ -75,8 +75,6 @@ describe("one marketing switch over several mails", () => {
       lockedBy: null,
     };
     const tenant = { tenantId: "t1", tenantName: "Alpha" };
-    expect([...groupByPreviousMode([{ tenant, state }], new Set(["t1"])).keys()]).toEqual([
-      "never",
-    ]);
+    expect(groupByPreviousMode([{ tenant, state }], new Set(["t1"])).size).toBe(0);
   });
 });

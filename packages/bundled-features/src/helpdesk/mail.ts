@@ -354,7 +354,6 @@ export function helpdeskReplyVariables(args: {
   readonly timeZone: string;
   readonly link: string | undefined;
   readonly replyMessage: string;
-  readonly authorName: string;
   readonly appName: string;
   readonly locale: string | undefined;
 }) {

@@ -15,8 +15,8 @@ export function useBrandingLogoSrc(): string | null {
     : `${BRANDING_LOGO_ROUTE}?v=${encodeURIComponent(logoFile)}`;
 }
 
-// Draws nothing without an own logo. `letter` stays accepted so existing apps compile.
-export function BrandingLogoTile(_props: { readonly letter?: string }): ReactNode {
+// Draws nothing without an own logo.
+export function BrandingLogoTile(): ReactNode {
   const src = useBrandingLogoSrc();
   return src === null ? null : (
     <img alt="" src={src} className="size-7 shrink-0 rounded-md object-contain" />

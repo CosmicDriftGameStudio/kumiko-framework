@@ -474,7 +474,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "auth.verifyEmail.successTitle": "E-mail confirmé",
   "auth.verifyEmail.verifying": "Vérification de l'e-mail …",
   "billing-foundation.cancel.back": "Retour",
-  "billing-foundation.consent.checkBoxesFirst": "Cochez d'abord les deux cases.",
+  "billing-foundation.consent.checkBoxesFirst": "Cochez d'abord toutes les cases.",
   "billing-foundation.consent.nextStepsHeading": "Ce qui se passe après le clic",
   "billing-foundation.consent.step.paymentDetails":
     "Vous saisissez votre moyen de paiement chez le prestataire de paiement.",
@@ -582,7 +582,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "billing-foundation.consent.title": "Vérifiez votre commande",
   "billing-foundation.errors.alreadyOnPlan": "Cette organisation a déjà cette offre.",
   "billing-foundation.errors.cancellationScheduled":
-    "Cet abonnement est programmé pour se terminer. Réactivez-le avant de changer d'offre.",
+    "Cet abonnement est programmé pour se terminer. Annulez d'abord la résiliation, puis changez d'offre.",
   "billing-foundation.errors.planDoesNotFit":
     "Vous utilisez {used} {label}, cette offre en autorise {limit}.",
   "billing-foundation.plans.blockedByStockCap":
@@ -943,7 +943,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "gdpr.mail.account": "Compte : {email}",
   "gdpr.mail.requestedAt": "Demandé le {requestedAt}.",
   "gdpr.mail.notYou":
-    "Ce n'était pas vous ? Alors quelqu'un d'autre a accédé à votre compte. Connectez-vous et vérifiez vos identifiants et vos appareils sous Compte et sécurité.",
+    "Vous n'avez rien demandé ? Un administrateur l'a peut-être fait pour vous. En cas de doute, vérifiez vos identifiants et vos appareils sous Compte et sécurité.",
   "gdpr.mail.deletionRequested.cancel":
     "Si vous n'êtes pas à l'origine de cette demande, annulez la suppression avec le bouton ci-dessous avant l'échéance. Vérifiez ensuite vos identifiants et vos appareils sous Compte et sécurité.",
   "gdpr.mail.deletionRequested.cancelButton": "Annuler la suppression",
@@ -962,12 +962,12 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "gdpr.mail.deletionVerification.consequences":
     "Après votre confirmation, vous avez au moins {days} jours pour annuler. Ensuite, votre compte et ses données sont définitivement supprimés.",
   "gdpr.mail.exportFailed.intro":
-    "l'export de données que vous avez demandé pour {app} n'a pas pu être créé. Veuillez demander l'export à nouveau.",
+    "l'export de données pour {app} n'a pas pu être créé. Veuillez demander l'export à nouveau.",
   "gdpr.mail.exportFailed.subject": "{app}: Échec de votre export de données",
   "gdpr.mail.exportReady.button": "Télécharger l'export de données",
   "gdpr.mail.exportReady.expiry": "Le lien de téléchargement expire le {when}.",
   "gdpr.mail.exportReady.intro":
-    "l'export de données {app} que vous avez demandé est prêt. Cliquez sur le bouton pour le télécharger.",
+    "l'export de données {app} est prêt. Cliquez sur le bouton pour le télécharger.",
   "gdpr.mail.exportReady.subject": "{app}: Votre export de données est prêt",
   "gdpr.mail.greeting": "Bonjour,",
   "inactivity.mail.warning.after":
@@ -1542,33 +1542,33 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.native.outbox.error.serverUnavailable":
     "Le serveur ne répond pas. Nouvel essai dans un instant.",
   "kumiko.native.outbox.error.gaveUp":
-    "Le serveur n’a pas répondu à plusieurs reprises. Renvoie la saisie.",
+    "Le serveur n’a pas répondu à plusieurs reprises. Renvoyez la saisie.",
   "kumiko.native.outbox.sendAgain": "Renvoyer",
   "kumiko.list.selection.start": "Sélectionner",
-  "kumiko.native.signIn.rateLimitedRetry": "Trop de tentatives. Réessaie dans {seconds} secondes.",
+  "kumiko.native.signIn.rateLimitedRetry": "Trop de tentatives. Réessayez dans {seconds} secondes.",
   "kumiko.native.mfa.title": "Code de vérification",
   "kumiko.native.mfa.hint":
-    "Saisis le code de ton application d'authentification ou de l'e-mail que nous t'avons envoyé.",
+    "Saisissez le code de votre application d'authentification ou de l'e-mail que nous vous avons envoyé.",
   "kumiko.native.mfa.emailHint": "Nous avons envoyé le code à {email}.",
-  "kumiko.native.mfa.totpHint": "Ouvre ton application d'authentification et saisis le code.",
+  "kumiko.native.mfa.totpHint": "Ouvrez votre application d'authentification et saisissez le code.",
   "kumiko.native.mfa.code": "Code",
   "kumiko.native.mfa.submit": "Valider",
   "kumiko.native.mfa.resend": "Renvoyer",
   "kumiko.native.mfa.resent": "Un nouveau code est en route.",
-  "kumiko.native.mfa.resendTooSoon": "Attends un instant avant de demander un nouveau code.",
+  "kumiko.native.mfa.resendTooSoon": "Attendez un instant avant de demander un nouveau code.",
   "kumiko.native.mfa.useRecovery": "Utiliser un code de récupération",
   "kumiko.native.mfa.recoveryTitle": "Code de récupération",
   "kumiko.native.mfa.recoveryHint":
-    "Saisis l'un des codes de récupération enregistrés lors de la configuration de la double authentification.",
+    "Saisissez l'un des codes de récupération enregistrés lors de la configuration de la double authentification.",
   "kumiko.native.mfa.recoveryCode": "Code de récupération",
   "kumiko.native.mfa.useAuthenticator": "Utiliser l'application d'authentification",
   "kumiko.native.mfa.back": "Retour",
-  "kumiko.native.mfa.wrongCode": "Le code est incorrect. Réessaie.",
-  "kumiko.native.mfa.challengeExpired": "La connexion a pris trop de temps. Reconnecte-toi.",
-  "kumiko.native.mfa.tooManyAttempts": "Trop de codes incorrects. Reconnecte-toi.",
+  "kumiko.native.mfa.wrongCode": "Le code est incorrect. Réessayez.",
+  "kumiko.native.mfa.challengeExpired": "La connexion a pris trop de temps. Reconnectez-vous.",
+  "kumiko.native.mfa.tooManyAttempts": "Trop de codes incorrects. Reconnectez-vous.",
   "kumiko.native.mfa.setupTitle": "Configurer la double authentification",
   "kumiko.native.mfa.setupHint":
-    "Ton compte nécessite la double authentification. Configure-la une fois sur le web, puis reconnecte-toi ici.",
+    "Votre compte nécessite la double authentification. Configurez-la une fois sur le web, puis reconnectez-vous ici.",
   "kumiko.native.mfa.setupOnWeb": "Configurer sur le web",
   "kumiko.native.mfa.signInAgain": "Se reconnecter",
   "kumiko.list.filter": "Filtres",
@@ -1599,7 +1599,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.native.dashboard.statUrgent": "urgent (à traiter)",
   "kumiko.native.appLock.reason": "Déverrouiller l'app",
   "kumiko.native.appLock.cancelled": "Déverrouiller pour continuer, ou se déconnecter.",
-  "kumiko.native.session-expired": "Ta session a expiré. Reconnecte-toi.",
+  "kumiko.native.session-expired": "Votre session a expiré. Reconnectez-vous.",
   "kumiko.native.signIn.email": "E-mail",
   "kumiko.native.signIn.password": "Mot de passe",
   "kumiko.native.signIn.showPassword": "Afficher le mot de passe",
@@ -1608,18 +1608,18 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.native.signIn.wrongCredentials": "L'e-mail ou le mot de passe est incorrect.",
   "kumiko.native.signIn.noMembership": "Ce compte n'a pas accès à cette application.",
   "kumiko.native.signIn.accountLocked": "Le compte est verrouillé. Réessayez plus tard.",
-  "kumiko.native.signIn.accountLockedRetry": "Le compte est bloqué. Réessaie dans {minutes} min.",
+  "kumiko.native.signIn.accountLockedRetry": "Le compte est bloqué. Réessayez dans {minutes} min.",
   "kumiko.native.signIn.rateLimited": "Trop de tentatives. Patientez un instant et réessayez.",
   "kumiko.native.signIn.mfaRequired":
     "Ce compte exige une vérification en deux étapes. La coque ne peut pas encore demander le code.",
   "kumiko.native.signIn.unexpected":
-    "La connexion n'a pas fonctionné. Vérifie ta connexion internet et réessaie.",
+    "La connexion n'a pas fonctionné. Vérifiez votre connexion internet et réessayez.",
   "kumiko.native.signIn.forgotPassword": "Mot de passe oublié ?",
   "kumiko.native.signIn.signUp": "S'inscrire gratuitement",
   "kumiko.native.signIn.unlockAccount": "Déverrouiller le compte",
   "kumiko.native.emailRequest.signUp.title": "Créer un compte",
   "kumiko.native.emailRequest.signUp.intro":
-    "Nous t'envoyons un lien pour définir ton mot de passe.",
+    "Nous vous envoyons un lien pour définir votre mot de passe.",
   "kumiko.native.emailRequest.resetPassword.title": "Réinitialiser le mot de passe",
   "kumiko.native.emailRequest.resetPassword.intro":
     "Nous envoyons un lien de réinitialisation si un compte existe pour cette adresse.",
@@ -1643,7 +1643,7 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "kumiko.native.emailRequest.done": "Aller à la connexion",
   "kumiko.native.emailRequest.haveAccount": "Déjà un compte ?",
   "kumiko.native.changePassword.intro":
-    "Ensuite tu te reconnectes partout, aussi sur ce téléphone. D'ici là, aucune notification n'arrive ici.",
+    "Ensuite vous vous reconnectez partout, aussi sur ce téléphone. D'ici là, aucune notification n'arrive ici.",
   "kumiko.native.changePassword.current": "Mot de passe actuel",
   "kumiko.native.changePassword.new": "Nouveau mot de passe",
   "kumiko.native.changePassword.repeat": "Répétez le nouveau mot de passe",
@@ -3016,10 +3016,10 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "documentDesigner.mail.origin.createBlank": "Commencer à vide",
   "documentDesigner.mail.origin.creating":
     "Nouvelle version pour {language}. Elle est enregistrée quand vous enregistrez.",
-  "documentDesigner.mail.reset.title": "Revenir au modèle système ?",
+  "documentDesigner.mail.reset.title": "Rétablir la version standard ?",
   "documentDesigner.mail.reset.description":
-    "Votre personnalisation de ce modèle est supprimée dans toutes les langues. Le modèle système s'applique de nouveau.",
-  "documentDesigner.mail.reset.confirm": "Réinitialiser",
+    "Votre personnalisation de ce modèle est supprimée dans toutes les langues. La version standard s'applique de nouveau.",
+  "documentDesigner.mail.reset.confirm": "Rétablir",
   "documentDesigner.mail.placeholder.title": "Espaces réservés",
   "documentDesigner.mail.placeholder.missing": "manquant",
   "documentDesigner.mail.placeholder.hint":

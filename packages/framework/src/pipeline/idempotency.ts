@@ -42,7 +42,7 @@ export function createIdempotencyGuard(
     pollIntervalMs?: number;
   } = {},
 ): IdempotencyGuard {
-  const ttl = options.ttlSeconds ?? 300;
+  const ttl = options.ttlSeconds ?? IDEMPOTENCY_TTL_SECONDS;
   // Bounds how long the lock outlives a crashed owner. A running handler renews
   // it (keepPendingAlive), so slow batches no longer let a retry run past it.
   const pendingTtl = options.pendingTtlSeconds ?? 30;

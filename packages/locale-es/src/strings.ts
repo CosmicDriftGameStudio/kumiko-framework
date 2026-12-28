@@ -88,9 +88,9 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "audit.log.detail.field.purgedFile": "Archivo eliminado",
   "audit.log.detail.metadata": "Metadatos",
   "audit.log.detail.payload": "Payload del evento",
-  "audit.log.description": "Todos los eventos de este inquilino. Una fila abre los detalles.",
+  "audit.log.description": "Todos los eventos de esta organización. Una fila abre los detalles.",
   "audit.log.allTenants.description":
-    "Todos los eventos de todos los inquilinos. Una fila abre los detalles.",
+    "Todos los eventos de todas las organizaciones. Una fila abre los detalles.",
   "audit.log.detail.subtitle": "Un evento con su actor, fecha y datos almacenados.",
   "audit.log.details": "Detalles",
   "audit.log.export": "Exportar como CSV",
@@ -466,7 +466,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "auth.verifyEmail.successTitle": "Correo confirmado",
   "auth.verifyEmail.verifying": "Confirmando correo electrónico …",
   "billing-foundation.cancel.back": "Volver",
-  "billing-foundation.consent.checkBoxesFirst": "Marca primero las dos casillas.",
+  "billing-foundation.consent.checkBoxesFirst": "Marca primero todas las casillas.",
   "billing-foundation.consent.nextStepsHeading": "Qué pasa después de hacer clic",
   "billing-foundation.consent.step.paymentDetails":
     "Introduces tu método de pago en el proveedor de pagos.",
@@ -571,7 +571,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "billing-foundation.consent.title": "Revisa tu pedido",
   "billing-foundation.errors.alreadyOnPlan": "Este cliente ya tiene ese plan.",
   "billing-foundation.errors.cancellationScheduled":
-    "Esta suscripción está programada para finalizar. Reactívala antes de cambiar de plan.",
+    "Esta suscripción está programada para finalizar. Retira primero la cancelación y luego cambia de plan.",
   "billing-foundation.errors.planDoesNotFit": "Usas {used} {label}, este plan permite {limit}.",
   "billing-foundation.plans.blockedByStockCap": "Usas {used} {label}, este plan permite {limit}.",
   "billing-foundation.plans.overLimit":
@@ -921,7 +921,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "gdpr.mail.account": "Cuenta: {email}",
   "gdpr.mail.requestedAt": "Solicitado el {requestedAt}.",
   "gdpr.mail.notYou":
-    "¿No fuiste tú? Entonces otra persona ha entrado en tu cuenta. Inicia sesión y revisa tus datos de acceso y tus dispositivos en Cuenta y seguridad.",
+    "¿No lo has pedido tú? Puede que lo haya hecho un administrador por ti. Si tienes dudas, revisa tus datos de acceso y tus dispositivos en Cuenta y seguridad.",
   "gdpr.mail.deletionRequested.cancel":
     "Si no has solicitado esto, cancela la eliminación con el botón de abajo antes de que venza el plazo. Después revisa tus datos de acceso y tus dispositivos en Cuenta y seguridad.",
   "gdpr.mail.deletionRequested.cancelButton": "Cancelar eliminación",
@@ -945,7 +945,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "gdpr.mail.exportReady.button": "Descargar exportación",
   "gdpr.mail.exportReady.expiry": "El enlace de descarga caduca el {when}.",
   "gdpr.mail.exportReady.intro":
-    "la exportación de datos de {app} que pediste está lista. Haz clic en el botón para descargarla.",
+    "la exportación de datos de {app} está lista. Haz clic en el botón para descargarla.",
   "gdpr.mail.exportReady.subject": "{app}: Tu exportación de datos está lista",
   "gdpr.mail.greeting": "Hola,",
   "inactivity.mail.warning.after":
@@ -973,7 +973,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "jobs.errors.payloadErased":
     "El payload de esta ejecución ya no se puede leer: se borraron los datos del usuario que la inició.",
   "jobs.errors.notRetryable":
-    "Esta ejecución no se puede reintentar: su trabajo se ejecuta por inquilino o por un evento, y la ejecución no guardó esa entrada.",
+    "Esta ejecución no se puede reintentar: su trabajo se ejecuta por organización o por un evento, y la ejecución no guardó esa entrada.",
   "jobs.errors.unknownJob": "Trabajo desconocido.",
   "jobs.errors.invalidCursor": "El cursor de paginación no es válido.",
   "jobs.runs.col.duration": "Duración (ms)",
@@ -1971,7 +1971,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "screen:api-token-create.title": "Crear un token nuevo",
   "screen:api-tokens.title": "Mis tokens",
   "screen:audit-log-all-tenants-detail.title": "Evento",
-  "screen:audit-log-all-tenants.title": "Registro de auditoría (todos los inquilinos)",
+  "screen:audit-log-all-tenants.title": "Registro de auditoría (todas las organizaciones)",
   "screen:audit-log-detail.title": "Evento",
   "screen:audit-log.title": "Registro de auditoría",
   "screen:auth-mfa-disable.title": "Desactivar la verificación en dos pasos",
@@ -2374,7 +2374,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "templateResolver.errors.resource.unsupportedImage":
     "Este archivo no es una imagen compatible. Usa PNG, JPEG, WebP o GIF.",
   "templateResolver.errors.template.systemResourcesNeedSystemTenant":
-    "Los archivos de recursos de las plantillas del sistema solo los puede importar o exportar un usuario del inquilino del sistema.",
+    "Los archivos de recursos de las plantillas del sistema solo los puede importar o exportar un usuario de la organización del sistema.",
   "templateResolver.errors.template.bundleLocalesDiffer":
     "Los idiomas de esta plantilla difieren en el formato del contenido o en las variables, por lo que no se pueden exportar como un solo paquete.",
   "templateResolver.errors.collection.kindNotAllowed":
@@ -2429,7 +2429,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "templateResolver.errors.attachment.invalid":
     "El archivo adjunto necesita una plantilla, una clave y un nombre de archivo válido.",
   "templateResolver.errors.attachment.pdfTemplateMissing":
-    "No existe ninguna plantilla PDF «{slug}» para este inquilino ni para el sistema.",
+    "No existe ninguna plantilla PDF «{slug}» para esta organización ni para el sistema.",
   "template-resolver.documentEditor.htmlSource": "Código HTML",
   "template-resolver.documentEditor.removeBlock": "Quitar bloque",
   "template-resolver.documentEditor.list": "Lista",
@@ -2970,10 +2970,10 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
     "Al copiar una versión del sistema no se copian las imágenes ni los adjuntos; vuelve a subirlos después.",
   "documentDesigner.mail.origin.createBlank": "Empezar en blanco",
   "documentDesigner.mail.origin.creating": "Nueva versión para {language}. Se crea al guardar.",
-  "documentDesigner.mail.reset.title": "¿Restablecer a la plantilla del sistema?",
+  "documentDesigner.mail.reset.title": "¿Restaurar la versión estándar?",
   "documentDesigner.mail.reset.description":
-    "Tu personalización de esta plantilla se elimina en todos los idiomas. Vuelve a aplicarse la plantilla del sistema.",
-  "documentDesigner.mail.reset.confirm": "Restablecer",
+    "Tu personalización de esta plantilla se elimina en todos los idiomas. Vuelve a aplicarse la versión estándar.",
+  "documentDesigner.mail.reset.confirm": "Restaurar",
   "documentDesigner.mail.placeholder.title": "Marcadores de posición",
   "documentDesigner.mail.placeholder.missing": "falta",
   "documentDesigner.mail.placeholder.hint":
@@ -3479,7 +3479,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "readiness.screen.latest.empty": "Aún no hay resultados. Inicie una comprobación.",
   "readiness.screen.latest.running":
     "La comprobación está en curso. Los resultados aparecen cuando termine.",
-  "readiness.screen.latest.nothing-to-check": "No hay nada que comprobar para este inquilino.",
+  "readiness.screen.latest.nothing-to-check": "No hay nada que comprobar para esta organización.",
   "readiness.screen.latest.abandoned": "La ejecución se detuvo antes de devolver resultados.",
   "readiness.screen.history.title": "Historial",
   "readiness.screen.history.description":

@@ -73,7 +73,7 @@ export const aiEs: Readonly<Record<string, string>> = {
   "ai-foundation:errors.standard-model-locked-on-platform":
     "Con una conexión de la plataforma, el operador define el modelo y el esfuerzo. Elige una conexión propia para cambiarlos.",
   "ai-foundation:errors.system-default-not-platform-connection":
-    "El valor predeterminado de la plataforma solo puede ser una conexión de la plataforma o una conexión sin clave, no la conexión propia de un inquilino.",
+    "El valor predeterminado de la plataforma solo puede ser una conexión de la plataforma o una conexión sin clave, no la conexión propia de una organización.",
   "ai-foundation:standard.description":
     "Se aplica a todas las funciones, p. ej. el asistente de IA. Cada prompt puede diferir. Con una conexión de la plataforma, el operador define el modelo y el esfuerzo.",
   "ai-foundation:standard.field.connection": "Conexión",
@@ -132,9 +132,9 @@ export const aiEs: Readonly<Record<string, string>> = {
   "screen:ai-calls.title": "Llamadas de IA",
   "ai-foundation:nav.aiCalls": "Llamadas de IA",
   "ai-foundation:aiCalls.description":
-    "Cada llamada a un modelo de IA en este inquilino, las más recientes primero. Sin periodo se muestran los últimos 30 días. Los costes usan el precio del día de la llamada y quedan vacíos si no hay precio para el modelo.",
+    "Cada llamada a un modelo de IA en esta organización, las más recientes primero. Sin periodo se muestran los últimos 30 días. Los costes usan el precio del día de la llamada y quedan vacíos si no hay precio para el modelo.",
   "ai-foundation:aiCalls.descriptionWithoutCosts":
-    "Cada llamada a un modelo de IA en este inquilino, las más recientes primero. Sin periodo se muestran los últimos 30 días.",
+    "Cada llamada a un modelo de IA en esta organización, las más recientes primero. Sin periodo se muestran los últimos 30 días.",
   "ai-foundation:aiCalls.facet.period": "Periodo",
   "ai-foundation:aiCalls.empty.title": "Sin llamadas de IA en este periodo",
   "ai-foundation:aiCalls.col.createdAt": "Momento",
@@ -311,7 +311,7 @@ export const aiEs: Readonly<Record<string, string>> = {
     "«Como en producción» usa el prompt vigente. «Variante propia» prueba otro prompt sin guardarlo. No escribas datos personales en el prompt: se guarda sin cifrar con la prueba.",
   "ai-pipeline:trial.section.model": "4 Modelo para esta ejecución",
   "ai-pipeline:trial.section.model.description":
-    "Opcional. Si lo dejas vacío, la ejecución usa el modelo del prompt o, en su defecto, los modelos estándar. Si la elección de modelo está bloqueada, la ejecución rechaza una selección.",
+    "Opcional. Si lo dejas vacío, la ejecución usa el modelo del prompt o, en su defecto, los modelos estándar. La ejecución rechaza las conexiones de plataforma, porque el modelo lo decide el operador. Si la elección de modelo está bloqueada, rechaza cualquier selección.",
   "ai-pipeline:trial.section.input": "Entrada",
   "ai-pipeline:trial.section.compare": "Esta ejecución y lo esperado",
   "ai-pipeline:trial.submit": "Iniciar ejecución de prueba",
@@ -481,7 +481,7 @@ export const aiEs: Readonly<Record<string, string>> = {
   "ai-agent:entity:ai-agent-turn:field:kind": "Tipo",
   "ai-agent:entity:ai-agent-turn:field:payload": "Contenido",
   "ai-agent:entity:ai-agent-turn:field:authorId": "Autor",
-  "ai-agent:entity:ai-agent-turn:field:answersTurnId": "Respuestas",
+  "ai-agent:entity:ai-agent-turn:field:answersTurnId": "Responde a",
   "ai-agent:entity:ai-agent-turn:field:runId": "Ejecución",
   "ai-agent:entity:ai-agent-tool-call:field:conversationId": "Conversación",
   "ai-agent:entity:ai-agent-tool-call:field:runId": "Ejecución",
@@ -673,7 +673,7 @@ export const aiEs: Readonly<Record<string, string>> = {
   "ai-agent:ui.setupReason.noKey": "Falta la clave API de la conexión de plataforma elegida.",
   "ai-agent:ui.setupReason.noProviderCapable": "Ningún proveedor instalado admite texto.",
   "ai-agent:ui.setupReason.modelNotAllowed":
-    "El modelo elegido no está permitido para este inquilino.",
+    "El modelo elegido no está permitido para esta organización.",
   "ai-agent:ui.setupReason.notConfigured": "La conexión no está configurada por completo.",
   "ai-agent:ui.setupReason.euZdrBlocked":
     "EU/ZDR es obligatorio, pero la dirección de la conexión no es un endpoint de la UE.",
@@ -739,7 +739,8 @@ export const aiEs: Readonly<Record<string, string>> = {
   "template-record-preview.search": "Buscar registros",
   "template-record-preview.unmapped":
     "Esta plantilla no tiene un tipo de datos asignado, por eso no hay registros reales para elegir.",
-  "template-record-preview.empty": "No se encontraron registros.",
+  "template-record-preview.empty":
+    "No se encontraron registros. La búsqueda solo revisa los 200 más recientes.",
   "template-record-preview.loading": "Cargando registros …",
   "template-record-preview.loadFailed": "No se pudieron cargar los registros.",
   "template-record-preview.previewFailed": "No se pudo crear una vista previa con este registro.",

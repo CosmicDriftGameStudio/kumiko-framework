@@ -246,8 +246,12 @@ async function invalidLinkResponse(
   if (invalidLinkPath === undefined) {
     return pageResponse(c, deps, { kind: "invalid" }, scope, 400);
   }
+  return redirectFromPage(c, invalidLinkPath);
+}
+
+function redirectFromPage(c: Pick<Context, "header" | "redirect">, path: string): Response {
   for (const [name, value] of Object.entries(PAGE_HEADERS)) c.header(name, value);
-  return c.redirect(invalidLinkPath, 303);
+  return c.redirect(path, 303);
 }
 
 export type UnsubscribePageChromeReader = (
@@ -517,13 +521,11 @@ function optOutRoute(encodedSecret: Uint8Array): ExtraRouteDefinition {
         verified.kind === "address" && !verified.oneClick
           ? await readPageLinks(deps, pageLocale(verified.locale))
           : {};
-      const done: UnsubscribePageState =
-        resubscribePath === undefined
-          ? {
-              kind: "unsubscribed",
-              resubscribeToken: await signResubscribeToken(verified, encodedSecret),
-            }
-          : { kind: "unsubscribed", resubscribeUrl: resubscribePath };
+      const done: UnsubscribePageState = {
+        kind: "unsubscribed",
+        resubscribeToken: await signResubscribeToken(verified, encodedSecret),
+        subscribeAgain: resubscribePath !== undefined,
+      };
       return pageResponse(c, deps, done, pageScope, 200);
     },
   });
@@ -547,7 +549,14 @@ function undoRoute(encodedSecret: Uint8Array): ExtraRouteDefinition {
       // The undo button on the unsubscribed page posts a form; a browser should land on a page.
       if (isFormRequest(c.req.header("content-type"))) {
         if (outcome === "success") {
-          return pageResponse(c, deps, { kind: "resubscribed" }, verified, 200);
+          // The app may have deleted the recipient, so lifting the block alone sends nothing again.
+          const { resubscribePath } =
+            verified.kind === "address"
+              ? await readPageLinks(deps, pageLocale(verified.locale))
+              : {};
+          return resubscribePath === undefined
+            ? pageResponse(c, deps, { kind: "resubscribed" }, verified, 200)
+            : redirectFromPage(c, resubscribePath);
         }
         return outcome === "limit_reached"
           ? pageResponse(c, deps, { kind: "resubscribeLimitReached" }, verified, 409)

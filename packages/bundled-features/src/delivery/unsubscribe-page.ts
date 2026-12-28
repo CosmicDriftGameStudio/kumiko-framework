@@ -17,12 +17,13 @@ export type UnsubscribePageState =
       readonly maskedAddress?: string | undefined;
       readonly changeLink?: MailChromeLink | undefined;
     }
-  // Without a resubscribeToken the page offers no undo button. resubscribeUrl links to the
-  // app's subscribe page where the unsubscribe deleted the recipient.
+  // Without a resubscribeToken the page offers no undo button. subscribeAgain: the button leads
+  // on to the app's subscribe page. resubscribeUrl is a plain link for apps' own pages.
   | {
       readonly kind: "unsubscribed";
       readonly resubscribeToken?: string;
       readonly resubscribeUrl?: string | undefined;
+      readonly subscribeAgain?: boolean;
       readonly plan?: UnsubscribePlan;
       // Names the value the undo button restores; "previous" when tenants differ.
       readonly undoMode?: UndoMode;
@@ -281,14 +282,19 @@ function doneText(state: UnsubscribePageState & { kind: "unsubscribed" }, lang: 
   const scope = state.plan === undefined ? "" : `\n${scopeHtml(state.plan, lang, true)}`;
   // The topic page stays short: its button already says what comes back.
   const undoHint =
-    state.plan === undefined
+    state.plan === undefined && state.subscribeAgain !== true
       ? `\n<p class="hint">${escapeHtml(mailT(lang, "mail.unsubscribe.undoHint"))}</p>`
       : "";
+  const undoKey = state.subscribeAgain
+    ? "mail.unsubscribe.resubscribeLink"
+    : state.undoMode === undefined
+      ? "mail.unsubscribe.undoButton"
+      : UNDO_BUTTON_KEY[state.undoMode];
   const undo =
     state.resubscribeToken === undefined
       ? ""
       : `${undoHint}
-${tokenForm(DELIVERY_RESUBSCRIBE_PATH, state.resubscribeToken, mailT(lang, state.undoMode === undefined ? "mail.unsubscribe.undoButton" : UNDO_BUTTON_KEY[state.undoMode]), "button secondary")}`;
+${tokenForm(DELIVERY_RESUBSCRIBE_PATH, state.resubscribeToken, mailT(lang, undoKey), "button secondary")}`;
   // The topic page carries the name of the topic; the message is then the per-tenant sentence.
   if (state.plan !== undefined) {
     const titleKey = isLockedHere(state.plan)
