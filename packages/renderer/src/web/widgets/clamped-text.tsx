@@ -1,5 +1,6 @@
-import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { usePrimitives, useTranslation } from "../../index.ts";
+import { useOverflows } from "../lib/use-overflows.ts";
 
 const DEFAULT_CLAMP_LINES = 16;
 
@@ -23,18 +24,7 @@ export function ClampedText({
   const { Button } = usePrimitives();
   const contentRef = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState(false);
-  const [overflows, setOverflows] = useState(false);
-
-  // Expanded content never overflows its own box, so only the clamped state is measured.
-  useLayoutEffect(() => {
-    const element = contentRef.current;
-    if (element === null || expanded) return undefined;
-    const measure = () => setOverflows(element.scrollHeight > element.clientHeight);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [expanded]);
+  const overflows = useOverflows(contentRef, expanded);
 
   return (
     <div data-testid={testId} className="flex flex-col items-start gap-1">

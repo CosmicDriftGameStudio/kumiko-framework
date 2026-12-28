@@ -11,17 +11,22 @@ function isPanelDocked(element: HTMLElement): boolean {
   return Number.isFinite(width) && width > 0;
 }
 
+// Below this width even three short columns lose their last one.
+const CARD_CONTAINER_WIDTH_PX = 480;
+
 /** `narrow`: the referenced element is narrower than the card breakpoint. `docked`: the shell
  *  reports a docked assistant panel, which shrinks the content without changing the viewport (so
- *  a media query cannot see it) and not necessarily below the breakpoint. Both are false until
+ *  a media query cannot see it) and not necessarily below the breakpoint. `column`: the element is
+ *  as narrow as a side column, too narrow for a table. All are false until
  *  measured and where ResizeObserver is missing. */
 export function useContainerSqueeze<T extends HTMLElement>(): [
   RefObject<T | null>,
-  { readonly narrow: boolean; readonly docked: boolean },
+  { readonly narrow: boolean; readonly docked: boolean; readonly column: boolean },
 ] {
   const ref = useRef<T | null>(null);
   const [narrow, setNarrow] = useState(false);
   const [docked, setDocked] = useState(false);
+  const [column, setColumn] = useState(false);
   useLayoutEffect(() => {
     const element = ref.current;
     // skip: no element or no observer support (SSR, bare test DOMs) keeps the viewport rules
@@ -29,6 +34,7 @@ export function useContainerSqueeze<T extends HTMLElement>(): [
     const measure = (): void => {
       const width = element.getBoundingClientRect().width;
       setNarrow(width > 0 && width < NARROW_VIEWPORT_BREAKPOINT_PX);
+      setColumn(width > 0 && width < CARD_CONTAINER_WIDTH_PX);
       setDocked(isPanelDocked(element));
     };
     measure();
@@ -45,5 +51,5 @@ export function useContainerSqueeze<T extends HTMLElement>(): [
       styleObserver.disconnect();
     };
   }, []);
-  return [ref, { narrow, docked }];
+  return [ref, { narrow, docked, column }];
 }

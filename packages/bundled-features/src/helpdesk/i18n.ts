@@ -68,6 +68,7 @@ const HELPDESK_I18N: Readonly<Record<string, LocalizedString>> = {
     en: "Report a problem",
     de: "Problem melden",
   },
+  "helpdesk:report-page.new": { en: "New report", de: "Neue Meldung" },
   "screen:my-request.title": {
     en: "Report a problem",
     de: "Problem melden",
@@ -77,8 +78,8 @@ const HELPDESK_I18N: Readonly<Record<string, LocalizedString>> = {
     de: "Verlauf",
   },
   "helpdesk:write-back.description": {
-    en: "The report is open again afterwards. The answer comes by email and then appears here.",
-    de: "Danach ist die Meldung wieder offen. Die Antwort kommt per E-Mail und steht dann hier.",
+    en: "The answer comes by email and then appears here.",
+    de: "Die Antwort kommt per E-Mail und steht dann hier.",
   },
   "helpdesk:report.field.files.description": {
     en: "Account, app version and browser are sent along. The answer comes by email and appears under “Your reports”.",

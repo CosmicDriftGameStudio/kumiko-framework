@@ -1,12 +1,12 @@
 import { Phone } from "lucide-react";
 import { type ReactNode, useContext, useId, useRef, useState } from "react";
-import { foldedText, isLongText } from "../../app/long-text.ts";
 import { telHref } from "../../headless/format/phone.ts";
 import { useDisclosure } from "../../hooks/use-disclosure.ts";
 import type { DisclosureProps, HistoryListProps, RecordNextStepProps } from "../../index.ts";
 import { InsideScreenFormColumnContext } from "../../inside-screen-form-column-context.ts";
 import { Icon } from "../icons.tsx";
 import { cn } from "../lib/cn.ts";
+import { useOverflows } from "../lib/use-overflows.ts";
 import { StatusBadge } from "../widgets/status-badge.tsx";
 
 const OVERLINE = "m-0 text-sm text-muted-foreground";
@@ -82,30 +82,36 @@ function ContactPhone({ phone }: { readonly phone: string }): ReactNode {
 
 function HistoryEntry({
   item,
+  hasIconColumn,
   moreLabel,
   lessLabel,
 }: {
   readonly item: HistoryListProps["items"][number];
+  readonly hasIconColumn: boolean;
   readonly moreLabel: string;
   readonly lessLabel: string;
 }): ReactNode {
   const [open, setOpen] = useState(false);
-  const long = isLongText(item.text);
+  const textRef = useRef<HTMLParagraphElement>(null);
+  const long = useOverflows(textRef, open);
   return (
     <li className="flex items-start gap-3 py-3">
-      <span className="flex w-5 shrink-0 justify-center pt-0.5 text-muted-foreground">
-        {item.icon !== undefined && <Icon name={item.icon} className="size-4" />}
-      </span>
+      {hasIconColumn && (
+        <span className="flex w-5 shrink-0 justify-center pt-0.5 text-muted-foreground">
+          {item.icon !== undefined && <Icon name={item.icon} className="size-4" />}
+        </span>
+      )}
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <p className="m-0 font-semibold text-foreground">{item.title}</p>
         {item.text !== "" && (
           <p
+            ref={textRef}
             className={cn(
               "m-0 whitespace-pre-wrap break-words text-muted-foreground",
-              long && !open && "line-clamp-3",
+              !open && "line-clamp-6",
             )}
           >
-            {long && !open ? foldedText(item.text) : item.text}
+            {item.text}
           </p>
         )}
         {long && (
@@ -130,10 +136,17 @@ function HistoryEntry({
 }
 
 export function DefaultHistoryList({ items, moreLabel, lessLabel }: HistoryListProps): ReactNode {
+  const hasIconColumn = items.some((item) => item.icon !== undefined);
   return (
     <ul className="m-0 list-none divide-y divide-border p-0">
       {items.map((item) => (
-        <HistoryEntry key={item.id} item={item} moreLabel={moreLabel} lessLabel={lessLabel} />
+        <HistoryEntry
+          key={item.id}
+          item={item}
+          hasIconColumn={hasIconColumn}
+          moreLabel={moreLabel}
+          lessLabel={lessLabel}
+        />
       ))}
     </ul>
   );

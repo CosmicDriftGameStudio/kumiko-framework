@@ -3662,10 +3662,10 @@ export const localeFrBundle: Readonly<Record<string, string>> = {
   "helpdesk:report.success": "Votre signalement est arrivé.",
   "helpdesk:report.field.kind": "Type",
   "screen:report-page.title": "Signaler un problème",
+  "helpdesk:report-page.new": "Nouveau signalement",
   "screen:my-request.title": "Signaler un problème",
   "helpdesk:my-request.thread": "Échanges",
-  "helpdesk:write-back.description":
-    "Le signalement est ensuite de nouveau ouvert. La réponse arrive par e-mail et apparaît ensuite ici.",
+  "helpdesk:write-back.description": "La réponse arrive par e-mail et apparaît ensuite ici.",
   "helpdesk:report.field.files.description":
     "Nous joignons le compte, la version de l'application et le navigateur. La réponse arrive par e-mail et apparaît sous « Vos signalements ».",
   "helpdesk:report.field.phone": "Téléphone",

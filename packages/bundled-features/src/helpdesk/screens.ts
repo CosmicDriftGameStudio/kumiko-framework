@@ -301,7 +301,13 @@ function createReportPage(): DashboardScreenDefinition {
     showTitle: true,
     showUpdatedAt: false,
     panels: [
-      { kind: "screen", id: "report", screen: "report", chromeless: true },
+      {
+        kind: "screen",
+        id: "report",
+        screen: "report",
+        label: `${HELPDESK_FEATURE}:report-page.new`,
+        chromeless: true,
+      },
       {
         kind: "screen",
         id: "mine",

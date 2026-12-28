@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
+import type { ReactElement } from "react";
+import { EmbeddedScreenProvider } from "../../context/embedded-screen-context.tsx";
 import type { DataTableViewOptions } from "../../data-table-view-types.ts";
 import { classesOf } from "./_primitives-helpers.tsx";
 import {
@@ -333,5 +335,22 @@ describe("DataTable in a docked (narrow) container on a wide viewport", () => {
       document.documentElement.style.setProperty(PANEL_WIDTH, "440px");
     });
     await waitFor(() => expect(headerFields()).toStrictEqual(["name", "intent"]));
+  });
+});
+
+describe("DataTable of a list screen inside a dashboard column on a wide viewport", () => {
+  const embedded = (table: ReactElement) => (
+    <EmbeddedScreenProvider>{table}</EmbeddedScreenProvider>
+  );
+
+  test.each([
+    ["a side column shows cards", 376, embedded, false],
+    ["the main column keeps the table", 900, embedded, true],
+    ["a narrow table outside a dashboard stays a table", 376, undefined, true],
+  ])("%s", (_name, width, frame, isTable) => {
+    measureWidths(() => width);
+    mountTable({ columns, rows }, 1440, frame);
+    expect(screen.queryByRole("table") !== null).toBe(isTable);
+    expect(screen.getByText("Linz")).toBeDefined();
   });
 });
