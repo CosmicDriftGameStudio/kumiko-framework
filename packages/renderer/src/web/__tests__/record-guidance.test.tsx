@@ -248,6 +248,21 @@ describe("the banner of a projectionDetail", () => {
   });
 });
 
+test("erased personal data reads as deleted in breadcrumb, banner, steps and progress", async () => {
+  const erased = PII_ERASED_SENTINEL;
+  await openGuided({
+    path: [{ label: erased }],
+    notice: { title: erased, text: erased, narrowTitle: erased, narrowText: erased },
+    steps: [
+      { id: "s1", title: erased, detail: erased, why: erased, whyTitle: erased, whyOpen: true },
+      { id: "s2", title: "{who} waits", i18nKey: "demo.waits", params: { who: erased } },
+    ],
+    progress: [{ ...chain, title: erased, steps: [{ id: "a", label: erased, done: false }] }],
+  });
+  expect(document.body.textContent).not.toContain(erased);
+  expect(screen.getAllByText("Deleted").length).toBeGreaterThan(3);
+});
+
 describe("the progress of a projectionDetail", () => {
   const progressText = (id: string) => screen.getByTestId(`record-progress-${id}`).textContent;
 

@@ -191,10 +191,11 @@ function resolveAppleRevocation(
     return undefined;
   }
   const { teamId, keyId, privateKey, send, authorizationCode } = revocation ?? {};
-  const hasUsableKey = privateKey !== undefined && isAppleSigningKey(privateKey);
-  if (teamId && keyId && privateKey !== undefined && hasUsableKey) {
+  const usableKey =
+    privateKey !== undefined && isAppleSigningKey(privateKey) ? privateKey : undefined;
+  if (teamId && keyId && usableKey !== undefined) {
     return {
-      client: createAppleClient({ teamId, keyId, privateKey }, send),
+      client: createAppleClient({ teamId, keyId, privateKey: usableKey }, send),
       codeRequired: authorizationCode !== "when-sent",
     };
   }
@@ -203,7 +204,7 @@ function resolveAppleRevocation(
   const missing = Object.entries({
     teamId,
     keyId,
-    privateKey: hasUsableKey,
+    privateKey: usableKey,
   }).flatMap(([name, value]) => (value ? [] : [name]));
   throw new Error(
     `auth-external-identity: Sign in with Apple is on but apple.revocation lacks ${missing.join(", ")} (privateKey is the complete content of the .p8 file, line breaks included). Apple requires revoking the sign-in when an account is deleted; only an app outside the App Store sets apple.revocation to { off: "why" }.`,

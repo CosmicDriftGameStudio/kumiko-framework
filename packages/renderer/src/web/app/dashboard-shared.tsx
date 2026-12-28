@@ -254,6 +254,14 @@ export function PanelShell({
   readonly children: ReactNode;
 }): ReactNode {
   const [open, setOpen] = useState(!collapsible);
+  // `open` is only toggled by a collapsible panel.
+  const expanded = open || !collapsible;
+  const subtitleLine = subtitle !== undefined && (
+    <p data-slot="panel-subtitle" className="text-[12.5px] tabular-nums text-muted-foreground">
+      {subtitle}
+    </p>
+  );
+  const subtitleAside = subtitlePlacement === "aside" && subtitleLine;
   const headingClass = plain
     ? "text-[13px] font-medium text-muted-foreground break-words"
     : "text-sm font-semibold break-words";
@@ -296,32 +304,18 @@ export function PanelShell({
                   {titleBadge}
                 </div>
               ))}
-            {subtitle !== undefined && subtitlePlacement === "below" && (
-              <p
-                data-slot="panel-subtitle"
-                className="text-[12.5px] tabular-nums text-muted-foreground"
-              >
-                {subtitle}
-              </p>
-            )}
+            {subtitlePlacement === "below" && subtitleLine}
           </div>
-          {((subtitle !== undefined && subtitlePlacement === "aside") || action !== undefined) && (
+          {(subtitleAside || action !== undefined) && (
             // min-w-0: a long subtitle wraps instead of widening the panel; on a phone it stacks under the title.
             <div className="ml-auto flex min-w-0 items-baseline gap-3 max-sm:ml-0 max-sm:w-full max-sm:flex-col max-sm:items-start max-sm:gap-2">
-              {subtitle !== undefined && subtitlePlacement === "aside" && (
-                <p
-                  data-slot="panel-subtitle"
-                  className="text-[12.5px] tabular-nums text-muted-foreground"
-                >
-                  {subtitle}
-                </p>
-              )}
+              {subtitleAside}
               {action}
             </div>
           )}
         </header>
       )}
-      {(open || !collapsible) && (
+      {expanded && (
         <div
           className={cn(
             "grow",
@@ -334,7 +328,7 @@ export function PanelShell({
           {children}
         </div>
       )}
-      {(open || !collapsible) && footer !== undefined && (
+      {expanded && footer !== undefined && (
         <footer
           className={cn(
             "mt-2.5 flex shrink-0 flex-wrap items-center gap-x-1 border-t border-border-row pt-2.5 text-[12.5px] text-muted-foreground",

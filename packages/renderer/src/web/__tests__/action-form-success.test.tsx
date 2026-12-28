@@ -206,6 +206,27 @@ describe("resetOnSuccess", () => {
     await waitFor(() => expect(inputOf("name").value).toBe("saved"));
     expect(part("")).not.toBeNull();
   });
+
+  test("with load nothing can be typed while the record is read again", async () => {
+    const reload = Promise.withResolvers<void>();
+    let held: Promise<void> | undefined;
+    const form = { load: { ...load, singleton: true } as const, resetOnSuccess: true };
+    showForm(
+      { fields: { name }, ...form },
+      {
+        record: async () => {
+          await held;
+          return { name: "old" };
+        },
+      },
+    );
+    await waitFor(() => expect(inputOf("name").value).toBe("old"));
+    held = reload.promise;
+    await submitWith("name", "oldx");
+    await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+    reload.resolve();
+    await waitFor(() => expect(inputOf("name").value).toBe("old"));
+  });
 });
 
 test("successFacts shows figures and lists below the message, absent fields are left out", async () => {

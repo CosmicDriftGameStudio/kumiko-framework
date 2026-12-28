@@ -54,7 +54,9 @@ export function useActionFormSubmit({
   readonly returnTarget: ReturnType<typeof useReturnTarget>;
   readonly handoff: ReturnType<typeof useHandoffForScreen>;
   readonly setConsumedHandoff: (handoff: ReturnType<typeof useHandoffForScreen>) => void;
-  readonly refetchLoadedValues: (() => Promise<unknown>) | undefined;
+  readonly refetchLoadedValues:
+    | ((options?: { readonly hideForm: boolean }) => Promise<unknown>)
+    | undefined;
   readonly resetConfirmation: () => void;
   readonly onSuccess: (() => void) | undefined;
   readonly onDirtyChange: ((dirty: boolean) => void) | undefined;
@@ -79,11 +81,12 @@ export function useActionFormSubmit({
       successSequence.current += 1;
     };
   }, []);
-  // A loaded record is stale after a write: reseed the form from the fresh one.
+  // A loaded record is stale after a write: reseed the form from the fresh one. The form is hidden
+  // meanwhile, so nothing can be typed that the reseed would throw away.
   const reseedForm = useCallback(() => {
     const remountForm = (): void => setFormEpoch((epoch) => epoch + 1);
     if (refetchLoadedValues === undefined) remountForm();
-    else void refetchLoadedValues().finally(remountForm);
+    else void refetchLoadedValues({ hideForm: true }).finally(remountForm);
   }, [refetchLoadedValues]);
   const { notify } = useClientActionRuntime();
   const undoActionOf = useCallback(

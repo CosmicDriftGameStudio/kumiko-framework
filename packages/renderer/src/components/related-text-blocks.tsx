@@ -1,8 +1,7 @@
-import { PII_ERASED_SENTINEL } from "@cosmicdrift/kumiko-types/kms-adapter-types";
 import type { ReactNode } from "react";
 import type { ErrorNotice } from "../app/error-reference.tsx";
 import type { ListRowViewModel } from "../headless/index.ts";
-import { useTranslation } from "../i18n.tsx";
+import { shownText, useTranslation } from "../i18n.tsx";
 import { type DataTableRowAction, usePrimitives } from "../primitives.tsx";
 import { editActionOf } from "./related-photo-grid.tsx";
 import { RenderEditActionButton } from "./render-edit-action-button.tsx";
@@ -19,8 +18,7 @@ export function textOf(
   t: (key: string) => string,
 ): string {
   const value = field === undefined ? undefined : row[field];
-  if (value === PII_ERASED_SENTINEL) return t("kumiko.pii.erased");
-  if (typeof value === "string") return value;
+  if (typeof value === "string") return shownText(t, value);
   return typeof value === "number" ? String(value) : "";
 }
 

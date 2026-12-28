@@ -9,6 +9,7 @@ import type {
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import type { Translate } from "../headless/index.ts";
+import { shownText } from "../i18n.tsx";
 import { isSelectOptionTone } from "../status-tone.ts";
 
 /** A server-sent text: the translated `i18nKey` with `params`, else the literal (also while the client has no such key). */
@@ -18,9 +19,17 @@ export function serverText(
   i18nKey: string | undefined,
   params: RecordTextParams | undefined,
 ): string {
-  if (i18nKey === undefined) return literal;
-  const translated = translate(i18nKey, params);
-  return translated === i18nKey ? literal : translated;
+  if (i18nKey === undefined) return shownText(translate, literal);
+  const shownParams =
+    params &&
+    Object.fromEntries(
+      Object.entries(params).map(([name, param]) => [
+        name,
+        typeof param === "string" ? shownText(translate, param) : param,
+      ]),
+    );
+  const translated = translate(i18nKey, shownParams);
+  return translated === i18nKey ? shownText(translate, literal) : translated;
 }
 
 function readTextParams(value: unknown): RecordTextParams | undefined {

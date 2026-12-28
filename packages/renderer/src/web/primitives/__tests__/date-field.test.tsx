@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { localeDeBundle } from "@cosmicdrift/kumiko-locale-de";
+import { withEnv } from "@cosmicdrift/kumiko-testing/helpers";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import {
   createStaticLocaleResolver,
@@ -86,18 +87,16 @@ describe("weekday of the chosen date", () => {
     expect(screen.getByRole("textbox").getAttribute("aria-describedby")).toBeNull();
   });
 
-  test.each(["Pacific/Pago_Pago", "Pacific/Kiritimati"])("%s does not shift the day", (zone) => {
-    const before = process.env["TZ"];
-    process.env["TZ"] = zone;
-    try {
-      mountDateField("de-DE", "2026-12-31");
-      expect(weekday()).toBe("Do");
-      cleanup();
-      mountDateField("de-DE", "2027-01-01");
-      expect(weekday()).toBe("Fr");
-    } finally {
-      if (before === undefined) delete process.env["TZ"];
-      else process.env["TZ"] = before;
-    }
-  });
+  test.each(["Pacific/Pago_Pago", "Pacific/Kiritimati"])(
+    "%s does not shift the day",
+    async (zone) => {
+      await withEnv({ TZ: zone }, () => {
+        mountDateField("de-DE", "2026-12-31");
+        expect(weekday()).toBe("Do");
+        cleanup();
+        mountDateField("de-DE", "2027-01-01");
+        expect(weekday()).toBe("Fr");
+      });
+    },
+  );
 });

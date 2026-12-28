@@ -14,6 +14,7 @@ import { dueLabel } from "../headless/format/day-label.ts";
 import { telHref } from "../headless/format/phone.ts";
 import { computeStepListSectionViewModel } from "../headless/index.ts";
 import { pluralKey } from "../headless/plural-key.ts";
+import { shownText } from "../i18n.tsx";
 import type { BannerProps } from "../primitives.tsx";
 import { serverNowMs } from "../server-clock.ts";
 import { InsetContainer } from "./inset-container.tsx";
@@ -180,7 +181,8 @@ export function renderDetailBreadcrumb(model: DetailGuidanceModel): ReactNode {
       item.entity !== undefined && item.id !== undefined
         ? model.resolveReference(item.entity, item.id)
         : undefined;
-    return { label: item.label, ...(link !== undefined && { link }) };
+    const label = shownText(model.effectiveTranslate, item.label);
+    return { label, ...(link !== undefined && { link }) };
   });
   const { RecordBreadcrumb } = model.primitives;
   const ariaLabel = model.effectiveTranslate("kumiko.detail.breadcrumb");
@@ -233,8 +235,8 @@ function renderBanner(model: DetailGuidanceModel, className: string): ReactNode 
       })}
       {...(notice.busy === true && { busy: true })}
       title={serverText(t, notice.title, notice.i18nKey, notice.params)}
-      {...(notice.narrowTitle !== undefined && { narrowTitle: notice.narrowTitle })}
-      {...(notice.narrowText !== undefined && { narrowText: notice.narrowText })}
+      {...(notice.narrowTitle !== undefined && { narrowTitle: shownText(t, notice.narrowTitle) })}
+      {...(notice.narrowText !== undefined && { narrowText: shownText(t, notice.narrowText) })}
       {...(spec.layout !== "stacked" && { inline: true })}
       {...(actions !== undefined && { actions })}
       testId="kumiko-screen-projection-detail-banner"
@@ -252,19 +254,21 @@ function buildStepItem(
   step: ReturnType<typeof readSteps>[number],
 ) {
   const [mainAction, ...otherActions] = resolveItemActions(model, spec.actions, step);
+  const shown = (text: string) => shownText(model.effectiveTranslate, text);
   return {
     id: step.id,
     title: serverText(model.effectiveTranslate, step.title, step.i18nKey, step.params),
-    ...(step.narrowTitle !== undefined && { narrowTitle: step.narrowTitle }),
+    ...(step.narrowTitle !== undefined && { narrowTitle: shown(step.narrowTitle) }),
     ...(step.detail !== undefined && {
       detail: serverText(model.effectiveTranslate, step.detail, step.detailI18nKey, step.params),
     }),
-    ...(step.narrowDetail !== undefined && { narrowDetail: step.narrowDetail }),
+    ...(step.narrowDetail !== undefined && { narrowDetail: shown(step.narrowDetail) }),
     ...(step.tone !== undefined && { tone: step.tone }),
     ...(step.done !== undefined && { done: step.done }),
-    ...(step.why !== undefined && { reason: step.why }),
+    ...(step.why !== undefined && { reason: shown(step.why) }),
     ...(step.why !== undefined && step.whyOpen === true && { reasonOpen: true as const }),
-    ...(step.why !== undefined && step.whyTitle !== undefined && { reasonTitle: step.whyTitle }),
+    ...(step.why !== undefined &&
+      step.whyTitle !== undefined && { reasonTitle: shown(step.whyTitle) }),
     ...(mainAction !== undefined && {
       actions: renderActionButtons(model, [mainAction], spec.actions),
     }),
@@ -366,7 +370,7 @@ function renderProgress(model: DetailGuidanceModel, stacked: boolean): ReactNode
         key={testId}
         {...(stacked && { className: "lg:flex-1" })}
         slots={{
-          title: chain.title,
+          title: shownText(t, chain.title),
           ...(stacked && {
             subtitle: t("kumiko.detail.progress.step-of", {
               current: currentIndex + 1,

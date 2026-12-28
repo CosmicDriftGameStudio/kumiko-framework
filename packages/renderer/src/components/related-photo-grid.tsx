@@ -1,11 +1,10 @@
 import type { EditRelatedListSection } from "@cosmicdrift/kumiko-framework/ui-types";
-import { PII_ERASED_SENTINEL } from "@cosmicdrift/kumiko-types/kms-adapter-types";
 import type { ReactNode } from "react";
 import type { ErrorNotice } from "../app/error-reference.tsx";
 import { fileIdsOf } from "../file-ids-of.ts";
 import { isHttpOrSameOriginFileUrl } from "../headless/format/escape.ts";
 import type { ListRowViewModel } from "../headless/index.ts";
-import { useTranslation } from "../i18n.tsx";
+import { shownText, useTranslation } from "../i18n.tsx";
 import { type DataTableRowAction, usePrimitives } from "../primitives.tsx";
 import { RenderEditActionButton } from "./render-edit-action-button.tsx";
 import type { RenderEditAction } from "./render-edit-types.ts";
@@ -26,8 +25,7 @@ function textOf(
   t: (key: string) => string,
 ): string | undefined {
   const value = field === undefined ? undefined : row[field];
-  if (value === PII_ERASED_SENTINEL) return t("kumiko.pii.erased");
-  return typeof value === "string" && value !== "" ? value : undefined;
+  return typeof value === "string" && value !== "" ? shownText(t, value) : undefined;
 }
 
 export function editActionOf(action: DataTableRowAction, vm: ListRowViewModel): RenderEditAction {

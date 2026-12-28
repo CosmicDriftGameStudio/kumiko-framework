@@ -63,7 +63,8 @@ export type ActionFormLoadState =
       readonly values: Readonly<Record<string, unknown>>;
       /** `summary.paramsFromLoad` picked from the raw load result. */
       readonly summaryValues: Readonly<Record<string, unknown>>;
-      readonly refetch: () => Promise<void>;
+      /** `hideForm` takes the form off the screen until the fresh record is there. */
+      readonly refetch: (options?: { readonly hideForm: boolean }) => Promise<void>;
     };
 
 /** A sensitive, writeOnly or password field never takes a value from a loaded
@@ -165,7 +166,11 @@ export function useActionFormLoad(
   if ((query.loading && !reloadingShownRecord) || awaitingFreshAnswer) return { status: "loading" };
   if (query.data === null) return { status: "missing-record" };
   shownRecordKey.current = recordKey;
-  return { status: "ready", values, summaryValues, refetch: query.refetch };
+  const refetch: Extract<ActionFormLoadState, { status: "ready" }>["refetch"] = (options) => {
+    if (options?.hideForm === true) shownRecordKey.current = undefined;
+    return query.refetch();
+  };
+  return { status: "ready", values, summaryValues, refetch };
 }
 
 /** Banner for every `load` state that is not "ready". */
