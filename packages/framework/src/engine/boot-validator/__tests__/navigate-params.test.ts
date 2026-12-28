@@ -194,7 +194,8 @@ describe("submitPrefilled on navigate targets", () => {
     fields: { id: requiredId, [name]: field },
     layout: { sections: [{ fields: shown ? [hiddenId, name] : [hiddenId] }] },
   });
-  const { submitPrefilled: _submitPrefilled, ...ordinaryMint } = mint;
+  // Without submitPrefilled a mint needs an editable field to have a submit button.
+  const { submitPrefilled: _submitPrefilled, ...ordinaryMint } = mintWith("note", TEXT);
 
   const opening = (source: Loose, target: Loose) =>
     booting("shop", (r) => {

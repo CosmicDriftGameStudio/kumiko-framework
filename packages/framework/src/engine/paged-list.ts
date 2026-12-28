@@ -10,19 +10,42 @@ import { instantSortKey, nullsSortFirst } from "./screen-helpers.ts";
 
 export type PagedListRowValue = string | number | boolean | null;
 
-export function pagedListSchema<const TSortField extends string>(
+function unsearchableListSchema<const TSortField extends string>(
   sortableFields: readonly [TSortField, ...TSortField[]],
 ) {
   return z.object({
     limit: z.number().int().min(1).max(MAX_LIST_LIMIT).default(50),
     offset: z.number().int().nonnegative().optional(),
-    search: z.string().optional(),
     sort: z.enum(sortableFields).optional(),
     sortDirection: z.enum(["asc", "desc"]).optional(),
     totalCount: z.boolean().optional(),
     // Declared so a caller still paging by cursor gets a 400 instead of page one.
     cursor: z.never({ error: "cursor paging is not supported here; page with offset" }).optional(),
   });
+}
+
+function searchableListSchema<const TSortField extends string>(
+  sortableFields: readonly [TSortField, ...TSortField[]],
+) {
+  return unsearchableListSchema(sortableFields).extend({ search: z.string().default("") });
+}
+
+// The list screen shows a search box exactly when the schema has `search`, so a handler
+// opts in and then has to run the search (`pageRows` with `searchFields`, or its own).
+export function pagedListSchema<const TSortField extends string>(
+  sortableFields: readonly [TSortField, ...TSortField[]],
+): ReturnType<typeof unsearchableListSchema<TSortField>>;
+export function pagedListSchema<const TSortField extends string>(
+  sortableFields: readonly [TSortField, ...TSortField[]],
+  options: { readonly searchable: true },
+): ReturnType<typeof searchableListSchema<TSortField>>;
+export function pagedListSchema<const TSortField extends string>(
+  sortableFields: readonly [TSortField, ...TSortField[]],
+  options?: { readonly searchable: true },
+) {
+  return options?.searchable === true
+    ? searchableListSchema(sortableFields)
+    : unsearchableListSchema(sortableFields);
 }
 
 export type PagedListRequest<TSortField extends string> = {
@@ -61,23 +84,40 @@ function compareRowValues(
   );
 }
 
-export function pageRows<
-  TRow extends Readonly<Record<TSortField, PagedListRowValue>> & { readonly id: string },
-  TSortField extends string,
->(
+type PageableRow<TSortField extends string> = Readonly<Record<TSortField, PagedListRowValue>> & {
+  readonly id: string;
+};
+
+// `searchFields` demands a request from a searchable schema: otherwise the input would never
+// carry a term and the fields would be searched for nothing.
+export function pageRows<TRow extends PageableRow<TSortField>, TSortField extends string>(
+  rows: readonly TRow[],
+  request: PagedListRequest<TSortField> & { readonly search: string },
+  options: {
+    readonly searchFields: readonly [TSortField, ...TSortField[]];
+    readonly defaultSort: TSortField;
+  },
+): CursorResult<TRow>;
+export function pageRows<TRow extends PageableRow<TSortField>, TSortField extends string>(
+  rows: readonly TRow[],
+  request: PagedListRequest<TSortField>,
+  options: { readonly searchFields?: never; readonly defaultSort: TSortField },
+): CursorResult<TRow>;
+export function pageRows<TRow extends PageableRow<TSortField>, TSortField extends string>(
   rows: readonly TRow[],
   request: PagedListRequest<TSortField>,
   options: {
-    readonly searchFields: readonly TSortField[];
+    readonly searchFields?: readonly TSortField[];
     readonly defaultSort: TSortField;
   },
 ): CursorResult<TRow> {
+  const { searchFields } = options;
   const needle = request.search?.trim().toLowerCase() ?? "";
   const matching =
-    needle === ""
+    needle === "" || searchFields === undefined
       ? rows
       : rows.filter((row) =>
-          options.searchFields.some((field) =>
+          searchFields.some((field) =>
             String(row[field] ?? "")
               .toLowerCase()
               .includes(needle),

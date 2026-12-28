@@ -1180,6 +1180,9 @@ type HandlerFieldReference = {
 ## packages/framework/src/engine/paged-list.ts
 
 ```ts
+type PageableRow<TSortField extends string> = Readonly<Record<TSortField, PagedListRowValue>> & {
+  id: string;
+};
 type PagedListRequest<TSortField extends string> = {
   limit: number;
   offset?: number | undefined;

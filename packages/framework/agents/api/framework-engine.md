@@ -139,8 +139,18 @@ function mergeAssignedRoles(actorRoles: string[], assignedRoles: string[], targe
 function normalizeAccessEntry(entry: OwnershipMap | string[] | undefined): OwnershipMap | undefined;
 function normalizeEditField(f: EditFieldSpec): Exclude<EditFieldSpec, string>;
 function normalizeListColumn(c: ListColumnSpec): Exclude<ListColumnSpec, string>;
-function pageRows<TRow extends Readonly<Record<TSortField, PagedListRowValue>> & { id: string; }, TSortField extends string>(rows: TRow[], request: PagedListRequest<TSortField>, options: { searchFields: TSortField[]; defaultSort: TSortField; }): CursorResult<TRow>;
-function pagedListSchema<const TSortField extends string>(sortableFields: [ TSortField, ...TSortField[] ]): …;
+function pageRows<TRow extends PageableRow<TSortField>, TSortField extends string>(rows: TRow[], request: PagedListRequest<TSortField> & { search: string; }, options: { searchFields: [ TSortField, ...TSortField[] ]; defaultSort: TSortField; }): CursorResult<TRow>;
+function pageRows<TRow extends PageableRow<TSortField>, TSortField extends string>(rows: TRow[], request: PagedListRequest<TSortField>, options: { searchFields?: never; defaultSort: TSortField; }): CursorResult<TRow>;
+function pageRows<TRow extends PageableRow<TSortField>, TSortField extends string>(rows: TRow[], request: PagedListRequest<TSortField> & { search: string; }, options: { searchFields: [ TSortField, ...TSortField[] ]; defaultSort: TSortField; }): CursorResult<TRow>;
+function pageRows<TRow extends PageableRow<TSortField>, TSortField extends string>(rows: TRow[], request: PagedListRequest<TSortField>, options: { searchFields?: never; defaultSort: TSortField; }): CursorResult<TRow>;
+function pageRows<TRow extends PageableRow<TSortField>, TSortField extends string>(rows: TRow[], request: PagedListRequest<TSortField> & { search: string; }, options: { searchFields: [ TSortField, ...TSortField[] ]; defaultSort: TSortField; }): CursorResult<TRow>;
+function pageRows<TRow extends PageableRow<TSortField>, TSortField extends string>(rows: TRow[], request: PagedListRequest<TSortField>, options: { searchFields?: never; defaultSort: TSortField; }): CursorResult<TRow>;
+function pagedListSchema<const TSortField extends string>(sortableFields: [ TSortField, ...TSortField[] ]): ReturnType<typeof unsearchableListSchema<TSortField>>;
+function pagedListSchema<const TSortField extends string>(sortableFields: [ TSortField, ...TSortField[] ], options: { searchable: true; }): ReturnType<typeof searchableListSchema<TSortField>>;
+function pagedListSchema<const TSortField extends string>(sortableFields: [ TSortField, ...TSortField[] ]): ReturnType<typeof unsearchableListSchema<TSortField>>;
+function pagedListSchema<const TSortField extends string>(sortableFields: [ TSortField, ...TSortField[] ], options: { searchable: true; }): ReturnType<typeof searchableListSchema<TSortField>>;
+function pagedListSchema<const TSortField extends string>(sortableFields: [ TSortField, ...TSortField[] ]): ReturnType<typeof unsearchableListSchema<TSortField>>;
+function pagedListSchema<const TSortField extends string>(sortableFields: [ TSortField, ...TSortField[] ], options: { searchable: true; }): ReturnType<typeof searchableListSchema<TSortField>>;
 function parentRulesFromRegistry(registry: Pick<Registry, "getEntity" | "getAllProjections">, access: AccessSide): ParentRuleResolver;
 function parentVisibilityFor(ctx: HandlerContext, user: SessionUser): ParentVisibilityOption;
 function parseChangesetChanges(markdown: string, source: string): PendingChange[]; // Parse structured upgrade metadata embedded in a Changeset body.

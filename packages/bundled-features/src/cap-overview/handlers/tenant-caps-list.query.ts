@@ -215,7 +215,7 @@ export function createTenantCapsListQuery(
     name: "tenant-caps:list",
     description:
       "Lists every tenant on the platform with its key, tier, billing provider/status and per-cap usage, paged and sorted by tenant key unless asked otherwise, searchable by name through the search index and filterable by tier; use it as the operator-wide capacity overview.",
-    schema: pagedListSchema(SORTABLE_FIELDS).extend({
+    schema: pagedListSchema(SORTABLE_FIELDS, { searchable: true }).extend({
       filters: z
         .array(z.object({ field: z.string(), op: FILTER_OP, value: z.unknown() }))
         .optional(),
@@ -234,7 +234,7 @@ export function createTenantCapsListQuery(
       );
 
       const { search, ...pageRequest } = query.payload;
-      const searchTerm = search?.trim() ?? "";
+      const searchTerm = search.trim();
       const nameMatches =
         searchTerm === ""
           ? undefined
@@ -272,7 +272,6 @@ export function createTenantCapsListQuery(
       // Sort and paging run in memory over plaintext rows of three tables (tenant key, tier
       // assignment, subscription); names are ciphertext, so only the returned page is decrypted.
       const { rows: pageWithoutNames, total } = pageRows(merged, pageRequest, {
-        searchFields: [],
         defaultSort: DEFAULT_SORT_FIELD,
       });
       const page = await withDecryptedPageNames(db, pageWithoutNames);

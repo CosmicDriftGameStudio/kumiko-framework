@@ -17,6 +17,7 @@ import { validateCardMetaOverflow } from "./card-meta-overflow.ts";
 import { validateConfigReads } from "./config-deps.ts";
 import { validateDashboardStatNavigate } from "./dashboard-stat-navigate.ts";
 import { validateEntityListScreens } from "./entity-list-screens.ts";
+import { validateFormHasSubmitButton } from "./form-submit-button.ts";
 import { validateGdprStoragePersistence } from "./gdpr-storage.ts";
 import { validateGlobalTenancyEntities } from "./global-tenancy.ts";
 import {
@@ -60,6 +61,7 @@ const APP_CHECKS_AFTER_I18N: readonly AppCheck[] = [
     check: "validateSubmitPrefilledHiddenFields",
     run: (c) => validateSubmitPrefilledHiddenFields(c.features),
   },
+  { check: "validateFormHasSubmitButton", run: (c) => validateFormHasSubmitButton(c.features) },
   { check: "validateCardMetaOverflow", run: (c) => validateCardMetaOverflow(c.features) },
   {
     check: "validateExtensionSelectorPanels",
