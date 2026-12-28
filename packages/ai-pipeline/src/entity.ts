@@ -102,9 +102,9 @@ export const aiGoldenEntity = createEntity({
 });
 
 // ai-trial-run — one saved dry-run ("AI trial run"): which step ran against which golden with what
-// variant/model, what came out and how it compared to the expected output. Input and outputs are
-// copies of the golden's content (see aiGoldenEntity), kept so the result stays readable after the
-// golden is edited or deleted. They are tenant personal data like the golden's, encrypted under
+// variant/model, what came out and how it compared to the expected output. Input, outputs and the
+// example label are copies of the golden's (or app record's) content, kept so the result stays
+// readable after the source is edited or deleted. They are tenant personal data, encrypted under
 // the tenant key (crypto-shredded when the tenant is destroyed). Whole run streams are pruned 30 days
 // after their newest event.
 export const TRIAL_RUN_VARIANTS = ["live", "custom"] as const;
@@ -132,8 +132,15 @@ export const aiTrialRunEntity = createEntity({
     goldenId: trialRunText(),
     /** The app record a run used instead of a golden (AiStepSpec.trialInput). */
     recordId: trialRunText(),
-    /** The golden's description at run time, so the list reads without a lookup. */
-    exampleLabel: trialRunText({ maxLength: GOLDEN_DESCRIPTION_MAX_CHARS }),
+    /**
+     * The golden's description or the app record's label at run time, so the list reads without a
+     * lookup. A record label can name a person ("Request from Jane Doe").
+     */
+    exampleLabel: createTextField({
+      maxLength: GOLDEN_DESCRIPTION_MAX_CHARS,
+      personal: "tenant",
+      find: "none",
+    }),
     variant: createSelectField({ options: TRIAL_RUN_VARIANTS, required: true }),
     promptOverride: createTextField({
       multiline: true,
@@ -155,7 +162,7 @@ export const aiTrialRunEntity = createEntity({
     tokens: createNumberField({ integer: true }),
     costUsd: createNumberField(),
   },
-  // A record run copies an app record's content, and an erasure in the app does not reach this copy.
+  // A record run copies an app record's content and label, and an erasure in the app does not reach this copy.
   // Stream pruning, not row retention: hardDelete would leave the created event's ciphertext in the stream.
   streamRetention: { keepFor: "30d" },
 });

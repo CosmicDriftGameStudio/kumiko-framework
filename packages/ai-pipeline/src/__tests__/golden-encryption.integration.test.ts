@@ -1,6 +1,6 @@
 // kumiko-lint-ignore-file test-length existing suite, predates the test-length budget
-// Golden and trial-run payloads are tenant personal data: stored as ciphertext in the event and the
-// row, decrypted by the queries. Runs against the real stack with an in-memory subject KMS.
+// Golden and trial-run payloads and the run's example label are tenant personal data: stored as
+// ciphertext in the event and the row, decrypted by the queries. Runs against the real stack with an in-memory subject KMS.
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
@@ -30,8 +30,10 @@ import { createTenantLifecycleFeature } from "@cosmicdrift/kumiko-bundled-featur
 import { createUserFeature } from "@cosmicdrift/kumiko-bundled-features/user";
 import { seedTenant } from "@cosmicdrift/kumiko-dev-server/testing";
 import { configurePiiSubjectKms, InMemoryKmsAdapter } from "@cosmicdrift/kumiko-framework/crypto";
-import { asRawClient } from "@cosmicdrift/kumiko-framework/db";
-import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
+import { asRawClient, buildEntityTable, selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { defineFeature, type SessionUser } from "@cosmicdrift/kumiko-framework/engine";
+import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
+import { rebuildProjection } from "@cosmicdrift/kumiko-framework/pipeline";
 import { createEnvMasterKeyProvider } from "@cosmicdrift/kumiko-framework/secrets";
 import { promptStoreFeature } from "@cosmicdrift/kumiko-prompt-store";
 import { resetPiiSubjectKmsForTests } from "@cosmicdrift/kumiko-testing/helpers";
@@ -41,11 +43,13 @@ import {
   unsafePushTables,
 } from "@cosmicdrift/kumiko-testing/stack";
 import * as z from "zod";
-import { createAiPipelineFeature, defineAiStep } from "../index.ts";
+import { aiTrialRunEntity, createAiPipelineFeature, defineAiStep } from "../index.ts";
 import { aiPipelineTenantDataFeature } from "../tenant-data-feature.ts";
 
 const MARKER = "PII-MARKER-434";
 const GOLDEN_CIPHERTEXT_PREFIX = "kumiko-pii:v3:";
+// Text fields carry the string envelope, the jsonb golden columns the newer one.
+const LABEL_CIPHERTEXT_PREFIX = "kumiko-pii:v2:";
 const CREATE_GOLDEN_QN = "ai-pipeline:write:create-golden";
 const ADD_GOLDEN_QN = "ai-pipeline:write:add-golden";
 const PII_KMS = new InMemoryKmsAdapter();
@@ -69,6 +73,20 @@ const echoStep = defineAiStep({
   dryRun: async (_ctx: unknown, _tenantId: string, input: unknown) => ({
     output: { reply: (input as { text: string }).text },
   }),
+});
+
+const RECORD_LABEL = `${MARKER} Request from Jane Doe`;
+const recordStep = defineAiStep({
+  stepKey: "encryption:record",
+  exactOutput: true,
+  paramsSchema: z.object({}),
+  defaults: { enabled: true, params: {} },
+  promptFallbackSettings: { providerId: "mock" },
+  trialInput: {
+    listRecords: async () => [{ value: "rec-1", label: RECORD_LABEL }],
+    resolveInput: async () => ({ input: { text: "from the record" }, label: RECORD_LABEL }),
+  },
+  dryRun: async () => ({ output: { reply: "done" } }),
 });
 
 const GOLDEN_INPUT = { text: `${MARKER} golden input` };
@@ -98,7 +116,7 @@ beforeAll(async () => {
       createAiFoundationFeature(),
       aiFoundationTenantDataFeature,
       promptStoreFeature,
-      createAiPipelineFeature([echoStep], {
+      createAiPipelineFeature([echoStep, recordStep], {
         dryRunAccess: { roles: ["TenantAdmin", "SystemAdmin"] },
       }),
       aiPipelineTenantDataFeature,
@@ -140,6 +158,43 @@ async function expectEncryptedGolden(id: string) {
     expect(JSON.stringify(raw?.[column])).toContain(GOLDEN_CIPHERTEXT_PREFIX);
     expect(JSON.stringify(raw?.[column])).not.toContain(MARKER);
   }
+}
+
+async function startRecordRun(admin: SessionUser): Promise<string> {
+  const { id } = await stack.http.writeOk<{ readonly id: string }>(
+    "ai-pipeline:write:start-dry-run",
+    { stepKey: recordStep.stepKey, source: "record", recordId: "rec-1" },
+    admin,
+  );
+  return id;
+}
+
+// selectMany does not decrypt, so this is what the database holds.
+async function storedTrialRun(id: string) {
+  const rows = await selectMany<{ readonly exampleLabel: string }>(
+    stack.db,
+    buildEntityTable(aiTrialRunEntity),
+    { id },
+  );
+  const events = await selectMany<{ readonly payload: { readonly exampleLabel?: string } }>(
+    stack.db,
+    eventsTable,
+    { aggregateId: id },
+  );
+  return {
+    row: rows.map((row) => row.exampleLabel).join(),
+    events: events.map((event) => event.payload.exampleLabel).join(),
+  };
+}
+
+async function expectReadableLabel(id: string, admin: SessionUser) {
+  expect(
+    await stack.http.queryOk("ai-pipeline:query:ai-trial-run:detail", { id }, admin),
+  ).toMatchObject({ exampleLabel: RECORD_LABEL });
+  const list = await stack.http.queryOk<{
+    readonly rows: readonly { readonly id: string; readonly exampleLabel: string }[];
+  }>("ai-pipeline:query:ai-trial-run:list", {}, admin);
+  expect(list.rows.find((row) => row.id === id)?.exampleLabel).toBe(RECORD_LABEL);
 }
 
 describe("golden and trial-run encryption", () => {
@@ -223,5 +278,41 @@ describe("golden and trial-run encryption", () => {
       expectedOutput: GOLDEN_OUTPUT,
       verdict: "match",
     });
+  });
+
+  test("a record run stores the app's label encrypted, and list and detail return it readable", async () => {
+    const tenant = await seedTenant(stack, { persist: true, name: "record-label" });
+    const admin = tenant.admin.session;
+    const id = await startRecordRun(admin);
+
+    const stored = await storedTrialRun(id);
+    expect(stored.row).toContain(LABEL_CIPHERTEXT_PREFIX);
+    expect(stored.row).not.toContain(MARKER);
+    expect(stored.events).toContain(LABEL_CIPHERTEXT_PREFIX);
+    expect(stored.events).not.toContain(MARKER);
+    await expectReadableLabel(id, admin);
+  });
+
+  test("a run saved with a plaintext label stays readable, also after a projection rebuild", async () => {
+    const tenant = await seedTenant(stack, { persist: true, name: "record-label-legacy" });
+    const admin = tenant.admin.session;
+    // Without a subject KMS the write path stores plaintext, like runs saved before the field was personal.
+    resetPiiSubjectKmsForTests();
+    let id: string;
+    try {
+      id = await startRecordRun(admin);
+    } finally {
+      configurePiiSubjectKms(PII_KMS);
+    }
+    const stored = await storedTrialRun(id);
+    expect(stored.row).toContain(RECORD_LABEL);
+    expect(stored.events).toContain(RECORD_LABEL);
+
+    await expectReadableLabel(id, admin);
+    await rebuildProjection("ai-pipeline:projection:ai-trial-run-entity", {
+      db: stack.db,
+      registry: stack.registry,
+    });
+    await expectReadableLabel(id, admin);
   });
 });
