@@ -120,6 +120,7 @@ export const IMPORT_PATHS: Readonly<Record<string, string>> = {
   oauth: "@cosmicdrift/kumiko-oauth-server",
   "ad-reward": "@cosmicdrift/kumiko-gaming-ads",
   "game-grants": "@cosmicdrift/kumiko-gaming/grants",
+  "game-news": "@cosmicdrift/kumiko-gaming/news",
   "game-sanctions": "@cosmicdrift/kumiko-gaming/sanctions",
   "game-social": "@cosmicdrift/kumiko-gaming/social",
   "document-ingest-provider-einvoice": "@cosmicdriftgamestudio/kumiko-document-ingest-provider-einvoice",
@@ -136,6 +137,7 @@ export const EXPORT_NAMES: Readonly<Record<string, string>> = {
   "ai-extract": "aiExtractFeature",
   "ai-triage": "aiTriageFeature",
   "game-grants": "createGameGrants",
+  "game-news": "createGameNews",
   "game-sanctions": "createGameSanctions",
   "game-social": "createGameSocial",
 };
@@ -636,6 +638,15 @@ export const GROUPS: readonly FeatureGroup[] = [
         extras: [],
       },
       {
+        title: "News with gifts",
+        short: "player announcements, with a gift to collect",
+        link: "/en/samples/recipes-game-community/",
+        features: ["game-news"],
+        packagesNote:
+          "add the result's `.feature` to `features` next to the one of your grants; with Data export and erasure also add `gameNewsUserDataFeature`",
+        extras: [],
+      },
+      {
         title: "Sanctions",
         short: "warnings, mutes and bans for players",
         link: "/en/samples/recipes-game-community/",
@@ -747,6 +758,7 @@ export const NOT_SHOWN: Readonly<Record<string, NotShownReason>> = {
   "files-tenant-data": "GDPR companion of a listed feature",
   "ad-reward-user-data": "GDPR companion of a listed feature",
   "game-grants-user-data": "GDPR companion of a listed feature",
+  "game-news-user-data": "GDPR companion of a listed feature",
   "game-sanctions-user-data": "GDPR companion of a listed feature",
   "game-social-user-data": "GDPR companion of a listed feature",
   "handbook-knowledge": "variant or provider of a listed row",

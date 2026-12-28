@@ -48,7 +48,7 @@
 | `field-approval` | Four-eyes approval for payment-relevant fields: a second person applies the change. | `examples/field-approval.md` |
 | `field-service-mobile` | Field-service app for a phone: focus screens, list cards, an assistant with chips and slash commands, voice and camera notes, installable as a PWA. | `examples/field-service-mobile.md` |
 | `files-post-processing` | The three ways to generate an image variant: declarative field variants, imperative ctx.services.derivatives.variant() with region-blur, and the public route behind a default-deny predicate. | `examples/files-post-processing.md` |
-| `game-community` | Player names, friends, blocking, reporting, sanctions and daily streaks, wired together: a banned player may neither rename nor check in. | `examples/game-community.md` |
+| `game-community` | Player names, friends, blocking, reporting, sanctions, daily streaks and news with gifts, wired together: a banned player may neither rename nor check in. | `examples/game-community.md` |
 | `game-purchases` | Store purchases wired to one-time grants: a purchase is committed before the store is told, a receipt pays out once, and a refund takes the goods back. | `examples/game-purchases.md` |
 | `golden-path` | The smallest complete feature: entity, write handler, event, projection, screen and an integration test. | `examples/golden-path.md` |
 | `handbook-knowledge` | The handbook-knowledge bundled feature: a fixed handbook JSON served to the AI assistant as list-pages and read-page query tools. | `examples/handbook-knowledge.md` |

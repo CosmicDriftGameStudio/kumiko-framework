@@ -8,6 +8,14 @@
     "export": "gameReceiptTable"
   },
   {
+    "module": "news/entity",
+    "export": "gameNewsTable"
+  },
+  {
+    "module": "news/entity",
+    "export": "gameNewsReadTable"
+  },
+  {
     "module": "social/entity",
     "export": "gameReportTable"
   }

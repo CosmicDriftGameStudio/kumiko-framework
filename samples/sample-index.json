@@ -1,6 +1,6 @@
 {
   "source": "samples/apps/use-all-bundled/scripts/gen-sample-index.ts + sample-index.overrides.json",
-  "featureCount": 68,
+  "featureCount": 69,
   "features": {
     "account-security": {
       "samples": [
@@ -332,19 +332,26 @@
       "hasVisualOutput": false,
       "readmeSummary": "defineAdPlacements is the one place the placements are described: name, limit per UTC day or UTC week (Monday start), cooldown and the ad unit per platform (null while there is none). Server and app import the same value. - createAdReward returns the feature and the path of its callback. rewards needs one entry per placement, so a placement without a reward, or a reward for an unknown placement, is a type error and throws at startup. - A reward runs in the transaction that confirms the claim. Here every placement records a one-time grant from @cosmicdrift/kumiko-gaming/grants with the claimId as its source. - After a video the reward has only the system role. A write it is refused fails the reward, even if ignored: the claim stays open and Google retries. src/__tests__/reward-rights.integration.test.ts shows each case. - ad-reward:write:start-claim opens a claim and returns claimId, customData and expiresInMs; while a claim is open it is handed out again, so an interrupted video does not cost a slot. Limit and cooldown are counted per user and placement under a lock. - ad-reward:query:allowance says how many videos are left, so the app recounts nothing. - AdMob calls the SSV route after a video. The route checks the signature against Google's public keys, confirms a claim only for an ad unit of its own placement, and logs on error level every verified callback that credits nothing. - skipsVideo(ctx, userId, placement) confirms a claim without a video, for example for paying users. Limit and cooldown still apply."
     },
+    "game-news": {
+      "samples": [
+        "recipes-game-community"
+      ],
+      "hasVisualOutput": false,
+      "readmeSummary": "What players need before they may meet: a checked player name (`/player-names`), friends, blocking and reporting (`/social`), warnings and bans (`/sanctions`), a daily streak (`/streaks`) and news with gifts (`/news`, with `/grants`)."
+    },
     "game-sanctions": {
       "samples": [
         "recipes-game-community"
       ],
       "hasVisualOutput": false,
-      "readmeSummary": "What players need before they may meet: a checked player name (`/player-names`), friends, blocking and reporting (`/social`), warnings and bans (`/sanctions`) and a daily streak (`/streaks`)."
+      "readmeSummary": "What players need before they may meet: a checked player name (`/player-names`), friends, blocking and reporting (`/social`), warnings and bans (`/sanctions`), a daily streak (`/streaks`) and news with gifts (`/news`, with `/grants`)."
     },
     "game-social": {
       "samples": [
         "recipes-game-community"
       ],
       "hasVisualOutput": false,
-      "readmeSummary": "What players need before they may meet: a checked player name (`/player-names`), friends, blocking and reporting (`/social`), warnings and bans (`/sanctions`) and a daily streak (`/streaks`)."
+      "readmeSummary": "What players need before they may meet: a checked player name (`/player-names`), friends, blocking and reporting (`/social`), warnings and bans (`/sanctions`), a daily streak (`/streaks`) and news with gifts (`/news`, with `/grants`)."
     },
     "handbook-knowledge": {
       "samples": [

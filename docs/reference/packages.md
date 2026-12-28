@@ -39,7 +39,7 @@ where their code lives now.
 | `@cosmicdrift/kumiko-ai-provider-openai-compat` | Provider plugin for OpenAI-compatible chat completion APIs |
 | `@cosmicdrift/kumiko-prompt-store` | Versioned prompt templates with rollback and an active-version resolver |
 | `@cosmicdrift/kumiko-oauth-server` | OAuth 2.1 authorization server for MCP clients |
-| `@cosmicdrift/kumiko-gaming` | Game building blocks: one-time grants, player name filter, streaks, sanctions, friends, blocks and reports |
+| `@cosmicdrift/kumiko-gaming` | Game building blocks: one-time grants, player name filter, streaks, sanctions, news with gifts, friends, blocks and reports |
 | `@cosmicdrift/kumiko-gaming-payment` | Store purchases for games: Apple and Google receipt verification, refund notifications, client-side purchase flow |
 | `@cosmicdrift/kumiko-gaming-ads` | Rewarded video ads whose reward is granted only after AdMob server-side verification |
 

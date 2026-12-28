@@ -2,13 +2,13 @@
 
 # game-community
 
-Player names, friends, blocking, reporting, sanctions and daily streaks, wired together: a banned player may neither rename nor check in.
+Player names, friends, blocking, reporting, sanctions, daily streaks and news with gifts, wired together: a banned player may neither rename nor check in.
 
 ## README
 
 # Game Community
 
-What players need before they may meet: a checked player name (`/player-names`), friends, blocking and reporting (`/social`), warnings and bans (`/sanctions`) and a daily streak (`/streaks`).
+What players need before they may meet: a checked player name (`/player-names`), friends, blocking and reporting (`/social`), warnings and bans (`/sanctions`), a daily streak (`/streaks`) and news with gifts (`/news`, with `/grants`).
 
 ## Wire it up
 
@@ -19,7 +19,11 @@ What players need before they may meet: a checked player name (`/player-names`),
 5. `src/precheck.ts` marks each filed report in a job and, when every open report about that player is a clear violation, decides them all. It gets the functions it needs as an argument, so it does not import `feature.ts`. Refusals for the daily limit carry `retryAt`.
 6. `report-name` reads the reported name on the server, so a client cannot invent evidence.
 7. `advanceStreak` counts today from the server's clock; store the returned state with the player.
-8. With `user-data-rights`, mount `gameSocialUserDataFeature`, `gameSanctionsUserDataFeature` and `communityUserDataFeature` (`src/user-data.ts`): the last one puts name and streak into the data export and forgets them on account deletion.
+8. With `user-data-rights`, mount `gameSocialUserDataFeature`, `gameSanctionsUserDataFeature`, `gameGrantsUserDataFeature`, `gameNewsUserDataFeature` and `communityUserDataFeature` (`src/user-data.ts`): the last one puts name and streak into the data export and forgets them on account deletion.
+
+## News with gifts
+
+`createGameNews({ grants, languages, gift, extra })` sits on top of the grants. Staff write a draft (`write-news`) and approve it (`approve-news`); players see it from `publishAt` until `endsAt` (`news`), mark it read (`read-news`) and collect the gift once (`collect-news-gift`). The gift then waits in the grants: hand it out with `grants.claim` in your own handler.
 
 ## Don't skip
 
@@ -61,10 +65,12 @@ import { createTenantDb } from "@cosmicdrift/kumiko-framework/db";
 import { type UserDataHookCtx, validateBoot } from "@cosmicdrift/kumiko-framework/engine";
 import { createFilesFeature } from "@cosmicdrift/kumiko-framework/files";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
+import { gameGrantsUserDataFeature } from "@cosmicdrift/kumiko-gaming/grants";
+import { gameNewsUserDataFeature } from "@cosmicdrift/kumiko-gaming/news";
 import { gameSanctionsUserDataFeature } from "@cosmicdrift/kumiko-gaming/sanctions";
 import { gameSocialUserDataFeature } from "@cosmicdrift/kumiko-gaming/social";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
-import { communityFeature, sanctions, social } from "../feature.ts";
+import { communityFeature, grants, news, sanctions, social } from "../feature.ts";
 import { communityUserDataFeature, playerDeleteHook, playerExportHook } from "../user-data.ts";
 
 let stack: TestStack;
@@ -72,7 +78,7 @@ let tenantCounter = 600;
 
 beforeAll(async () => {
   stack = await setupTestStack({
-    features: [social.feature, sanctions.feature, communityFeature],
+    features: [social.feature, sanctions.feature, grants.feature, news.feature, communityFeature],
     jobs: { consumerLane: "worker", getActiveTenantIds: async () => [] },
   });
 });
@@ -194,7 +200,7 @@ describe("names and reports", () => {
 });
 
 describe("sanctions", () => {
-  test("a banned player may neither rename nor check in", async () => {
+  test("a banned player may not rename, check in or collect a gift", async () => {
     const cheater = user(1);
 
     await write(user(99, "Staff"), "ban-player", { userId: cheater.id, reason: "cheating" });
@@ -202,6 +208,7 @@ describe("sanctions", () => {
     for (const [handler, payload] of [
       ["set-name", { name: "Night Watch" }],
       ["check-in", {}],
+      ["collect-news-gift", { id: crypto.randomUUID() }],
     ] as const) {
       const refused = await stack.http.writeErr(`community:write:${handler}`, payload, cheater);
       expect(refused).toMatchObject({ httpStatus: 422, details: { reason: "player_banned" } });
@@ -218,6 +225,31 @@ describe("sanctions", () => {
 
     expect(unusual.days.map((day) => day.userId)).toEqual([player.id]);
     expect((await setName(player, "Night Watch")).outcome).toBe("saved");
+  });
+});
+
+describe("news with gifts", () => {
+  test("a draft is unseen, the approved news is read and its gift given once", async () => {
+    const [staff, one] = [user(99, "Staff"), user(1)];
+    const newsOf = (language: string) =>
+      stack.http.queryOk<object[]>("community:query:news", { language }, one);
+    const { id } = await write<{ outcome: string; id: string }>(staff, "write-news", {
+      texts: { en: { title: "New hall", text: "It is open." } },
+      gift: { coins: 50 },
+      publishAt: 0,
+      endsAt: Date.UTC(2100, 0, 1),
+    });
+    expect(await newsOf("en")).toEqual([]);
+
+    expect((await write(staff, "approve-news", { id })).outcome).toBe("approved");
+    await write(one, "read-news", { ids: [id] });
+
+    expect(await newsOf("de")).toMatchObject([
+      { id, title: "New hall", isRead: true, gift: { content: { coins: 50 }, isCollected: false } },
+    ]);
+    expect((await write(one, "collect-news-gift", { id })).outcome).toBe("given");
+    expect((await write(one, "collect-news-gift", { id })).outcome).toBe("already-given");
+    expect(await newsOf("en")).toMatchObject([{ gift: { isCollected: true } }]);
   });
 });
 
@@ -241,7 +273,11 @@ describe("user data rights", () => {
         createUserDataRightsFeature(),
         social.feature,
         sanctions.feature,
+        grants.feature,
+        news.feature,
         communityFeature,
+        gameGrantsUserDataFeature,
+        gameNewsUserDataFeature,
         gameSocialUserDataFeature,
         gameSanctionsUserDataFeature,
         createUserDataRightsDefaultsFeature(),
@@ -269,6 +305,8 @@ describe("user data rights", () => {
 
 ```ts
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
+import { createGameGrants } from "@cosmicdrift/kumiko-gaming/grants";
+import { createGameNews } from "@cosmicdrift/kumiko-gaming/news";
 import { createGameSanctions } from "@cosmicdrift/kumiko-gaming/sanctions";
 import { createGameSocial } from "@cosmicdrift/kumiko-gaming/social";
 import { advanceStreak, EMPTY_STREAK } from "@cosmicdrift/kumiko-gaming/streaks";
@@ -286,12 +324,25 @@ export const social = createGameSocial({
 // A day with more refused names than this is listed for the staff; nobody is banned by it.
 export const sanctions = createGameSanctions({ dailyLimits: { refusedNames: 5 } });
 
+const coins = z.object({ coins: z.number().int().positive() });
+
+export const grants = createGameGrants({ content: coins });
+export const news = createGameNews({
+  grants,
+  // English is always there; these are the further languages.
+  languages: ["de"],
+  gift: { schema: coins, grantOf: (gift) => gift },
+  extra: z.object({}),
+});
+
+const newsText = z.object({ title: z.string().max(120), text: z.string().max(2000) });
+
 const player = { roles: ["User"] };
 const staff = { roles: ["Staff"] };
 const otherPlayer = z.object({ userId: z.uuid() });
 
 const community = defineFeature("community", (r) => {
-  r.requires({ features: ["game-social", "game-sanctions"] });
+  r.requires({ features: ["game-social", "game-sanctions", "game-news"] });
   r.entity(playerEntity);
 
   r.writeHandler({
@@ -407,13 +458,67 @@ const community = defineFeature("community", (r) => {
     access: staff,
     handler: async (_event, ctx) => sanctions.markedDays(ctx),
   });
+
+  r.writeHandler({
+    name: "write-news",
+    schema: z.object({
+      texts: z.object({ en: newsText, de: newsText.optional() }),
+      gift: coins.optional(),
+      // epoch milliseconds
+      publishAt: z.number().int(),
+      endsAt: z.number().int(),
+    }),
+    access: staff,
+    handler: async (event, ctx) => ({
+      isSuccess: true as const,
+      data: await news.write(ctx, { ...event.payload, extra: {} }),
+    }),
+  });
+
+  r.writeHandler({
+    name: "approve-news",
+    schema: z.object({ id: z.uuid() }),
+    access: staff,
+    handler: async (event, ctx) => ({
+      isSuccess: true as const,
+      data: await news.approve(ctx, event.payload.id),
+    }),
+  });
+
+  r.queryHandler({
+    name: "news",
+    schema: z.object({ language: z.string().max(10) }),
+    access: player,
+    handler: async (event, ctx) =>
+      news.visible(ctx, { language: event.payload.language, userId: String(ctx.user.id) }),
+  });
+
+  r.writeHandler({
+    name: "read-news",
+    schema: z.object({ ids: z.array(z.uuid()).max(20) }),
+    access: player,
+    handler: async (event, ctx) => {
+      await news.markRead(ctx, String(ctx.user.id), event.payload.ids);
+      return { isSuccess: true as const, data: {} };
+    },
+  });
+
+  r.writeHandler({
+    name: "collect-news-gift",
+    schema: z.object({ id: z.uuid() }),
+    access: player,
+    handler: async (event, ctx) => ({
+      isSuccess: true as const,
+      data: await news.collect(ctx, String(ctx.user.id), event.payload.id),
+    }),
+  });
 });
 
 // Booting fails if a handler is in no list, so a new one cannot slip past a ban.
 export const communityFeature = sanctions.restrictWrites(community, {
   refusedWhenMuted: ["set-name"],
-  refusedWhenBanned: ["check-in", "ask-friend", "accept-friend"],
-  free: ["block", "report-name", "ban-player"],
+  refusedWhenBanned: ["check-in", "ask-friend", "accept-friend", "collect-news-gift"],
+  free: ["block", "report-name", "ban-player", "write-news", "approve-news", "read-news"],
 });
 ```
 

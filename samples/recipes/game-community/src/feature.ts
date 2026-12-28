@@ -1,4 +1,6 @@
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
+import { createGameGrants } from "@cosmicdrift/kumiko-gaming/grants";
+import { createGameNews } from "@cosmicdrift/kumiko-gaming/news";
 import { createGameSanctions } from "@cosmicdrift/kumiko-gaming/sanctions";
 import { createGameSocial } from "@cosmicdrift/kumiko-gaming/social";
 import { advanceStreak, EMPTY_STREAK } from "@cosmicdrift/kumiko-gaming/streaks";
@@ -16,12 +18,25 @@ export const social = createGameSocial({
 // A day with more refused names than this is listed for the staff; nobody is banned by it.
 export const sanctions = createGameSanctions({ dailyLimits: { refusedNames: 5 } });
 
+const coins = z.object({ coins: z.number().int().positive() });
+
+export const grants = createGameGrants({ content: coins });
+export const news = createGameNews({
+  grants,
+  // English is always there; these are the further languages.
+  languages: ["de"],
+  gift: { schema: coins, grantOf: (gift) => gift },
+  extra: z.object({}),
+});
+
+const newsText = z.object({ title: z.string().max(120), text: z.string().max(2000) });
+
 const player = { roles: ["User"] };
 const staff = { roles: ["Staff"] };
 const otherPlayer = z.object({ userId: z.uuid() });
 
 const community = defineFeature("community", (r) => {
-  r.requires({ features: ["game-social", "game-sanctions"] });
+  r.requires({ features: ["game-social", "game-sanctions", "game-news"] });
   r.entity(playerEntity);
 
   r.writeHandler({
@@ -137,11 +152,65 @@ const community = defineFeature("community", (r) => {
     access: staff,
     handler: async (_event, ctx) => sanctions.markedDays(ctx),
   });
+
+  r.writeHandler({
+    name: "write-news",
+    schema: z.object({
+      texts: z.object({ en: newsText, de: newsText.optional() }),
+      gift: coins.optional(),
+      // epoch milliseconds
+      publishAt: z.number().int(),
+      endsAt: z.number().int(),
+    }),
+    access: staff,
+    handler: async (event, ctx) => ({
+      isSuccess: true as const,
+      data: await news.write(ctx, { ...event.payload, extra: {} }),
+    }),
+  });
+
+  r.writeHandler({
+    name: "approve-news",
+    schema: z.object({ id: z.uuid() }),
+    access: staff,
+    handler: async (event, ctx) => ({
+      isSuccess: true as const,
+      data: await news.approve(ctx, event.payload.id),
+    }),
+  });
+
+  r.queryHandler({
+    name: "news",
+    schema: z.object({ language: z.string().max(10) }),
+    access: player,
+    handler: async (event, ctx) =>
+      news.visible(ctx, { language: event.payload.language, userId: String(ctx.user.id) }),
+  });
+
+  r.writeHandler({
+    name: "read-news",
+    schema: z.object({ ids: z.array(z.uuid()).max(20) }),
+    access: player,
+    handler: async (event, ctx) => {
+      await news.markRead(ctx, String(ctx.user.id), event.payload.ids);
+      return { isSuccess: true as const, data: {} };
+    },
+  });
+
+  r.writeHandler({
+    name: "collect-news-gift",
+    schema: z.object({ id: z.uuid() }),
+    access: player,
+    handler: async (event, ctx) => ({
+      isSuccess: true as const,
+      data: await news.collect(ctx, String(ctx.user.id), event.payload.id),
+    }),
+  });
 });
 
 // Booting fails if a handler is in no list, so a new one cannot slip past a ban.
 export const communityFeature = sanctions.restrictWrites(community, {
   refusedWhenMuted: ["set-name"],
-  refusedWhenBanned: ["check-in", "ask-friend", "accept-friend"],
-  free: ["block", "report-name", "ban-player"],
+  refusedWhenBanned: ["check-in", "ask-friend", "accept-friend", "collect-news-gift"],
+  free: ["block", "report-name", "ban-player", "write-news", "approve-news", "read-news"],
 });

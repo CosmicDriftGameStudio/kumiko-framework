@@ -136,6 +136,10 @@ One entry per feature a package ships: purpose, import of its factory, required 
   `import { createGameGrants } from "@cosmicdrift/kumiko-gaming/grants"`
 - `game-grants-user-data`: GDPR (Art. 20 export / Art. 17 erasure) coverage for the `game-grant` and `game-grant-receipt` entities: a player's grants and receipts are part of the data export; both `delete` and `anonymize` forget the grants and take the player off the receipts.
   `import { gameGrantsUserDataFeature } from "@cosmicdrift/kumiko-gaming/grants"`; requires `game-grants`, `user-data-rights`
+- `game-news`: News to players with an optional gift: the operator writes a draft in English and further languages, approves it, and players see it from its publishing moment until it ends, at most a few at a time.
+  `import { createGameNews } from "@cosmicdrift/kumiko-gaming/news"`; requires `game-grants`
+- `game-news-user-data`: GDPR (Art. 20 export / Art. 17 erasure) coverage for the `game-news-read` and `game-news-entry` entities: which news a player has read and which entries a person approved are part of the data export.
+  `import { gameNewsUserDataFeature } from "@cosmicdrift/kumiko-gaming/news"`; requires `game-news`, `user-data-rights`
 - `game-sanctions`: Sanctions and unusual activity: warn, mute or ban a player, or set a level of the game's own, for a time or until lifted, with reason and author, and count per player and day what the game finds unusual, marking the days that go over a limit for the staff to look at.
   `import { createGameSanctions } from "@cosmicdrift/kumiko-gaming/sanctions"`
 - `game-sanctions-user-data`: GDPR (Art. 20 export / Art. 17 erasure) coverage for the `game-sanction` entity and the daily counters: a player's restrictions and counters are part of the data export, and both `delete` and `anonymize` remove them.

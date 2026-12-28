@@ -10,10 +10,12 @@ import { createTenantDb } from "@cosmicdrift/kumiko-framework/db";
 import { type UserDataHookCtx, validateBoot } from "@cosmicdrift/kumiko-framework/engine";
 import { createFilesFeature } from "@cosmicdrift/kumiko-framework/files";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
+import { gameGrantsUserDataFeature } from "@cosmicdrift/kumiko-gaming/grants";
+import { gameNewsUserDataFeature } from "@cosmicdrift/kumiko-gaming/news";
 import { gameSanctionsUserDataFeature } from "@cosmicdrift/kumiko-gaming/sanctions";
 import { gameSocialUserDataFeature } from "@cosmicdrift/kumiko-gaming/social";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
-import { communityFeature, sanctions, social } from "../feature.ts";
+import { communityFeature, grants, news, sanctions, social } from "../feature.ts";
 import { communityUserDataFeature, playerDeleteHook, playerExportHook } from "../user-data.ts";
 
 let stack: TestStack;
@@ -21,7 +23,7 @@ let tenantCounter = 600;
 
 beforeAll(async () => {
   stack = await setupTestStack({
-    features: [social.feature, sanctions.feature, communityFeature],
+    features: [social.feature, sanctions.feature, grants.feature, news.feature, communityFeature],
     jobs: { consumerLane: "worker", getActiveTenantIds: async () => [] },
   });
 });
@@ -143,7 +145,7 @@ describe("names and reports", () => {
 });
 
 describe("sanctions", () => {
-  test("a banned player may neither rename nor check in", async () => {
+  test("a banned player may not rename, check in or collect a gift", async () => {
     const cheater = user(1);
 
     await write(user(99, "Staff"), "ban-player", { userId: cheater.id, reason: "cheating" });
@@ -151,6 +153,7 @@ describe("sanctions", () => {
     for (const [handler, payload] of [
       ["set-name", { name: "Night Watch" }],
       ["check-in", {}],
+      ["collect-news-gift", { id: crypto.randomUUID() }],
     ] as const) {
       const refused = await stack.http.writeErr(`community:write:${handler}`, payload, cheater);
       expect(refused).toMatchObject({ httpStatus: 422, details: { reason: "player_banned" } });
@@ -167,6 +170,31 @@ describe("sanctions", () => {
 
     expect(unusual.days.map((day) => day.userId)).toEqual([player.id]);
     expect((await setName(player, "Night Watch")).outcome).toBe("saved");
+  });
+});
+
+describe("news with gifts", () => {
+  test("a draft is unseen, the approved news is read and its gift given once", async () => {
+    const [staff, one] = [user(99, "Staff"), user(1)];
+    const newsOf = (language: string) =>
+      stack.http.queryOk<object[]>("community:query:news", { language }, one);
+    const { id } = await write<{ outcome: string; id: string }>(staff, "write-news", {
+      texts: { en: { title: "New hall", text: "It is open." } },
+      gift: { coins: 50 },
+      publishAt: 0,
+      endsAt: Date.UTC(2100, 0, 1),
+    });
+    expect(await newsOf("en")).toEqual([]);
+
+    expect((await write(staff, "approve-news", { id })).outcome).toBe("approved");
+    await write(one, "read-news", { ids: [id] });
+
+    expect(await newsOf("de")).toMatchObject([
+      { id, title: "New hall", isRead: true, gift: { content: { coins: 50 }, isCollected: false } },
+    ]);
+    expect((await write(one, "collect-news-gift", { id })).outcome).toBe("given");
+    expect((await write(one, "collect-news-gift", { id })).outcome).toBe("already-given");
+    expect(await newsOf("en")).toMatchObject([{ gift: { isCollected: true } }]);
   });
 });
 
@@ -190,7 +218,11 @@ describe("user data rights", () => {
         createUserDataRightsFeature(),
         social.feature,
         sanctions.feature,
+        grants.feature,
+        news.feature,
         communityFeature,
+        gameGrantsUserDataFeature,
+        gameNewsUserDataFeature,
         gameSocialUserDataFeature,
         gameSanctionsUserDataFeature,
         createUserDataRightsDefaultsFeature(),

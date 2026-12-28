@@ -1,6 +1,6 @@
 # Game Community
 
-What players need before they may meet: a checked player name (`/player-names`), friends, blocking and reporting (`/social`), warnings and bans (`/sanctions`) and a daily streak (`/streaks`).
+What players need before they may meet: a checked player name (`/player-names`), friends, blocking and reporting (`/social`), warnings and bans (`/sanctions`), a daily streak (`/streaks`) and news with gifts (`/news`, with `/grants`).
 
 ## Wire it up
 
@@ -11,7 +11,11 @@ What players need before they may meet: a checked player name (`/player-names`),
 5. `src/precheck.ts` marks each filed report in a job and, when every open report about that player is a clear violation, decides them all. It gets the functions it needs as an argument, so it does not import `feature.ts`. Refusals for the daily limit carry `retryAt`.
 6. `report-name` reads the reported name on the server, so a client cannot invent evidence.
 7. `advanceStreak` counts today from the server's clock; store the returned state with the player.
-8. With `user-data-rights`, mount `gameSocialUserDataFeature`, `gameSanctionsUserDataFeature` and `communityUserDataFeature` (`src/user-data.ts`): the last one puts name and streak into the data export and forgets them on account deletion.
+8. With `user-data-rights`, mount `gameSocialUserDataFeature`, `gameSanctionsUserDataFeature`, `gameGrantsUserDataFeature`, `gameNewsUserDataFeature` and `communityUserDataFeature` (`src/user-data.ts`): the last one puts name and streak into the data export and forgets them on account deletion.
+
+## News with gifts
+
+`createGameNews({ grants, languages, gift, extra })` sits on top of the grants. Staff write a draft (`write-news`) and approve it (`approve-news`); players see it from `publishAt` until `endsAt` (`news`), mark it read (`read-news`) and collect the gift once (`collect-news-gift`). The gift then waits in the grants: hand it out with `grants.claim` in your own handler.
 
 ## Don't skip
 
