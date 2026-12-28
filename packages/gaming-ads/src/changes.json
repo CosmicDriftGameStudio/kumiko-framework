@@ -1,0 +1,22 @@
+[
+  {
+    "version": "0.431.0",
+    "type": "fix",
+    "title": "A callback of an own ad unit without user data is logged"
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "Rewarded ads with AdMob server-side verification are public"
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "App-side flow for rewarded ads"
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "Read AdMob callback parameters on your own route"
+  }
+]

@@ -1,5 +1,13 @@
 [
   {
+    "version": "0.431.0",
+    "type": "breaking",
+    "title": "CapSpec.accentColor and the showLabel prop of CapUsageBar are gone",
+    "detail": "The cap cards no longer draw an accent, and the usage bar always shows its used and limit text.",
+    "migration": "Delete accentColor from your CapSpec entries and showLabel where you render CapUsageBar.",
+    "affects": ["CapSpec", "CapUsageWithMeta", "CapUsageBar"]
+  },
+  {
     "version": "0.430.0",
     "type": "improvement",
     "title": "Usage cards update live"

@@ -1,5 +1,63 @@
 # @cosmicdrift/kumiko-guards
 
+## 0.431.0
+
+### Patch Changes
+
+- bea9de4: Erased data reads as "Deleted" in dashboard lists and app rows, a form keeps its input when the reload after undo fails, and streamed tool calls without an index stay apart.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: Erased data in dashboard lists and app rows, input after a failed reload
+  detail: Hint sentences, reasons, badges, contact and phone texts show "Deleted" instead of the internal marker. When the record cannot be loaded again after undo, typed input stays; an untouched form shows the error. A dictation that breaks off goes into the input but is never sent by itself, even with auto-send on. Parallel tool calls of an OpenAI-compatible server that omits the index no longer mix their arguments. The generated API reference lists each overload once.
+  -->
+- Updated dependencies [d9b3cca]
+- Updated dependencies [ebc9ea7]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [c6d4c3e]
+- Updated dependencies [e7f1751]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [80c75c0]
+- Updated dependencies [565cb98]
+- Updated dependencies [565cb98]
+- Updated dependencies [65a8ea5]
+- Updated dependencies [e5e8cff]
+- Updated dependencies [e7f1751]
+- Updated dependencies [838379e]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [c28f1db]
+- Updated dependencies [813398d]
+- Updated dependencies [e791d30]
+- Updated dependencies [a91c571]
+- Updated dependencies [e5e8cff]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [4b79d43]
+- Updated dependencies [838379e]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [968422d]
+- Updated dependencies [e7f1751]
+- Updated dependencies [bf9bc78]
+- Updated dependencies [598175c]
+- Updated dependencies [f25c642]
+- Updated dependencies [40aaf41]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [4d948bf]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [565cb98]
+- Updated dependencies [d03a358]
+- Updated dependencies [98b8aa7]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [60cf333]
+- Updated dependencies [27202bb]
+  - @cosmicdrift/kumiko-types@0.431.0
+  - @cosmicdrift/kumiko-framework@0.431.0
+
 ## 0.430.0
 
 ### Minor Changes

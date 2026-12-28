@@ -1,5 +1,132 @@
 # @cosmicdrift/kumiko-dev-server
 
+## 0.431.0
+
+### Patch Changes
+
+- 565cb98: A feature can check what only the running server has, above all credentials, with `r.startCheck`: every entrypoint and the dev server run it before they start, `validateBoot` and `kumiko check` do not.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Features check their credentials when the server starts
+  detail: r.startCheck(fn) runs when a server process starts, with or without a job runner; a throw aborts the start. validateBoot, kumiko check and schema runs never call it, so they need no secrets. A test stack does not run it either.
+  -->
+- c740bc4: A new app records the version it was created with, so its first `kumiko-upgrade` lists every step since then.
+  
+  <!-- kumiko-changes
+  feature: dev-server
+  type: fix
+  title: A new app carries an upgrade marker from the start
+  detail: The scaffold writes `.kumiko/upgrade-state.json`. Without it the first `kumiko-upgrade` after a version bump took the raised version as its start and reported nothing new. Apps created earlier run the upgrade once with `--from <version they were created with>`.
+  -->
+- a91c571: A new app gets a `.env` with fresh `JWT_SECRET` and `KUMIKO_SECRETS_MASTER_KEY_V1`, so it starts without editing a file. The generated `docker-compose.yml` waits for Postgres with `docker compose up -d --wait`.
+  
+  <!-- kumiko-changes
+  feature: create-kumiko-app
+  type: improvement
+  title: A new app starts without editing a file
+  detail: `bun create kumiko-app` writes a `.env` next to `.env.example`, readable only by its owner, with freshly generated `JWT_SECRET` and `KUMIKO_SECRETS_MASTER_KEY_V1`. The generated `docker-compose.yml` has a Postgres healthcheck, so `docker compose up -d --wait` returns once the database accepts connections.
+  -->
+- d9b3cca: Mails about an account now come in the operator's brand, and their footer says in one plain sentence why they come. `platformBrand` takes an optional https `logoUrl`, and `createRendererMailHtmlFeature` takes an optional `defaultAccentColor` for mails and mail pages whose brand stores no color. Notifications of kind `security` default to `sender: "platform"` unless their audience is `address`, in apps whose mail renderer has a `platformBrand` (apps without one keep the administration's look); templates a tenant overrode for such a mail no longer apply. In those apps the mails `lifecycle-mails` sends render as platform mails too (delivery, consent and unsubscribe unchanged). `composeRendererStack` takes `mailDefaultAccentColor`. Mails nobody can switch off now link the notification settings. The helpdesk contact form no longer requires a name; without one the request shows the email address.
+  
+  <!-- kumiko-changes
+  feature: delivery
+  type: improvement
+  title: Account mails wear the operator brand and explain why they come
+  detail: Set platformBrand.logoUrl and defaultAccentColor on the mail renderer. With a platformBrand, security notifications without a sender now render as platform mails; set sender "tenant" to keep the old look.
+  -->
+- a91c571: New apps include the AI assistant.
+  
+  <!-- kumiko-changes
+  feature: create-kumiko-app
+  type: improvement
+  title: New apps come with the AI assistant in the header
+  detail: `bun create kumiko-app my-app --yes` mounts ai-agent with the Anthropic and OpenAI-compatible providers, and `scaffoldApp` adds the packages, the header button, the chat window and the stylesheet whenever the features include `ai-agent`. `--blank` leaves it out. The generated `.env.example` now comments out `DEMO_ADMIN_PASSWORD`, so `bun run boot` passes on a fresh copy. The `user-data-rights/missing-hook` boot error names the `<name>UserDataFeature` companion convention.
+  -->
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [ebc9ea7]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [7b8e1b2]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [c6d4c3e]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [c6d4c3e]
+- Updated dependencies [e5e8cff]
+- Updated dependencies [e7f1751]
+- Updated dependencies [38cdf97]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [cb2607b]
+- Updated dependencies [c6d4c3e]
+- Updated dependencies [80c75c0]
+- Updated dependencies [565cb98]
+- Updated dependencies [565cb98]
+- Updated dependencies [65a8ea5]
+- Updated dependencies [e5e8cff]
+- Updated dependencies [e7f1751]
+- Updated dependencies [838379e]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [c28f1db]
+- Updated dependencies [4da962c]
+- Updated dependencies [0c9a406]
+- Updated dependencies [813398d]
+- Updated dependencies [e791d30]
+- Updated dependencies [a91c571]
+- Updated dependencies [e7f1751]
+- Updated dependencies [87b46ca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [e5e8cff]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [4b79d43]
+- Updated dependencies [838379e]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [bea9de4]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [968422d]
+- Updated dependencies [e7f1751]
+- Updated dependencies [bf9bc78]
+- Updated dependencies [598175c]
+- Updated dependencies [e5e8cff]
+- Updated dependencies [f25c642]
+- Updated dependencies [40aaf41]
+- Updated dependencies [a91c571]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [e33c839]
+- Updated dependencies [4d948bf]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [565cb98]
+- Updated dependencies [d03a358]
+- Updated dependencies [98b8aa7]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [17c5fe6]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [60cf333]
+- Updated dependencies [27202bb]
+- Updated dependencies [c6d4c3e]
+  - @cosmicdrift/kumiko-types@0.431.0
+  - @cosmicdrift/kumiko-framework@0.431.0
+  - @cosmicdrift/kumiko-renderer@0.431.0
+  - @cosmicdrift/kumiko-server-runtime@0.431.0
+  - @cosmicdrift/kumiko-bundled-features@0.431.0
+  - @cosmicdrift/kumiko-testing@0.431.0
+  - @cosmicdrift/kumiko-feature-ast@0.431.0
+  - @cosmicdrift/kumiko-guards@0.431.0
+
 ## 0.430.0
 
 ### Minor Changes

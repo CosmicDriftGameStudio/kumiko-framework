@@ -1,0 +1,17 @@
+[
+  {
+    "version": "0.431.0",
+    "type": "fix",
+    "title": "Trial runs, policy revisions and golden cases are checked before they are stored or run"
+  },
+  {
+    "version": "0.431.0",
+    "type": "fix",
+    "title": "The policy editor keeps unsaved input and shows loading errors"
+  },
+  {
+    "version": "0.431.0",
+    "type": "fix",
+    "title": "A trial run's example label is encrypted like its input and output"
+  }
+]

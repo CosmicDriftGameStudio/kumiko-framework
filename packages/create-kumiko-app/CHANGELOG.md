@@ -1,5 +1,97 @@
 # create-kumiko-app
 
+## 0.431.0
+
+### Patch Changes
+
+- c740bc4: A new app records the version it was created with, so its first `kumiko-upgrade` lists every step since then.
+  
+  <!-- kumiko-changes
+  feature: dev-server
+  type: fix
+  title: A new app carries an upgrade marker from the start
+  detail: The scaffold writes `.kumiko/upgrade-state.json`. Without it the first `kumiko-upgrade` after a version bump took the raised version as its start and reported nothing new. Apps created earlier run the upgrade once with `--from <version they were created with>`.
+  -->
+- a91c571: A new app gets a `.env` with fresh `JWT_SECRET` and `KUMIKO_SECRETS_MASTER_KEY_V1`, so it starts without editing a file. The generated `docker-compose.yml` waits for Postgres with `docker compose up -d --wait`.
+  
+  <!-- kumiko-changes
+  feature: create-kumiko-app
+  type: improvement
+  title: A new app starts without editing a file
+  detail: `bun create kumiko-app` writes a `.env` next to `.env.example`, readable only by its owner, with freshly generated `JWT_SECRET` and `KUMIKO_SECRETS_MASTER_KEY_V1`. The generated `docker-compose.yml` has a Postgres healthcheck, so `docker compose up -d --wait` returns once the database accepts connections.
+  -->
+- a91c571: New apps include the AI assistant.
+  
+  <!-- kumiko-changes
+  feature: create-kumiko-app
+  type: improvement
+  title: New apps come with the AI assistant in the header
+  detail: `bun create kumiko-app my-app --yes` mounts ai-agent with the Anthropic and OpenAI-compatible providers, and `scaffoldApp` adds the packages, the header button, the chat window and the stylesheet whenever the features include `ai-agent`. `--blank` leaves it out. The generated `.env.example` now comments out `DEMO_ADMIN_PASSWORD`, so `bun run boot` passes on a fresh copy. The `user-data-rights/missing-hook` boot error names the `<name>UserDataFeature` companion convention.
+  -->
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [99aa6e6]
+- Updated dependencies [ebc9ea7]
+- Updated dependencies [80d5237]
+- Updated dependencies [251750a]
+- Updated dependencies [a91c571]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [95ce677]
+- Updated dependencies [95ce677]
+- Updated dependencies [a91c571]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [c6d4c3e]
+- Updated dependencies [e7f1751]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [80c75c0]
+- Updated dependencies [565cb98]
+- Updated dependencies [565cb98]
+- Updated dependencies [65a8ea5]
+- Updated dependencies [e5e8cff]
+- Updated dependencies [e7f1751]
+- Updated dependencies [838379e]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [c28f1db]
+- Updated dependencies [813398d]
+- Updated dependencies [e791d30]
+- Updated dependencies [a91c571]
+- Updated dependencies [c740bc4]
+- Updated dependencies [a91c571]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [4b79d43]
+- Updated dependencies [838379e]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [bea9de4]
+- Updated dependencies [251750a]
+- Updated dependencies [968422d]
+- Updated dependencies [e7f1751]
+- Updated dependencies [bf9bc78]
+- Updated dependencies [598175c]
+- Updated dependencies [f25c642]
+- Updated dependencies [40aaf41]
+- Updated dependencies [a91c571]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [4d948bf]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [565cb98]
+- Updated dependencies [d03a358]
+- Updated dependencies [98b8aa7]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [60cf333]
+- Updated dependencies [27202bb]
+  - @cosmicdrift/kumiko-framework@0.431.0
+  - @cosmicdrift/kumiko-server-runtime@0.431.0
+  - @cosmicdrift/kumiko-ai-foundation@0.431.0
+  - @cosmicdrift/kumiko-ai-provider-anthropic@0.431.0
+  - @cosmicdrift/kumiko-ai-provider-openai-compat@0.431.0
+  - @cosmicdrift/kumiko-ai-agent@0.431.0
+  - @cosmicdrift/kumiko-testing@0.431.0
+  - @cosmicdrift/kumiko-dev-server@0.431.0
+  - @cosmicdrift/kumiko-prompt-store@0.431.0
+
 ## 0.430.0
 
 ### Patch Changes

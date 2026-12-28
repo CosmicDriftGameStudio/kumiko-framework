@@ -1,0 +1,32 @@
+[
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "Sign in with Apple and Google, and guest accounts"
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "Guest secrets come from the device, unlinking signs out other sessions"
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "A session from a nonce-bound provider token may link and unlink"
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "Options for apps that bring their own accounts and sign-in format"
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "Sign in with Apple is revoked when the account goes"
+  },
+  {
+    "version": "0.431.0",
+    "type": "fix",
+    "title": "Unusable Apple key stops the start, identity removal is locked"
+  }
+]

@@ -1,0 +1,27 @@
+[
+  {
+    "version": "0.431.0",
+    "type": "fix",
+    "title": "\"Run without asking from now on\" appears only where it works"
+  },
+  {
+    "version": "0.431.0",
+    "type": "fix",
+    "title": "Approvals and retries in the assistant show everything and lose nothing"
+  },
+  {
+    "version": "0.431.0",
+    "type": "fix",
+    "title": "Dictation offer, usage booking and text clean-up in the assistant"
+  },
+  {
+    "version": "0.431.0",
+    "type": "fix",
+    "title": "No recognised words get lost, the microphone stays visible and a cancel is a cancel"
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "The assistant leads to AI providers while no provider is connected"
+  }
+]

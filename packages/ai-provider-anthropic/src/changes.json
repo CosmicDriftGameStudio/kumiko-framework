@@ -1,0 +1,7 @@
+[
+  {
+    "version": "0.431.0",
+    "type": "fix",
+    "title": "Response size limit and a deadline that covers the whole Anthropic call"
+  }
+]
