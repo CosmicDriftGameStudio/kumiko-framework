@@ -3617,10 +3617,11 @@ export const localeItBundle: Readonly<Record<string, string>> = {
   "helpdesk:report.success": "La tua segnalazione è arrivata.",
   "helpdesk:report.field.kind": "Tipo",
   "screen:report-page.title": "Segnala un problema",
+  "helpdesk:report-page.new": "Nuova segnalazione",
   "screen:my-request.title": "Segnala un problema",
   "helpdesk:my-request.thread": "Conversazione",
   "helpdesk:write-back.description":
-    "Dopo, la segnalazione è di nuovo aperta. La risposta arriva via e-mail e poi compare qui.",
+    "Manca qualcosa o c'è qualcosa di poco chiaro? Scrivici qui. Rispondiamo via e-mail e la risposta compare anche qui.",
   "helpdesk:report.field.files.description":
     "Inviamo anche account, versione dell'app e browser. La risposta arriva via e-mail e compare in «Le tue segnalazioni».",
   "helpdesk:report.field.phone": "Telefono",

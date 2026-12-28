@@ -615,6 +615,8 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "helpdesk:report.field.page": "Die Adresse der Seite, von der Sie kommen, schicken wir mit",
   "helpdesk:report.field.files.description":
     "Konto, App-Version und Browser schicken wir mit. Die Antwort kommt per E-Mail und steht unter „Ihre Meldungen“.",
+  "helpdesk:write-back.description":
+    "Fehlt noch etwas oder ist etwas unklar? Schreiben Sie uns hier. Wir antworten per E-Mail, und die Antwort steht dann auch hier.",
   "documentDesigner.applyLayout.tooMany":
     "{count} Einträge gewählt, höchstens {max} pro Durchgang. Wählen Sie weniger Vorlagen aus.",
   "documentDesigner.applyLayout.note":

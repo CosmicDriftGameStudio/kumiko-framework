@@ -31,5 +31,7 @@ export function DataTableFooter({
 // Cell content is a ReactNode, so the tooltip text is read from the rendered DOM.
 export function showFullTextOnHover(event: PointerEvent<HTMLElement>): void {
   const element = event.currentTarget;
-  element.title = element.scrollWidth > element.clientWidth ? (element.textContent ?? "") : "";
+  const cutOff =
+    element.scrollWidth > element.clientWidth || element.scrollHeight > element.clientHeight;
+  element.title = cutOff ? (element.textContent ?? "") : "";
 }

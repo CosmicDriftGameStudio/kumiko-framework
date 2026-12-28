@@ -446,11 +446,11 @@ const REPLY_IN_APP_STRINGS: Readonly<Record<HelpdeskMailLocale, { title: string;
   {
     en: {
       title: "Answer to your request",
-      body: "Our team replied. The answer is in your inbox.",
+      body: "Our team replied. You find the answer in your report and in your email.",
     },
     de: {
       title: "Antwort auf deine Meldung",
-      body: "Unser Team hat geantwortet. Die Antwort liegt in deinem Postfach.",
+      body: "Unser Team hat geantwortet. Die Antwort steht in deiner Meldung und in deinem E-Mail-Postfach.",
     },
   };
 
@@ -472,5 +472,9 @@ export function telegramTemplate(data: Readonly<Record<string, unknown>>) {
 }
 
 export function inAppTemplate(data: Readonly<Record<string, unknown>>) {
-  return { title: stringField(data, "inAppTitle"), body: stringField(data, "inAppBody") };
+  return {
+    title: stringField(data, "inAppTitle"),
+    body: stringField(data, "inAppBody"),
+    target: data["target"],
+  };
 }

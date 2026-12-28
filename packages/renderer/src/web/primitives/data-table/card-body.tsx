@@ -399,7 +399,11 @@ function renderCardHeading(m: DataTableModel, row: ListRowViewModel, roles: Card
       {cardTitleColumn !== undefined && (
         <span
           data-testid={cellTestIdOf(row, cardTitleColumn.field)}
-          className="min-w-0 max-w-full truncate text-[14.5px] font-semibold text-foreground"
+          className={cn(
+            "min-w-0 max-w-full",
+            cardTitleColumn.multiline === true ? "line-clamp-2 break-words" : "truncate",
+            "text-[14.5px] font-semibold text-foreground",
+          )}
           onPointerEnter={showFullTextOnHover}
         >
           {cardCell(m, row, cardTitleColumn)}

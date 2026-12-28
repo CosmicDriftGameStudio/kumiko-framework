@@ -177,6 +177,12 @@ describe("attachments", () => {
     const [reply] = await app.replies();
     expect(reply?.["channels"]).toBe("email+inApp");
     expect(reply?.["fileIds"]).toHaveLength(1);
+    const inbox = await http().queryOk<{ rows: { target: unknown }[] }>(
+      InAppQueries.inbox,
+      {},
+      rita,
+    );
+    expect(inbox.rows[0]?.target).toEqual({ screenId: HelpdeskScreens.myRequest, entityId: id });
   });
 
   test.each([

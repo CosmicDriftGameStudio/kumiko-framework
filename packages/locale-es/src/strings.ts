@@ -3610,10 +3610,11 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "helpdesk:report.success": "Tu aviso ha llegado.",
   "helpdesk:report.field.kind": "Tipo",
   "screen:report-page.title": "Informar de un problema",
+  "helpdesk:report-page.new": "Nuevo aviso",
   "screen:my-request.title": "Informar de un problema",
   "helpdesk:my-request.thread": "Conversación",
   "helpdesk:write-back.description":
-    "Después el aviso vuelve a estar abierto. La respuesta llega por correo y luego aparece aquí.",
+    "¿Falta algo o hay algo que no queda claro? Escríbenos aquí. Respondemos por correo y la respuesta aparece también aquí.",
   "helpdesk:report.field.files.description":
     "Enviamos también la cuenta, la versión de la app y el navegador. La respuesta llega por correo y aparece en «Tus avisos».",
   "helpdesk:report.field.phone": "Teléfono",

@@ -380,6 +380,12 @@ describe("actionForm load", () => {
     expect(loading({ load }, ["productId"])).not.toThrow();
   });
 
+  test("the generic id stays valid for a load with its own id param", () => {
+    const load = { query: "shop:query:product:detail", idParam: "productId" };
+    const withoutIdField = { fields: { name: text }, layout: { sections: [{ fields: ["name"] }] } };
+    expect(loading({ load, ...withoutIdField }, ["id"])).not.toThrow();
+  });
+
   test("a drawer passes only the row id: other params keys still need a form field", () => {
     expect(loading({}, ["id", "nope"])).toThrow(/params prefills "nope"/);
   });

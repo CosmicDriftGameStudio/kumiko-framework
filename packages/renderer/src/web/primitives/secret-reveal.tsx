@@ -54,7 +54,7 @@ const VALUE_BOX_CLASS =
 
 function RevealedValue({ entry }: { readonly entry: SecretRevealValue }): ReactNode {
   if (entry.qr === true) return <QrSecretValue value={entry.value} />;
-  if (entry.open === "text") return <span className="text-sm">{entry.value}</span>;
+  if (entry.open === "text") return <span className="self-center text-sm">{entry.value}</span>;
   if (entry.multiline) return <pre className={VALUE_BOX_CLASS}>{entry.value}</pre>;
   return <code className={VALUE_BOX_CLASS}>{entry.value}</code>;
 }

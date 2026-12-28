@@ -181,3 +181,13 @@ bun node_modules/@cosmicdrift/kumiko-feature-ast/src/scripts/codemod/ai-packages
 Reported as `manual`: a renamed dependency when no such `package.json` has the framework
 entry (its version stays) and every mention of an old name that was left in place, for example in comments or
 in longer strings.
+
+## branding-logo-tile-letter
+
+`BrandingLogoTile` has no `letter` prop any more; the codemod drops the attribute.
+
+```bash
+bun node_modules/@cosmicdrift/kumiko-feature-ast/src/scripts/codemod/branding-logo-tile-letter.ts <dir> [--check | --dry-run | --write] [--no-format]
+```
+
+Reported as `manual`: props spread into the component.

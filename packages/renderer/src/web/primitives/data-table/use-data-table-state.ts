@@ -80,10 +80,12 @@ export function useDataTableState(props: DataTableProps): DataTableModel {
   // Below 768px a table scrolls its columns out of reach with no visible
   // affordance. Cards replace the table entirely below the breakpoint — same
   // single-mount pattern as EmbeddedListInput/embedded-list-input.tsx.
-  const isNarrow = useIsNarrowViewport();
-  const belowSm = useIsBelowSmViewport();
-  const focusedRowId = useScreenFocus()?.recordId;
+  // A list screen in the side column of a dashboard has no more room than a phone.
   const [containerRef, squeeze] = useContainerSqueeze<HTMLDivElement>();
+  const isInSideColumn = useIsEmbeddedScreen() && squeeze.column;
+  const isNarrow = useIsNarrowViewport() || isInSideColumn;
+  const belowSm = useIsBelowSmViewport() || isInSideColumn;
+  const focusedRowId = useScreenFocus()?.recordId;
   const containerNarrow = squeeze.narrow || squeeze.docked;
   const schemaColumns = useMemo(
     () =>
