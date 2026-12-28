@@ -467,8 +467,6 @@ exports[`use-all-bundled agent exposure every bundled handler keeps its recorded
   "presence:write:leave expose=false risk=mid",
   "prompt-store:query:detail expose=true risk=low",
   "prompt-store:query:keys expose=true risk=low",
-  "prompt-store:query:prompt-template-version:detail expose=true risk=low",
-  "prompt-store:query:prompt-template-version:list expose=true risk=low",
   "prompt-store:query:revisions expose=true risk=low",
   "prompt-store:write:edit expose=true risk=high",
   "prompt-store:write:revert expose=true risk=high",

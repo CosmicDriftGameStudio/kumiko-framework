@@ -1,4 +1,5 @@
 import { FEATURE_NAME } from "./constants.ts";
+import { PRIORITY_LABELS, STATUS_LABELS } from "./work-order-need.ts";
 
 const f = FEATURE_NAME;
 
@@ -61,20 +62,15 @@ export const fieldServiceTranslations = {
   [`${f}:entity:work-order:field:asset`]: { en: "Asset", de: "Anlage" },
   [`${f}:entity:work-order:field:scheduledDate`]: { en: "Scheduled date", de: "Termin" },
   [`${f}:entity:work-order:field:status`]: { en: "Status", de: "Status" },
-  [`${f}:entity:work-order:field:status:option:scheduled`]: { en: "Scheduled", de: "Geplant" },
-  [`${f}:entity:work-order:field:status:option:in-progress`]: {
-    en: "In progress",
-    de: "In Arbeit",
-  },
-  [`${f}:entity:work-order:field:status:option:waiting-for-parts`]: {
-    en: "Waiting for parts",
-    de: "Wartet auf Teile",
-  },
-  [`${f}:entity:work-order:field:status:option:done`]: { en: "Done", de: "Erledigt" },
+  [`${f}:entity:work-order:field:status:option:scheduled`]: STATUS_LABELS.scheduled,
+  [`${f}:entity:work-order:field:status:option:in-progress`]: STATUS_LABELS["in-progress"],
+  [`${f}:entity:work-order:field:status:option:waiting-for-parts`]:
+    STATUS_LABELS["waiting-for-parts"],
+  [`${f}:entity:work-order:field:status:option:done`]: STATUS_LABELS.done,
   [`${f}:entity:work-order:field:priority`]: { en: "Priority", de: "Priorität" },
-  [`${f}:entity:work-order:field:priority:option:low`]: { en: "Low", de: "Niedrig" },
-  [`${f}:entity:work-order:field:priority:option:normal`]: { en: "Normal", de: "Normal" },
-  [`${f}:entity:work-order:field:priority:option:high`]: { en: "High", de: "Hoch" },
+  [`${f}:entity:work-order:field:priority:option:low`]: PRIORITY_LABELS.low,
+  [`${f}:entity:work-order:field:priority:option:normal`]: PRIORITY_LABELS.normal,
+  [`${f}:entity:work-order:field:priority:option:high`]: PRIORITY_LABELS.high,
   [`${f}:entity:field-note:field:text`]: { en: "Note", de: "Notiz" },
   [`${f}:entity:field-note:field:photo`]: { en: "Photo", de: "Foto" },
   [`${f}:entity:field-note:field:workOrderId`]: { en: "Job", de: "Auftrag" },
@@ -85,8 +81,8 @@ export const fieldServiceTranslations = {
   [`${f}:new.button`]: { en: "New", de: "Neu" },
   [`${f}:new.title`]: { en: "New", de: "Neu" },
   [`${f}:new.help`]: {
-    en: "Say, show or write what is going on. The assistant makes a plan and asks before every step.",
-    de: "Sag, zeig oder schreib, was anliegt. Der Assistent macht einen Plan daraus und fragt dich vor jedem Schritt.",
+    en: "Say, show or write what is going on.",
+    de: "Sag, zeig oder schreib, was anliegt.",
   },
   [`${f}:new.speak.title`]: { en: "Speak", de: "Sprechen" },
   [`${f}:new.speak.hint`]: {
@@ -99,19 +95,13 @@ export const fieldServiceTranslations = {
     de: "Zählerstand, Schaden, Dokument",
   },
   [`${f}:new.write.title`]: { en: "Write", de: "Schreiben" },
-  [`${f}:new.write.hint`]: {
-    en: "A short note, the rest is recognised",
-    de: "Kurze Notiz, der Rest wird erkannt",
-  },
+  [`${f}:new.write.hint`]: { en: "A short note", de: "Eine kurze Notiz" },
   [`${f}:new.cancel`]: { en: "Cancel", de: "Abbrechen" },
   [`${f}:new.placeholder`]: { en: "What happened on site?", de: "Was ist vor Ort passiert?" },
   [`${f}:new.on-order`]: { en: "On job {number}", de: "Zu Auftrag {number}" },
   [`${f}:new.submit`]: { en: "Save note", de: "Notiz speichern" },
   [`${f}:new.plan`]: { en: "Make a plan", de: "Plan erstellen" },
-  [`${f}:new.voice.hint`]: {
-    en: "Release to send. The assistant recognises the job, the parts and the customer and proposes a plan.",
-    de: "Loslassen zum Senden. Der Assistent erkennt Auftrag, Teile und Kunde und schlägt einen Plan vor.",
-  },
+  [`${f}:new.voice.hint`]: { en: "Release to send.", de: "Loslassen zum Senden." },
   [`${f}:write:part-order:create:title`]: { en: "Order a part", de: "Ersatzteil bestellen" },
   [`${f}:write:customer-notice:create:title`]: {
     en: "Inform the customer",
@@ -122,6 +112,8 @@ export const fieldServiceTranslations = {
   [`${f}:entity:customer-notice:field:message`]: { en: "Message", de: "Nachricht" },
   [`${f}:entity:customer-notice:field:workOrderId`]: { en: "Job", de: "Auftrag" },
   [`${f}:new.photo-note`]: { en: "Photo from site", de: "Foto vor Ort" },
+  [`${f}:new.photo.sending`]: { en: "Saving the photo …", de: "Foto wird gespeichert …" },
+  [`${f}:new.photo.retry`]: { en: "Send the photo again", de: "Foto erneut senden" },
   [`${f}:new.error`]: {
     en: "The note could not be saved.",
     de: "Die Notiz konnte nicht gespeichert werden.",
@@ -131,9 +123,6 @@ export const fieldServiceTranslations = {
   [`${f}:chip.complete`]: { en: "Complete this job", de: "Diesen Auftrag abschließen" },
   [`${f}:chip.start`]: { en: "Start this job", de: "Diesen Auftrag starten" },
   [`${f}:chip.parts`]: { en: "Check the parts", de: "Teile prüfen" },
-  [`${f}:chip.next-job`]: { en: "What is my next job?", de: "Was ist mein nächster Auftrag?" },
-  [`${f}:chip.open-jobs`]: { en: "Show all open jobs", de: "Alle offenen Aufträge zeigen" },
-  [`${f}:chip.write-note`]: { en: "Write a note", de: "Notiz schreiben" },
   [`${f}:slash.today.label`]: { en: "today", de: "heute" },
   [`${f}:slash.today.description`]: { en: "Open today's briefing", de: "Heutige Übersicht öffnen" },
   [`${f}:slash.jobs.label`]: { en: "jobs", de: "aufträge" },

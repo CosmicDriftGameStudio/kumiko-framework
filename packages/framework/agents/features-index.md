@@ -31,7 +31,7 @@ One entry per feature a package ships: purpose, import of its factory, required 
 - `ai-agent-user-data`: GDPR (Art. 20 export / Art. 17 erasure) coverage for ai-agent's `ai-agent-turn`, `ai-agent-conversation` and `ai-agent-permission` entities.
   `import { aiAgentUserDataFeature } from "@cosmicdrift/kumiko-ai-agent"`; requires `ai-agent`, `user-data-rights`
 - `ai-extract`: Query handler (`ai-extract:query:extract`) that reads one document — as text, as a PDF, or both — and returns the data it contains, shaped by a JSON-Schema the caller supplies.
-  `import { aiExtractFeature } from "@cosmicdrift/kumiko-ai-tasks/extract"`; requires `ai-foundation`, `config`, `prompt-store`
+  `import { aiExtractFeature } from "@cosmicdrift/kumiko-ai-tasks/extract"`; requires `ai-foundation`, `prompt-store`
 - `ai-foundation`: Plugin host and connection store that wires an LLM (and optionally a transcription and a speech) provider to your app without coupling it to a specific vendor SDK.
   `import { createAiFoundationFeature } from "@cosmicdrift/kumiko-ai-foundation"`; requires `config`; config without default `monthly-transcription-seconds`, `platform-anthropic-api-key`, `platform-openai-compat-api-key`, `platform-openrouter-api-key`
 - `ai-foundation-tenant-data`: GDPR tenant-destroy coverage for ai-foundation: forgets a destroyed tenant's AI connections (including the encrypted apiKey) and their model catalogs.
@@ -44,8 +44,10 @@ One entry per feature a package ships: purpose, import of its factory, required 
   `import { createAiProviderAnthropicFeature } from "@cosmicdrift/kumiko-ai-provider-anthropic"`; requires `ai-foundation`
 - `ai-provider-openai-compat`: Registers the adapters for connections of kind `"openai"` (api.openai.com) and `"openai-compatible"` (any server that speaks the OpenAI API: OpenRouter, Groq, Ollama, vLLM, llama.cpp, faster-whisper-server, Kokoro-FastAPI) for text (`/chat/completions`), transcription (`/audio/transcriptions`) and read-aloud (`/audio/speech`) in ai-foundation.
   `import { createAiProviderOpenAICompatFeature } from "@cosmicdrift/kumiko-ai-provider-openai-compat"`; requires `ai-foundation`
+- `ai-provider-openai-compat-tenant-data`: GDPR tenant-destroy coverage for ai-provider-openai-compat: forgets a destroyed tenant's model profiles.
+  `import { aiProviderOpenAICompatTenantDataFeature } from "@cosmicdrift/kumiko-ai-provider-openai-compat"`; requires `ai-provider-openai-compat`, `tenant-lifecycle`
 - `ai-triage`: Query handler (`ai-triage:query:triage`) that classifies an inbound message (subject, sender, body) against a caller-supplied list of action types and returns a category and proposed next actions.
-  `import { aiTriageFeature } from "@cosmicdrift/kumiko-ai-tasks/triage"`; requires `ai-foundation`, `config`, `prompt-store`
+  `import { aiTriageFeature } from "@cosmicdrift/kumiko-ai-tasks/triage"`; requires `ai-foundation`, `prompt-store`
 - `audit`: Exposes the framework's event store as a paginated, filterable audit log via the `audit:query:list` handler (accessible to `Admin` and `SystemAdmin` roles).
   `import { createAuditFeature } from "@cosmicdrift/kumiko-bundled-features/audit"`; requires `tenant`, `user`, `config`
 - `auth-email-password`: Provides email+password authentication: the always-on handlers are `login`, `changePassword`, and `logout`; optional flows — password reset, email verification, magic-link self-signup, tenant invite, and account-unlock — are registered only when you pass their respective option objects (`passwordReset`, `emailVerification`, `signup`, `invite`, `accountUnlock`) to `createAuthEmailPasswordFeature(opts)`.
@@ -200,6 +202,8 @@ One entry per feature a package ships: purpose, import of its factory, required 
   `import { createPersonalAccessTokensFeature } from "@cosmicdrift/kumiko-bundled-features/personal-access-tokens"`; requires `user`, `tenant`, `auth-foundation`, `config`
 - `prompt-store`: Event-sourced store for versioned prompt templates: every edit appends an immutable revision, the highest revision is active, and rollback appends a copy of an older revision so the full history is preserved.
   `import { createPromptStoreFeature } from "@cosmicdrift/kumiko-prompt-store"`; requires `tenant`, `ai-foundation`
+- `prompt-store-tenant-data`: GDPR tenant-destroy coverage for prompt-store: forgets a destroyed tenant's prompt revisions, including content, notes and author ids.
+  `import { promptStoreTenantDataFeature } from "@cosmicdrift/kumiko-prompt-store"`; requires `prompt-store`, `tenant-lifecycle`
 - `prompt-store-user-data`: GDPR (Art. 20 export / Art. 17 erasure) coverage for prompt-store's `prompt-template-version` entity.
   `import { promptStoreUserDataFeature } from "@cosmicdrift/kumiko-prompt-store"`; requires `prompt-store`, `user-data-rights`
 - `rate-limiting`: Adds an ops-side `rate-limiting:query:status` query handler for inspecting current bucket state; the actual request throttling is wired automatically by the dispatcher when any handler declares a `rateLimit` option (e.g. `{ per: 'user', limit: 3, windowSeconds: 60 }`) or when you pass `context.rateLimit` to `buildServer`.

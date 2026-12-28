@@ -2,8 +2,8 @@
 // Full-stack proof for the ai-triage sample: real Postgres + Redis, real
 // dispatcher, MockProvider via the ai-foundation extension-point. Covers the
 // whole result union (triage stored / clarify returned / provider error),
-// the catalogue handed to the model, the per-tenant system-prompt tuning,
-// and the access gate.
+// the catalogue handed to the model, the per-tenant system-prompt tuning
+// through the prompt-store, and the access gate.
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
@@ -242,14 +242,14 @@ describe("triaging the same request again", () => {
 });
 
 describe("per-tenant prompt tuning flows through the bridge", () => {
-  test("config-key override reaches the provider as system prompt", async () => {
+  test("a saved prompt-store revision reaches the provider as system prompt", async () => {
     const user = admin(814);
     await selectMockProvider(user);
     const requestId = await createRequest(user);
 
     await stack.http.writeOk(
-      ConfigHandlers.set,
-      { key: "ai-triage:config:triage-system-prompt", value: "TENANT-TUNED TRIAGE PROMPT" },
+      "prompt-store:write:edit",
+      { promptKey: "ai-triage:system", content: "TENANT-TUNED TRIAGE PROMPT" },
       user,
     );
     mockProvider.scriptToolCall("triage_message", {

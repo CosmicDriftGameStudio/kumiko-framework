@@ -95,14 +95,15 @@ export const ticketTriageFeature = defineFeature("ticket-triage", (r) => {
   r.writeHandler({
     name: "triage-request",
     schema: z.object({ id: z.uuid() }),
-    handler: async (event, ctx) => {
+    // The model call takes seconds, so it runs before the write transaction opens: a slow
+    // provider must not keep a database connection busy.
+    beforeTransaction: async (event, ctx) => {
       const request = await executor.detail({ id: event.payload.id }, event.user, ctx.db);
       if (!request) {
         return failNotFound("support-ticket", event.payload.id);
       }
 
-      // Cross-feature bridge: runs ai-triage's queryHandler as the current
-      // user, sharing the active transaction.
+      // Cross-feature bridge: runs ai-triage's queryHandler as the current user.
       const result = await ctx.dispatch.query(AI_TRIAGE, {
         message: {
           subject: request["subject"] as string,
@@ -113,30 +114,16 @@ export const ticketTriageFeature = defineFeature("ticket-triage", (r) => {
       });
 
       switch (result.type) {
-        case "triage": {
-          // The model may return zero suggestions (e.g. spam → category only);
-          // keep the highest-confidence one when there is any.
-          const top = [...result.proposedActions].sort((a, b) => b.confidence - a.confidence)[0];
-          const updated = await executor.update(
-            {
-              id: event.payload.id,
+        case "triage":
+          return {
+            isSuccess: true,
+            data: {
+              // The version the model read: a ticket edited meanwhile fails the update.
               version: request["version"] as number,
-              changes: {
-                triagedCategory: result.category,
-                suggestedAction: top?.actionType ?? null,
-                suggestedActionRationale: top?.rationale ?? null,
-              },
+              category: result.category,
+              proposedActions: result.proposedActions,
             },
-            event.user,
-            ctx.db,
-          );
-          // Response-only payload: callers render the ranked list once,
-          // nobody queries it later.
-          return withResponseData(updated, {
-            id: event.payload.id,
-            proposedActions: result.proposedActions,
-          });
-        }
+          };
         case "clarify":
           // The model needs input it cannot assume — hand the question back
           // to the caller; the request is left untouched.
@@ -148,6 +135,28 @@ export const ticketTriageFeature = defineFeature("ticket-triage", (r) => {
         case "error":
           return failUnprocessable("triage_failed", { message: result.message });
       }
+    },
+    handler: async (event, ctx) => {
+      const { version, category, proposedActions } = event.prepared;
+      // The model may return zero suggestions (e.g. spam → category only);
+      // keep the highest-confidence one when there is any.
+      const top = [...proposedActions].sort((a, b) => b.confidence - a.confidence)[0];
+      const updated = await executor.update(
+        {
+          id: event.payload.id,
+          version,
+          changes: {
+            triagedCategory: category,
+            suggestedAction: top?.actionType ?? null,
+            suggestedActionRationale: top?.rationale ?? null,
+          },
+        },
+        event.user,
+        ctx.db,
+      );
+      // Response-only payload: callers render the ranked list once,
+      // nobody queries it later.
+      return withResponseData(updated, { id: event.payload.id, proposedActions });
     },
     ...adminOnly,
     description:

@@ -20,9 +20,14 @@ export function isOrderFileRoute(screenId: string | undefined): boolean {
   return screenId === FILE_SCREEN_ID || screenId === Qn.workOrderFileScreen;
 }
 
-export function useOpenWorkOrder(): OpenWorkOrder | null {
+// From the route, so it is known before the record has loaded or when loading it failed.
+export function useOpenWorkOrderId(): string | undefined {
   const { route } = useNav();
-  const id = isOrderFileRoute(route?.screenId) ? route?.entityId : undefined;
+  return isOrderFileRoute(route?.screenId) ? route?.entityId : undefined;
+}
+
+export function useOpenWorkOrder(): OpenWorkOrder | null {
+  const id = useOpenWorkOrderId();
   const { data } = useQuery<OpenWorkOrder>(Qn.workOrderFile, { id }, { enabled: id !== undefined });
   return id === undefined || data === undefined || data === null ? null : data;
 }

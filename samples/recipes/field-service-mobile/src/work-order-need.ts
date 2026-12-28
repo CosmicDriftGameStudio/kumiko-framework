@@ -29,11 +29,17 @@ export type NextAction = {
   readonly canComplete: boolean;
 };
 
-const STATUS_LABELS: Record<WorkOrderStatus, Localized> = {
+export const STATUS_LABELS: Record<WorkOrderStatus, Localized> = {
   scheduled: { en: "Scheduled", de: "Geplant" },
   "in-progress": { en: "In progress", de: "In Arbeit" },
   "waiting-for-parts": { en: "Waiting for parts", de: "Wartet auf Teile" },
   done: { en: "Done", de: "Erledigt" },
+};
+
+export const PRIORITY_LABELS: Record<WorkOrderPriority, Localized> = {
+  low: { en: "Low", de: "Niedrig" },
+  normal: { en: "Normal", de: "Normal" },
+  high: { en: "High", de: "Hoch" },
 };
 
 export const statusLabel = (locale: string, status: WorkOrderStatus): string =>

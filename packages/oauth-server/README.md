@@ -2,7 +2,7 @@
 
 Lets MCP clients such as Claude sign a user in to your Kumiko app.
 
-MIT, part of [Kumiko](https://github.com/CosmicDriftGameStudio/kumiko-framework). [Wiring guide](https://github.com/CosmicDriftGameStudio/kumiko-framework/blob/main/docs/guides/ai-wiring.md).
+MIT, part of [Kumiko](https://github.com/CosmicDriftGameStudio/kumiko-framework). [Wiring guide](https://github.com/CosmicDriftGameStudio/kumiko-framework/blob/main/docs/guides/mcp-server.md).
 
 OAuth 2.1 authorization server for MCP clients such as Claude. It serves RFC 8414 metadata, resolves clients through client ID metadata documents (no dynamic registration), runs the authorization code flow with PKCE S256, rotates refresh tokens with reuse detection and implements RFC 7009 revocation.
 

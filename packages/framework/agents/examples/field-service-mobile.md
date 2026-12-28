@@ -532,6 +532,49 @@ test("sending a prompt keeps the page inside the viewport", async ({ page }) => 
   await sendPrompt(page, "Hello");
   await expectNoHorizontalScroll(page);
 });
+
+const notesOn = async (page: Parameters<typeof openOrderFile>[0], orderId: string) =>
+  JSON.stringify(
+    await apiQuery(page.request, Qn.fieldNoteList, {
+      filters: [{ field: "workOrderId", op: "eq", value: orderId }],
+    }),
+  );
+
+test("a photo whose upload failed stays in the sheet and can be sent again", async ({ page }) => {
+  const orderId = await openFile(page, "WO-2046");
+  let uploadsToFail = 1;
+  await page.route("**/api/files", async (route) => {
+    if (uploadsToFail-- > 0) await route.abort();
+    else await route.continue();
+  });
+  await page.getByTestId("new-entry-button").click();
+  await page.getByTestId("new-entry-photo").click();
+  await page.getByTestId("ai-agent-camera-shoot").click();
+  await page.getByTestId("ai-agent-camera-use").click();
+  await expect(page.getByTestId("new-entry-error")).toBeVisible();
+  await page.getByTestId("new-entry-photo-retry").click();
+  await expect(page.getByTestId("new-entry-sheet")).toBeHidden();
+  await expect.poll(() => notesOn(page, orderId)).toContain("Photo from site");
+});
+
+test("a note typed while the job and the assistant are unknown is saved on the job", async ({
+  page,
+}) => {
+  const order = await seeded.order("WO-2046");
+  await page.route("**/api/query", async (route) => {
+    const body = route.request().postData() ?? "";
+    const unanswered = [Qn.workOrderFile, "capability-availability"];
+    if (unanswered.some((qn) => body.includes(qn))) await route.abort();
+    else await route.continue();
+  });
+  await page.goto(`/main/work-order-file/${order.id}`);
+  await page.getByTestId("new-entry-button").click();
+  await page.getByTestId("new-entry-write").click();
+  await page.locator("#new-entry-text").fill("Gasket is missing.");
+  await page.getByTestId("new-entry-submit").click();
+  await expect(page.getByTestId("new-entry-sheet")).toBeHidden();
+  await expect.poll(() => notesOn(page, order.id)).toContain("Gasket is missing.");
+});
 ```
 
 ### e2e/playwright.config.ts
@@ -1001,15 +1044,12 @@ describe("field service", () => {
 
 ```tsx
 import { useAgentContextFocus } from "@cosmicdrift/kumiko-ai-agent/web";
-import { useNav, useQuery, useTranslation } from "@cosmicdrift/kumiko-renderer";
+import { useTranslation } from "@cosmicdrift/kumiko-renderer";
 import type { ReactNode } from "react";
-import { FEATURE_NAME, Qn } from "../constants.ts";
-import { isTodayRoute, type OpenWorkOrder, useOpenWorkOrder } from "./use-open-work-order.ts";
+import { FEATURE_NAME } from "../constants.ts";
+import { type OpenWorkOrder, useOpenWorkOrder } from "./use-open-work-order.ts";
 
 const MAX_CHIPS = 3;
-const TODAY_CHIP_KEYS = ["next-job", "open-jobs", "write-note"] as const;
-
-type NextJob = { readonly id: string; readonly number: string; readonly title: string };
 
 function chipKeysOf(order: OpenWorkOrder): readonly string[] {
   const keys = [
@@ -1021,45 +1061,21 @@ function chipKeysOf(order: OpenWorkOrder): readonly string[] {
   return keys.slice(0, MAX_CHIPS);
 }
 
-// A focus needs a record, so on Today the most urgent job carries the day's own chips.
-function useNextJob(): NextJob | null {
-  const { route } = useNav();
-  const onToday = isTodayRoute(route?.screenId);
-  const { data } = useQuery<{ readonly rows: readonly NextJob[] }>(
-    Qn.workOrderNow,
-    {},
-    { enabled: onToday },
-  );
-  return onToday ? (data?.rows[0] ?? null) : null;
-}
-
 export function AgentRouteFocus(): ReactNode {
   const order = useOpenWorkOrder();
-  const nextJob = useNextJob();
   const t = useTranslation();
-  const suggestionOf = (key: string): { readonly label: string; readonly prompt: string } => {
-    const label = t(`${FEATURE_NAME}:chip.${key}`);
-    return { label, prompt: label };
-  };
   useAgentContextFocus(
-    order !== null
-      ? {
+    order === null
+      ? null
+      : {
           entityName: "work-order",
           recordId: order.id,
           label: `${order.number} · ${order.title}`,
           suggestions: chipKeysOf(order).map((key) => {
-            const { label } = suggestionOf(key);
+            const label = t(`${FEATURE_NAME}:chip.${key}`);
             return { label, prompt: `${label} (${order.number})` };
           }),
-        }
-      : nextJob !== null
-        ? {
-            entityName: "work-order",
-            recordId: nextJob.id,
-            label: `${nextJob.number} · ${nextJob.title}`,
-            suggestions: TODAY_CHIP_KEYS.map(suggestionOf),
-          }
-        : null,
+        },
   );
   return null;
 }
@@ -1102,13 +1118,11 @@ const pwa: PwaOptions = {
 
 export type FieldServiceBootOptions = {
   readonly mockProviderFeature?: FeatureDefinition;
-  readonly extraFeatures?: readonly FeatureDefinition[];
   readonly extraRoutes?: RunDevAppOptions["extraRoutes"];
 };
 
 export async function bootFieldService({
   mockProviderFeature,
-  extraFeatures = [],
   extraRoutes = [],
 }: FieldServiceBootOptions = {}): Promise<void> {
   await runDevApp({
@@ -1117,12 +1131,11 @@ export async function bootFieldService({
         (feature) => feature.name !== "config" && feature.name !== "tenant",
       ),
       createJobsFeature(),
-      ...extraFeatures,
     ],
     port: Number.parseInt(process.env["PORT"] ?? "4192", 10),
     clientEntry: "./src/app/client.tsx",
     htmlPath: "./public/index.html",
-    watchDirs: ["./src", "../../../../packages/*/src"],
+    watchDirs: ["./src", "../../../packages/*/src"],
     pwa,
     appOverrides: { "ai-foundation:config:text-connection": "mock" },
     extraRoutes,
@@ -1313,6 +1326,8 @@ export function NewEntrySheet({ onClose, onSpeak, unsavedText }: NewEntrySheetPr
   const [step, setStep] = useState<SheetStep>(unsavedText === undefined ? "menu" : "write");
   const [text, setText] = useState(unsavedText ?? "");
   const [failed, setFailed] = useState(unsavedText !== undefined);
+  // Kept until the note is saved: the camera is gone by then and nobody else holds the file.
+  const [photo, setPhoto] = useState<File>();
 
   const finish = async (saved: Promise<boolean>): Promise<void> => {
     setFailed(false);
@@ -1320,6 +1335,8 @@ export function NewEntrySheet({ onClose, onSpeak, unsavedText }: NewEntrySheetPr
     else setFailed(true);
   };
   const sendPhoto = async (file: File): Promise<void> => {
+    setPhoto(file);
+    setFailed(false);
     try {
       const fileRefId = await uploadFileRef(file, { entityType: "field-note", fieldName: "photo" });
       await finish(saveNote(t(`${FEATURE_NAME}:new.photo-note`), "photo", fileRefId));
@@ -1328,15 +1345,20 @@ export function NewEntrySheet({ onClose, onSpeak, unsavedText }: NewEntrySheetPr
     }
   };
   const backToMenu = (): void => {
+    setPhoto(undefined);
     setFailed(false);
     setStep("menu");
   };
+  // CameraCapture calls onClose right after onUse; that must not drop the photo being sent.
+  const leaveCamera = (): void => setStep("menu");
+  const sendingPhoto = photo !== undefined && !failed;
+  const view = photo === undefined ? step : "sending";
 
   return (
     <Drawer
       open
       onOpenChange={(open) => {
-        if (!open) onClose();
+        if (!open && !sendingPhoto) onClose();
       }}
       side="bottom"
       testId="new-entry-sheet"
@@ -1344,26 +1366,27 @@ export function NewEntrySheet({ onClose, onSpeak, unsavedText }: NewEntrySheetPr
       description={t(`${FEATURE_NAME}:new.help`)}
       showCloseButton={false}
       backdrop={{ dimPercent: BACKDROP_DIM_PERCENT }}
-      {...(step !== "photo" && {
-        footer: (
-          <Button
-            variant="secondary"
-            testId="new-entry-cancel"
-            className="w-full border-transparent bg-muted"
-            onClick={step === "menu" ? onClose : backToMenu}
-          >
-            {t(`${FEATURE_NAME}:new.cancel`)}
-          </Button>
-        ),
-      })}
+      {...(view !== "photo" &&
+        !sendingPhoto && {
+          footer: (
+            <Button
+              variant="secondary"
+              testId="new-entry-cancel"
+              className="w-full border-transparent bg-muted"
+              onClick={view === "menu" ? onClose : backToMenu}
+            >
+              {t(`${FEATURE_NAME}:new.cancel`)}
+            </Button>
+          ),
+        })}
     >
       <div className="flex flex-col gap-1 pb-3">
-        {order !== null && step !== "menu" && (
+        {order !== null && view !== "menu" && (
           <span className="text-[13px] text-muted-foreground" data-testid="new-entry-reference">
             {t(`${FEATURE_NAME}:new.on-order`, { number: order.number })}
           </span>
         )}
-        {step === "menu" && (
+        {view === "menu" && (
           <>
             {transcribe.enabled && (
               <EntryChoice
@@ -1390,10 +1413,15 @@ export function NewEntrySheet({ onClose, onSpeak, unsavedText }: NewEntrySheetPr
             />
           </>
         )}
-        {step === "photo" && (
-          <CameraCapture onUse={(file) => void sendPhoto(file)} onClose={backToMenu} />
+        {view === "photo" && (
+          <CameraCapture onUse={(file) => void sendPhoto(file)} onClose={leaveCamera} />
         )}
-        {step === "write" && (
+        {sendingPhoto && (
+          <span className="py-3" data-testid="new-entry-photo-sending">
+            {t(`${FEATURE_NAME}:new.photo.sending`)}
+          </span>
+        )}
+        {view === "write" && (
           <div className="flex flex-col gap-3">
             <Field id="new-entry-text" label={t(`${FEATURE_NAME}:new.write.title`)} hideLabel>
               <Input
@@ -1421,6 +1449,15 @@ export function NewEntrySheet({ onClose, onSpeak, unsavedText }: NewEntrySheetPr
           <Banner variant="error" testId="new-entry-error">
             {t(`${FEATURE_NAME}:new.error`)}
           </Banner>
+        )}
+        {failed && photo !== undefined && (
+          <Button
+            variant="primary"
+            testId="new-entry-photo-retry"
+            onClick={() => void sendPhoto(photo)}
+          >
+            {t(`${FEATURE_NAME}:new.photo.retry`)}
+          </Button>
         )}
       </div>
     </Drawer>
@@ -1692,12 +1729,12 @@ export function AppShell({
 ```ts
 import {
   useAgentState,
-  useTextSetupGap,
+  useTextAssistantAvailable,
   useTurnSendContext,
 } from "@cosmicdrift/kumiko-ai-agent/web";
 import { useMutation } from "@cosmicdrift/kumiko-renderer";
 import { type NoteSource, Qn } from "../constants.ts";
-import { type OpenWorkOrder, useOpenWorkOrder } from "./use-open-work-order.ts";
+import { type OpenWorkOrder, useOpenWorkOrder, useOpenWorkOrderId } from "./use-open-work-order.ts";
 
 export type NoteOrPlan = {
   readonly order: OpenWorkOrder | null;
@@ -1711,15 +1748,16 @@ export type NoteOrPlan = {
 export function useNoteOrPlan(): NoteOrPlan {
   const createNote = useMutation(Qn.fieldNoteCreate);
   const order = useOpenWorkOrder();
+  const workOrderId = useOpenWorkOrderId();
   const agent = useAgentState();
   const sendContext = useTurnSendContext();
-  const assistantReady = useTextSetupGap(true) === null;
+  const assistantReady = useTextAssistantAvailable();
 
   const saveNote = async (text: string, source: NoteSource, photo?: string): Promise<boolean> => {
     const result = await createNote.mutate({
       text,
       source,
-      ...(order !== null && { workOrderId: order.id }),
+      ...(workOrderId !== undefined && { workOrderId }),
       ...(photo !== undefined && { photo }),
     });
     return result.isSuccess;
@@ -1761,9 +1799,14 @@ export function isOrderFileRoute(screenId: string | undefined): boolean {
   return screenId === FILE_SCREEN_ID || screenId === Qn.workOrderFileScreen;
 }
 
-export function useOpenWorkOrder(): OpenWorkOrder | null {
+// From the route, so it is known before the record has loaded or when loading it failed.
+export function useOpenWorkOrderId(): string | undefined {
   const { route } = useNav();
-  const id = isOrderFileRoute(route?.screenId) ? route?.entityId : undefined;
+  return isOrderFileRoute(route?.screenId) ? route?.entityId : undefined;
+}
+
+export function useOpenWorkOrder(): OpenWorkOrder | null {
+  const id = useOpenWorkOrderId();
   const { data } = useQuery<OpenWorkOrder>(Qn.workOrderFile, { id }, { enabled: id !== undefined });
   return id === undefined || data === undefined || data === null ? null : data;
 }
@@ -2230,6 +2273,7 @@ export const fieldServiceFeature = defineFeature(FEATURE_NAME, (r) => {
 
 ```ts
 import { FEATURE_NAME } from "./constants.ts";
+import { PRIORITY_LABELS, STATUS_LABELS } from "./work-order-need.ts";
 
 const f = FEATURE_NAME;
 
@@ -2292,20 +2336,15 @@ export const fieldServiceTranslations = {
   [`${f}:entity:work-order:field:asset`]: { en: "Asset", de: "Anlage" },
   [`${f}:entity:work-order:field:scheduledDate`]: { en: "Scheduled date", de: "Termin" },
   [`${f}:entity:work-order:field:status`]: { en: "Status", de: "Status" },
-  [`${f}:entity:work-order:field:status:option:scheduled`]: { en: "Scheduled", de: "Geplant" },
-  [`${f}:entity:work-order:field:status:option:in-progress`]: {
-    en: "In progress",
-    de: "In Arbeit",
-  },
-  [`${f}:entity:work-order:field:status:option:waiting-for-parts`]: {
-    en: "Waiting for parts",
-    de: "Wartet auf Teile",
-  },
-  [`${f}:entity:work-order:field:status:option:done`]: { en: "Done", de: "Erledigt" },
+  [`${f}:entity:work-order:field:status:option:scheduled`]: STATUS_LABELS.scheduled,
+  [`${f}:entity:work-order:field:status:option:in-progress`]: STATUS_LABELS["in-progress"],
+  [`${f}:entity:work-order:field:status:option:waiting-for-parts`]:
+    STATUS_LABELS["waiting-for-parts"],
+  [`${f}:entity:work-order:field:status:option:done`]: STATUS_LABELS.done,
   [`${f}:entity:work-order:field:priority`]: { en: "Priority", de: "Priorität" },
-  [`${f}:entity:work-order:field:priority:option:low`]: { en: "Low", de: "Niedrig" },
-  [`${f}:entity:work-order:field:priority:option:normal`]: { en: "Normal", de: "Normal" },
-  [`${f}:entity:work-order:field:priority:option:high`]: { en: "High", de: "Hoch" },
+  [`${f}:entity:work-order:field:priority:option:low`]: PRIORITY_LABELS.low,
+  [`${f}:entity:work-order:field:priority:option:normal`]: PRIORITY_LABELS.normal,
+  [`${f}:entity:work-order:field:priority:option:high`]: PRIORITY_LABELS.high,
   [`${f}:entity:field-note:field:text`]: { en: "Note", de: "Notiz" },
   [`${f}:entity:field-note:field:photo`]: { en: "Photo", de: "Foto" },
   [`${f}:entity:field-note:field:workOrderId`]: { en: "Job", de: "Auftrag" },
@@ -2316,8 +2355,8 @@ export const fieldServiceTranslations = {
   [`${f}:new.button`]: { en: "New", de: "Neu" },
   [`${f}:new.title`]: { en: "New", de: "Neu" },
   [`${f}:new.help`]: {
-    en: "Say, show or write what is going on. The assistant makes a plan and asks before every step.",
-    de: "Sag, zeig oder schreib, was anliegt. Der Assistent macht einen Plan daraus und fragt dich vor jedem Schritt.",
+    en: "Say, show or write what is going on.",
+    de: "Sag, zeig oder schreib, was anliegt.",
   },
   [`${f}:new.speak.title`]: { en: "Speak", de: "Sprechen" },
   [`${f}:new.speak.hint`]: {
@@ -2330,19 +2369,13 @@ export const fieldServiceTranslations = {
     de: "Zählerstand, Schaden, Dokument",
   },
   [`${f}:new.write.title`]: { en: "Write", de: "Schreiben" },
-  [`${f}:new.write.hint`]: {
-    en: "A short note, the rest is recognised",
-    de: "Kurze Notiz, der Rest wird erkannt",
-  },
+  [`${f}:new.write.hint`]: { en: "A short note", de: "Eine kurze Notiz" },
   [`${f}:new.cancel`]: { en: "Cancel", de: "Abbrechen" },
   [`${f}:new.placeholder`]: { en: "What happened on site?", de: "Was ist vor Ort passiert?" },
   [`${f}:new.on-order`]: { en: "On job {number}", de: "Zu Auftrag {number}" },
   [`${f}:new.submit`]: { en: "Save note", de: "Notiz speichern" },
   [`${f}:new.plan`]: { en: "Make a plan", de: "Plan erstellen" },
-  [`${f}:new.voice.hint`]: {
-    en: "Release to send. The assistant recognises the job, the parts and the customer and proposes a plan.",
-    de: "Loslassen zum Senden. Der Assistent erkennt Auftrag, Teile und Kunde und schlägt einen Plan vor.",
-  },
+  [`${f}:new.voice.hint`]: { en: "Release to send.", de: "Loslassen zum Senden." },
   [`${f}:write:part-order:create:title`]: { en: "Order a part", de: "Ersatzteil bestellen" },
   [`${f}:write:customer-notice:create:title`]: {
     en: "Inform the customer",
@@ -2353,6 +2386,8 @@ export const fieldServiceTranslations = {
   [`${f}:entity:customer-notice:field:message`]: { en: "Message", de: "Nachricht" },
   [`${f}:entity:customer-notice:field:workOrderId`]: { en: "Job", de: "Auftrag" },
   [`${f}:new.photo-note`]: { en: "Photo from site", de: "Foto vor Ort" },
+  [`${f}:new.photo.sending`]: { en: "Saving the photo …", de: "Foto wird gespeichert …" },
+  [`${f}:new.photo.retry`]: { en: "Send the photo again", de: "Foto erneut senden" },
   [`${f}:new.error`]: {
     en: "The note could not be saved.",
     de: "Die Notiz konnte nicht gespeichert werden.",
@@ -2362,9 +2397,6 @@ export const fieldServiceTranslations = {
   [`${f}:chip.complete`]: { en: "Complete this job", de: "Diesen Auftrag abschließen" },
   [`${f}:chip.start`]: { en: "Start this job", de: "Diesen Auftrag starten" },
   [`${f}:chip.parts`]: { en: "Check the parts", de: "Teile prüfen" },
-  [`${f}:chip.next-job`]: { en: "What is my next job?", de: "Was ist mein nächster Auftrag?" },
-  [`${f}:chip.open-jobs`]: { en: "Show all open jobs", de: "Alle offenen Aufträge zeigen" },
-  [`${f}:chip.write-note`]: { en: "Write a note", de: "Notiz schreiben" },
   [`${f}:slash.today.label`]: { en: "today", de: "heute" },
   [`${f}:slash.today.description`]: { en: "Open today's briefing", de: "Heutige Übersicht öffnen" },
   [`${f}:slash.jobs.label`]: { en: "jobs", de: "aufträge" },
@@ -2760,11 +2792,17 @@ export type NextAction = {
   readonly canComplete: boolean;
 };
 
-const STATUS_LABELS: Record<WorkOrderStatus, Localized> = {
+export const STATUS_LABELS: Record<WorkOrderStatus, Localized> = {
   scheduled: { en: "Scheduled", de: "Geplant" },
   "in-progress": { en: "In progress", de: "In Arbeit" },
   "waiting-for-parts": { en: "Waiting for parts", de: "Wartet auf Teile" },
   done: { en: "Done", de: "Erledigt" },
+};
+
+export const PRIORITY_LABELS: Record<WorkOrderPriority, Localized> = {
+  low: { en: "Low", de: "Niedrig" },
+  normal: { en: "Normal", de: "Normal" },
+  high: { en: "High", de: "Hoch" },
 };
 
 export const statusLabel = (locale: string, status: WorkOrderStatus): string =>
@@ -2908,6 +2946,7 @@ import {
   localized,
   type NextAction,
   nextAction,
+  PRIORITY_LABELS,
   statusLabel,
   type WorkOrderFacts,
 } from "./work-order-need.ts";
@@ -3137,20 +3176,13 @@ export async function workOrderFile(ctx: HandlerContext, user: SessionUser, id: 
     asset: row["asset"],
     status: statusLabel(ctx.locale, facts.status),
     statusTone: action.tone,
-    priorityLabel:
-      facts.priority === "high"
-        ? t("High", "Hoch")
-        : facts.priority === "low"
-          ? t("Low", "Niedrig")
-          : t("Normal", "Normal"),
+    priorityLabel: localized(ctx.locale, PRIORITY_LABELS[facts.priority]),
     scheduledLabel: formatDay(ctx.locale, facts.scheduledDate),
     scheduledSub: action.due,
     notesCount: noteCount,
     path: [{ label: t("Jobs", "Aufträge") }, { label: facts.customer }, { label: facts.number }],
     narrowSubtitle: `${facts.customer} · ${formatDay(ctx.locale, facts.scheduledDate)}`,
     summaryLine: action.sentence,
-    summaryShort: action.short,
-    summaryTone: action.tone,
     notice: late
       ? {
           title: t("Job overdue", "Auftrag überfällig"),

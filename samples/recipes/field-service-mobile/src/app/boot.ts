@@ -32,13 +32,11 @@ const pwa: PwaOptions = {
 
 export type FieldServiceBootOptions = {
   readonly mockProviderFeature?: FeatureDefinition;
-  readonly extraFeatures?: readonly FeatureDefinition[];
   readonly extraRoutes?: RunDevAppOptions["extraRoutes"];
 };
 
 export async function bootFieldService({
   mockProviderFeature,
-  extraFeatures = [],
   extraRoutes = [],
 }: FieldServiceBootOptions = {}): Promise<void> {
   await runDevApp({
@@ -47,12 +45,11 @@ export async function bootFieldService({
         (feature) => feature.name !== "config" && feature.name !== "tenant",
       ),
       createJobsFeature(),
-      ...extraFeatures,
     ],
     port: Number.parseInt(process.env["PORT"] ?? "4192", 10),
     clientEntry: "./src/app/client.tsx",
     htmlPath: "./public/index.html",
-    watchDirs: ["./src", "../../../../packages/*/src"],
+    watchDirs: ["./src", "../../../packages/*/src"],
     pwa,
     appOverrides: { "ai-foundation:config:text-connection": "mock" },
     extraRoutes,

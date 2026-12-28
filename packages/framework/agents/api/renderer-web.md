@@ -974,7 +974,7 @@ type InputProps =
     fallback: string; // Shown while `value` is not a `#rrggbb` code; it is never reported through `onChange`.
     ariaLabel?: string;
     disabled?: boolean;
-    required?: boolean;
+    required?: undefined; // A swatch always holds a value, so it cannot be required.
     hasError?: boolean;
   }
   | {

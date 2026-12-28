@@ -10,6 +10,12 @@ Store purchases wired to one-time grants: a purchase is committed before the sto
 
 Store purchases (`@cosmicdrift/kumiko-gaming-payment`) wired to one-time grants (`@cosmicdrift/kumiko-gaming/grants`): the player redeems what the store sold, the goods are booked once, also when the app never sends the purchase, and a refund takes them back.
 
+## What it shows
+
+- A purchase from Apple or Google is credited once, also when the app never sends it: the store's own report books it.
+- A refund takes the goods back through `grants.refundPurchase`, a reversed refund returns them.
+- The same receipt on a second account joins or moves the purchase, as your game decides; a purchase that names no player waits until staff assign it.
+
 ## Wire it up
 
 1. `createShop({ settings, tenantId, googlePush })`, `settings` and `googlePush` as values or as functions read at the server's start: mount `shop.features`, which brings the store routes and the daily recheck along. No `extraRoutes`. A missing or unusable setting stops the server start through `r.startCheck`, never `kumiko check`. Enter `/api/purchases/apple/notifications` and `/api/purchases/google/notifications` at the stores, the Google push with authentication switched on; `googlePush` names its audience and service account.

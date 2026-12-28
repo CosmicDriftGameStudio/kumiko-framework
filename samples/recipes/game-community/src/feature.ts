@@ -130,9 +130,10 @@ const community = defineFeature("community", (r) => {
 
   r.queryHandler({
     name: "open-reports",
-    schema: z.object({}),
+    schema: z.object({ cursor: z.string().optional() }),
     access: staff,
-    handler: async (_event, ctx) => social.listReports(ctx, { outcome: "open" }),
+    handler: async (event, ctx) =>
+      social.listReports(ctx, { outcome: "open", cursor: event.payload.cursor }),
   });
 
   r.writeHandler({

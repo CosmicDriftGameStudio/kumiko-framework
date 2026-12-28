@@ -54,6 +54,8 @@ export function NewEntrySheet({ onClose, onSpeak, unsavedText }: NewEntrySheetPr
   const [step, setStep] = useState<SheetStep>(unsavedText === undefined ? "menu" : "write");
   const [text, setText] = useState(unsavedText ?? "");
   const [failed, setFailed] = useState(unsavedText !== undefined);
+  // Kept until the note is saved: the camera is gone by then and nobody else holds the file.
+  const [photo, setPhoto] = useState<File>();
 
   const finish = async (saved: Promise<boolean>): Promise<void> => {
     setFailed(false);
@@ -61,6 +63,8 @@ export function NewEntrySheet({ onClose, onSpeak, unsavedText }: NewEntrySheetPr
     else setFailed(true);
   };
   const sendPhoto = async (file: File): Promise<void> => {
+    setPhoto(file);
+    setFailed(false);
     try {
       const fileRefId = await uploadFileRef(file, { entityType: "field-note", fieldName: "photo" });
       await finish(saveNote(t(`${FEATURE_NAME}:new.photo-note`), "photo", fileRefId));
@@ -69,15 +73,20 @@ export function NewEntrySheet({ onClose, onSpeak, unsavedText }: NewEntrySheetPr
     }
   };
   const backToMenu = (): void => {
+    setPhoto(undefined);
     setFailed(false);
     setStep("menu");
   };
+  // CameraCapture calls onClose right after onUse; that must not drop the photo being sent.
+  const leaveCamera = (): void => setStep("menu");
+  const sendingPhoto = photo !== undefined && !failed;
+  const view = photo === undefined ? step : "sending";
 
   return (
     <Drawer
       open
       onOpenChange={(open) => {
-        if (!open) onClose();
+        if (!open && !sendingPhoto) onClose();
       }}
       side="bottom"
       testId="new-entry-sheet"
@@ -85,26 +94,27 @@ export function NewEntrySheet({ onClose, onSpeak, unsavedText }: NewEntrySheetPr
       description={t(`${FEATURE_NAME}:new.help`)}
       showCloseButton={false}
       backdrop={{ dimPercent: BACKDROP_DIM_PERCENT }}
-      {...(step !== "photo" && {
-        footer: (
-          <Button
-            variant="secondary"
-            testId="new-entry-cancel"
-            className="w-full border-transparent bg-muted"
-            onClick={step === "menu" ? onClose : backToMenu}
-          >
-            {t(`${FEATURE_NAME}:new.cancel`)}
-          </Button>
-        ),
-      })}
+      {...(view !== "photo" &&
+        !sendingPhoto && {
+          footer: (
+            <Button
+              variant="secondary"
+              testId="new-entry-cancel"
+              className="w-full border-transparent bg-muted"
+              onClick={view === "menu" ? onClose : backToMenu}
+            >
+              {t(`${FEATURE_NAME}:new.cancel`)}
+            </Button>
+          ),
+        })}
     >
       <div className="flex flex-col gap-1 pb-3">
-        {order !== null && step !== "menu" && (
+        {order !== null && view !== "menu" && (
           <span className="text-[13px] text-muted-foreground" data-testid="new-entry-reference">
             {t(`${FEATURE_NAME}:new.on-order`, { number: order.number })}
           </span>
         )}
-        {step === "menu" && (
+        {view === "menu" && (
           <>
             {transcribe.enabled && (
               <EntryChoice
@@ -131,10 +141,15 @@ export function NewEntrySheet({ onClose, onSpeak, unsavedText }: NewEntrySheetPr
             />
           </>
         )}
-        {step === "photo" && (
-          <CameraCapture onUse={(file) => void sendPhoto(file)} onClose={backToMenu} />
+        {view === "photo" && (
+          <CameraCapture onUse={(file) => void sendPhoto(file)} onClose={leaveCamera} />
         )}
-        {step === "write" && (
+        {sendingPhoto && (
+          <span className="py-3" data-testid="new-entry-photo-sending">
+            {t(`${FEATURE_NAME}:new.photo.sending`)}
+          </span>
+        )}
+        {view === "write" && (
           <div className="flex flex-col gap-3">
             <Field id="new-entry-text" label={t(`${FEATURE_NAME}:new.write.title`)} hideLabel>
               <Input
@@ -162,6 +177,15 @@ export function NewEntrySheet({ onClose, onSpeak, unsavedText }: NewEntrySheetPr
           <Banner variant="error" testId="new-entry-error">
             {t(`${FEATURE_NAME}:new.error`)}
           </Banner>
+        )}
+        {failed && photo !== undefined && (
+          <Button
+            variant="primary"
+            testId="new-entry-photo-retry"
+            onClick={() => void sendPhoto(photo)}
+          >
+            {t(`${FEATURE_NAME}:new.photo.retry`)}
+          </Button>
         )}
       </div>
     </Drawer>

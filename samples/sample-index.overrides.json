@@ -95,6 +95,12 @@
     "sampleBlurb": "Drop-in FolderSection on any entity edit screen — assign, move, and clear folder membership without host schema changes.",
     "screenshot": "/screenshots/features/folders.png"
   },
+  "game-grants": {
+    "primarySample": "recipes-game-purchases",
+    "whenToUse": "A player gets goods exactly once, from a store purchase or a reward, and a refund has to take them back.",
+    "sampleBlurb": "Store purchases booked as one-time grants: redeem from the app, booking from the store's report, refunds and restore on a second account.",
+    "screenshot": null
+  },
   "host-routing": {
     "primarySample": "recipes-host-routing",
     "whenToUse": "Tenants live on their own subdomain or path prefix, or marketing pages have locale prefixes — one options object drives the anonymous tenant resolver and runProdApp's hostDispatch.",

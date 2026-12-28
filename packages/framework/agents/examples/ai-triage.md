@@ -20,6 +20,10 @@ for review — executing an action stays a human decision.
   proposes action types from the list the caller supplies. Defining
   `TICKET_ACTIONS` in this feature is the whole integration step; the test
   asserts the catalogue reaches the model.
+- **The model call stays outside the transaction** — it runs in the handler's
+  `beforeTransaction` phase, so a slow provider holds no database connection.
+  The handler only stores the result, against the ticket version the model
+  read.
 - **Persist the decision, return the evidence** — the request keeps the
   category and the single top suggestion (what you query later); the full
   ranked list rides back on the write response via `withResponseData` (what
@@ -27,9 +31,9 @@ for review — executing an action stays a human decision.
 - **Handling the result union explicitly** — `triage` is persisted for
   review, `clarify` hands the model's question back as a structured `422`
   (request untouched), `error` rejects without storing anything.
-- **Per-tenant prompt tuning, no deploy** — setting the
-  `ai-triage:config:triage-system-prompt` config-key changes what reaches the
-  LLM provider on the next call; the integration test asserts the override
+- **Per-tenant prompt tuning, no deploy** — saving a revision of the
+  `ai-triage:system` prompt (`prompt-store:write:edit`) changes what reaches the
+  LLM provider on the next call; the integration test asserts the revision
   arrives verbatim.
 
 ## When to reach for it
@@ -96,8 +100,8 @@ describe("what the recipe promises about itself", () => {
 // Full-stack proof for the ai-triage sample: real Postgres + Redis, real
 // dispatcher, MockProvider via the ai-foundation extension-point. Covers the
 // whole result union (triage stored / clarify returned / provider error),
-// the catalogue handed to the model, the per-tenant system-prompt tuning,
-// and the access gate.
+// the catalogue handed to the model, the per-tenant system-prompt tuning
+// through the prompt-store, and the access gate.
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import {
@@ -336,14 +340,14 @@ describe("triaging the same request again", () => {
 });
 
 describe("per-tenant prompt tuning flows through the bridge", () => {
-  test("config-key override reaches the provider as system prompt", async () => {
+  test("a saved prompt-store revision reaches the provider as system prompt", async () => {
     const user = admin(814);
     await selectMockProvider(user);
     const requestId = await createRequest(user);
 
     await stack.http.writeOk(
-      ConfigHandlers.set,
-      { key: "ai-triage:config:triage-system-prompt", value: "TENANT-TUNED TRIAGE PROMPT" },
+      "prompt-store:write:edit",
+      { promptKey: "ai-triage:system", content: "TENANT-TUNED TRIAGE PROMPT" },
       user,
     );
     mockProvider.scriptToolCall("triage_message", {
@@ -470,14 +474,15 @@ export const ticketTriageFeature = defineFeature("ticket-triage", (r) => {
   r.writeHandler({
     name: "triage-request",
     schema: z.object({ id: z.uuid() }),
-    handler: async (event, ctx) => {
+    // The model call takes seconds, so it runs before the write transaction opens: a slow
+    // provider must not keep a database connection busy.
+    beforeTransaction: async (event, ctx) => {
       const request = await executor.detail({ id: event.payload.id }, event.user, ctx.db);
       if (!request) {
         return failNotFound("support-ticket", event.payload.id);
       }
 
-      // Cross-feature bridge: runs ai-triage's queryHandler as the current
-      // user, sharing the active transaction.
+      // Cross-feature bridge: runs ai-triage's queryHandler as the current user.
       const result = await ctx.dispatch.query(AI_TRIAGE, {
         message: {
           subject: request["subject"] as string,
@@ -488,30 +493,16 @@ export const ticketTriageFeature = defineFeature("ticket-triage", (r) => {
       });
 
       switch (result.type) {
-        case "triage": {
-          // The model may return zero suggestions (e.g. spam → category only);
-          // keep the highest-confidence one when there is any.
-          const top = [...result.proposedActions].sort((a, b) => b.confidence - a.confidence)[0];
-          const updated = await executor.update(
-            {
-              id: event.payload.id,
+        case "triage":
+          return {
+            isSuccess: true,
+            data: {
+              // The version the model read: a ticket edited meanwhile fails the update.
               version: request["version"] as number,
-              changes: {
-                triagedCategory: result.category,
-                suggestedAction: top?.actionType ?? null,
-                suggestedActionRationale: top?.rationale ?? null,
-              },
+              category: result.category,
+              proposedActions: result.proposedActions,
             },
-            event.user,
-            ctx.db,
-          );
-          // Response-only payload: callers render the ranked list once,
-          // nobody queries it later.
-          return withResponseData(updated, {
-            id: event.payload.id,
-            proposedActions: result.proposedActions,
-          });
-        }
+          };
         case "clarify":
           // The model needs input it cannot assume — hand the question back
           // to the caller; the request is left untouched.
@@ -523,6 +514,28 @@ export const ticketTriageFeature = defineFeature("ticket-triage", (r) => {
         case "error":
           return failUnprocessable("triage_failed", { message: result.message });
       }
+    },
+    handler: async (event, ctx) => {
+      const { version, category, proposedActions } = event.prepared;
+      // The model may return zero suggestions (e.g. spam → category only);
+      // keep the highest-confidence one when there is any.
+      const top = [...proposedActions].sort((a, b) => b.confidence - a.confidence)[0];
+      const updated = await executor.update(
+        {
+          id: event.payload.id,
+          version,
+          changes: {
+            triagedCategory: category,
+            suggestedAction: top?.actionType ?? null,
+            suggestedActionRationale: top?.rationale ?? null,
+          },
+        },
+        event.user,
+        ctx.db,
+      );
+      // Response-only payload: callers render the ranked list once,
+      // nobody queries it later.
+      return withResponseData(updated, { id: event.payload.id, proposedActions });
     },
     ...adminOnly,
     description:

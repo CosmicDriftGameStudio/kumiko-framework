@@ -61,7 +61,7 @@ import { createSessionsFeature } from "@cosmicdrift/kumiko-bundled-features/sess
 import { createUserFeature } from "@cosmicdrift/kumiko-bundled-features/user";
 import { createUserDataRightsFeature } from "@cosmicdrift/kumiko-bundled-features/user-data-rights";
 import { createUserDataRightsDefaultsFeature } from "@cosmicdrift/kumiko-bundled-features/user-data-rights-defaults";
-import { createTenantDb } from "@cosmicdrift/kumiko-framework/db";
+import { createTenantDb, encodeKeysetCursor } from "@cosmicdrift/kumiko-framework/db";
 import { type UserDataHookCtx, validateBoot } from "@cosmicdrift/kumiko-framework/engine";
 import { createFilesFeature } from "@cosmicdrift/kumiko-framework/files";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
@@ -196,6 +196,14 @@ describe("names and reports", () => {
     const open = await staffQuery<{ reports: { reportedId: string }[] }>("open-reports");
 
     expect(open.reports.map((one) => one.reportedId)).toEqual([mixed.id, mixed.id]);
+
+    const pastTheLast = encodeKeysetCursor("9999-01-01T00:00:00Z", crypto.randomUUID());
+    const next = await stack.http.queryOk<{ reports: object[] }>(
+      "community:query:open-reports",
+      { cursor: pastTheLast },
+      user(99, "Staff"),
+    );
+    expect(next.reports).toEqual([]);
   });
 });
 
@@ -436,9 +444,10 @@ const community = defineFeature("community", (r) => {
 
   r.queryHandler({
     name: "open-reports",
-    schema: z.object({}),
+    schema: z.object({ cursor: z.string().optional() }),
     access: staff,
-    handler: async (_event, ctx) => social.listReports(ctx, { outcome: "open" }),
+    handler: async (event, ctx) =>
+      social.listReports(ctx, { outcome: "open", cursor: event.payload.cursor }),
   });
 
   r.writeHandler({

@@ -380,9 +380,44 @@ describe("ticket:reply", () => {
       turns.find((t) => t.payload.kind === "proposal"),
       "proposal",
     );
-    const preview = JSON.stringify(proposal?.calls[0]);
-    expect(preview).toContain("Email to customer@example.com");
-    expect(preview).not.toContain("Email to attacker@example.net");
+    // Only the preview: the raw input of the call always carries what the model passed.
+    const preview = JSON.stringify(proposal?.calls[0]?.preview?.rows);
+    expect(preview).toContain("customer@example.com");
+    expect(preview).not.toContain("attacker@example.net");
+  });
+
+  test("a long address can be approved, on a card in the approver's language", async () => {
+    const TENANT = 74006;
+    const user = { ...admin(TENANT), locale: "de" };
+    await selectMockProvider(user);
+    const customerEmail = `${"a".repeat(64)}@${"b".repeat(40)}.example.com`;
+    const created = await stack.http.writeOk<{ id: string }>(
+      TICKET_CREATE_QN,
+      { number: "T-2", subject: "Long address", customerEmail },
+      user,
+    );
+    mockFor(TENANT).scriptToolCall(toolNameForQn(TICKET_REPLY_QN), {
+      id: created.id,
+      message: "On it.",
+      locale: "en",
+    });
+
+    const turns = await streamTurns(user, {
+      conversationId: randomUUID(),
+      prompt: "Reply to this ticket",
+      context: { workspaceId: "ws-1", locale: "de", recordId: created.id },
+    });
+
+    const call = payloadOf(
+      turns.find((t) => t.payload.kind === "proposal"),
+      "proposal",
+    )?.calls[0];
+    expect(call?.title).toBe("Kunden per E-Mail antworten");
+    expect(call?.preview?.rows[0]).toMatchObject({
+      heading: "E-Mail an den Kunden",
+      body: `${customerEmail}\n\nOn it.`,
+    });
+    expect(call?.previewInvalid).toBeUndefined();
   });
 
   test("an `always` rule is refused, so every reply needs a confirmation", async () => {
