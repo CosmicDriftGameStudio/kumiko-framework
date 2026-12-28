@@ -4,6 +4,7 @@ import { cardColumnRoles } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { NavApi } from "../app/nav.tsx";
 import { fileIdsOf } from "../file-ids-of.ts";
 import { EMPTY_VALUE_PLACEHOLDER, type ListRowViewModel } from "../headless/index.ts";
+import { shownText } from "../headless/shown-text.ts";
 import type { useTranslation } from "../i18n.tsx";
 import type { DataTableProps, DataTableRowAction } from "../primitives.tsx";
 import { formattedPhoneHref } from "./contact-link.ts";
@@ -22,6 +23,15 @@ import type { SystemMenuPreview } from "./system-controls.ts";
 export function stringValueOf(row: ListRowViewModel, field: string | undefined): string {
   const value = field === undefined ? undefined : row.values[field];
   return typeof value === "string" ? value : "";
+}
+
+/** `stringValueOf` as the user reads it; the raw value stays for ids, tones and lookups. */
+export function shownValueOf(
+  t: ReturnType<typeof useTranslation>,
+  row: ListRowViewModel,
+  field: string | undefined,
+): string {
+  return shownText(t, stringValueOf(row, field)).trim();
 }
 
 export function detailEntriesOf(
@@ -53,7 +63,7 @@ export function detailEntriesOf(
         field: col.field,
         label: col.label,
         value:
-          [detailText(row, col, locale, t, nowMs), stringValueOf(row, col.badgeDetailField).trim()]
+          [detailText(row, col, locale, t, nowMs), shownValueOf(t, row, col.badgeDetailField)]
             .filter((text) => text !== "")
             .join(" · ") || EMPTY_VALUE_PLACEHOLDER,
         tone:
@@ -101,6 +111,7 @@ function detailLinkOf(
   props: DataTableProps,
   row: ListRowViewModel,
   nav: NavApi | undefined,
+  t: ReturnType<typeof useTranslation>,
 ): RowDetail["link"] {
   const link = props.phoneRow?.link;
   if (link === undefined || nav === undefined) return undefined;
@@ -108,8 +119,8 @@ function detailLinkOf(
   if (entityId === "") return undefined;
   const status = cardColumnRoles(props.columns).status;
   return {
-    title: stringValueOf(row, link.titleField),
-    detail: stringValueOf(row, link.detailField),
+    title: shownValueOf(t, row, link.titleField),
+    detail: shownValueOf(t, row, link.detailField),
     tone: rowStatusTone(props.columns, row, status, props.rowTone),
     icon: link.icon,
     open: () => nav.navigate({ screenId: link.screen, entityId }),
@@ -156,9 +167,9 @@ export function rowDetailOf({
 }): RowDetail {
   const add =
     subRows === undefined ? undefined : rowButtonOf(offeredActions(menuActions, row), false);
-  const link = detailLinkOf(props, row, origin.nav);
+  const link = detailLinkOf(props, row, origin.nav, t);
   const { status } = cardColumnRoles(props.columns);
-  const statusText = stringValueOf(row, props.phoneRow?.pageStatusField).trim();
+  const statusText = shownValueOf(t, row, props.phoneRow?.pageStatusField);
   const hidden = [
     ...(props.phoneRow?.hidesOnPage ?? []),
     ...(statusText === "" || status === undefined ? [] : [status.field]),

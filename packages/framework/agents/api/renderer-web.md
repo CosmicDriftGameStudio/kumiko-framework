@@ -202,10 +202,6 @@ function usePresenceList(props: UsePresenceListOptions): UsePresenceListResult; 
 function usePrimitives(): PrimitivesRegistry;
 function useQuery<TPayload, TResult>(contract: QueryContract<TPayload, TResult>, payload: NoInfer<TPayload>, options?: UseQueryOptions): UseQueryResult<TResult> & AnswerCount & RefetchOutcome;
 function useQuery<TData = unknown>(type: string, payload: unknown, options?: UseQueryOptions): UseQueryResult<TData> & AnswerCount & RefetchOutcome;
-function useQuery<TPayload, TResult>(contract: QueryContract<TPayload, TResult>, payload: NoInfer<TPayload>, options?: UseQueryOptions): UseQueryResult<TResult> & AnswerCount & RefetchOutcome;
-function useQuery<TData = unknown>(type: string, payload: unknown, options?: UseQueryOptions): UseQueryResult<TData> & AnswerCount & RefetchOutcome;
-function useQuery<TPayload, TResult>(contract: QueryContract<TPayload, TResult>, payload: NoInfer<TPayload>, options?: UseQueryOptions): UseQueryResult<TResult> & AnswerCount & RefetchOutcome;
-function useQuery<TData = unknown>(type: string, payload: unknown, options?: UseQueryOptions): UseQueryResult<TData> & AnswerCount & RefetchOutcome;
 function useResolvers(): ReadonlyMap<string, ResolverComponent>;
 function useShellFocusMode(): void; // Screen side: call while the screen is mounted to get the focused shell.
 function useStore<T>(store: Store<T>): T;

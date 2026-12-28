@@ -10,6 +10,7 @@ import { ToastProvider } from "../primitives/toast.tsx";
 import {
   type FormSetup,
   type FormSpec,
+  failure,
   load,
   rejected,
   showForm,
@@ -120,7 +121,7 @@ describe("undo on a form that stays", () => {
   });
 
   async function submittedOverRecord() {
-    const record: { name: string; held?: Promise<void> } = { name: "old" };
+    const record: { name: string; held?: Promise<void>; isOffline?: boolean } = { name: "old" };
     showForm(
       {
         ...undoable,
@@ -135,7 +136,7 @@ describe("undo on a form that stays", () => {
         result: { token: { id: "p1" } },
         record: async () => {
           await record.held;
-          return { name: record.name };
+          return record.isOffline ? failure("offline") : { name: record.name };
         },
       },
     );
@@ -160,6 +161,27 @@ describe("undo on a form that stays", () => {
     await act(async () => {});
     await act(async () => {});
     expect(inputOf("name").value).toBe("further");
+  });
+
+  test("undo keeps what was typed when loading the record again fails", async () => {
+    const record = await submittedOverRecord();
+    const reload = Promise.withResolvers<void>();
+    record.held = reload.promise;
+    record.isOffline = true;
+    await click(await screen.findByRole("button", { name: /undo/i }));
+    typeInto("name", "further");
+    reload.resolve();
+    await act(async () => {});
+    await act(async () => {});
+    expect(inputOf("name").value).toBe("further");
+  });
+
+  test("undo without a fresh record says so instead of showing the undone values", async () => {
+    const record = await submittedOverRecord();
+    record.isOffline = true;
+    await click(await screen.findByRole("button", { name: /undo/i }));
+    await screen.findByTestId("kumiko-screen-error");
+    expect(screen.queryByTestId("field-name")).toBeNull();
   });
 
   test("undo keeps what was typed while the record was loading again", async () => {

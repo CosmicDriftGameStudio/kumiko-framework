@@ -13,6 +13,7 @@ import {
   type ListRowViewModel,
   type RuntimeCellLink,
 } from "../../headless/index.ts";
+import { shownText } from "../../headless/shown-text.ts";
 import type { DataTableRowAction } from "../../index.ts";
 import { isSelectOptionTone } from "../../status-tone.ts";
 import { cn } from "../lib/cn.ts";
@@ -274,10 +275,10 @@ function dueCell(label: DueLabel | undefined, empty: string): ReactNode {
   );
 }
 
-function phoneCell({ column, row }: DashboardListCellProps, empty: string): ReactNode {
+function phoneCell({ column, row, translate }: DashboardListCellProps, empty: string): ReactNode {
   const raw = row[column.field];
   if (isBlankCellValue(raw)) return empty;
-  const text = String(raw);
+  const text = shownText(translate, String(raw));
   const href = telHref(text);
   return href === undefined ? (
     text
@@ -303,7 +304,7 @@ function valueCell(
   }
   return isBlankCellValue(raw)
     ? empty
-    : linkedContent(link, translateIfKey(String(raw), translate));
+    : linkedContent(link, shownText(translate, translateIfKey(String(raw), translate)));
 }
 
 export function listRowOf(row: Row): ListRowViewModel {
@@ -662,6 +663,7 @@ function DashboardListTableRow({
           row={row}
           columns={arrangement.columns}
           draw={draw}
+          translate={cellProps.translate}
           dot={dot}
           // A list item has no cells to carry the row's stripe, so it takes the card's.
           toneClass={
@@ -702,6 +704,7 @@ function DashboardListPhoneRow({
   row,
   columns,
   draw,
+  translate,
   dot,
   toneClass,
   press,
@@ -711,6 +714,7 @@ function DashboardListPhoneRow({
   readonly row: Row;
   readonly columns: readonly DashboardListColumn[];
   readonly draw: DrawCell;
+  readonly translate: (key: string) => string;
   readonly dot: ReactNode;
   readonly toneClass: string | undefined;
   readonly press: { readonly onClick?: (event: MouseEvent<HTMLElement>) => void };
@@ -723,7 +727,7 @@ function DashboardListPhoneRow({
     (column) => (column.display === "due" || column.date === true) && hasContent(column, row),
   );
   const phone = rest.find((column) => column.phone === true && hasContent(column, row));
-  const number = phone === undefined ? undefined : String(row[phone.field]);
+  const number = phone === undefined ? undefined : shownText(translate, String(row[phone.field]));
   const href = number === undefined ? undefined : telHref(number);
   const lines = rest.filter(
     (column) =>
@@ -739,7 +743,7 @@ function DashboardListPhoneRow({
     const contactField = narrowDetailField ?? detailField;
     const raw = contactField === undefined ? undefined : row[contactField];
     titleColumn = { ...title, hint };
-    contact = typeof raw === "string" && raw !== "" ? raw : undefined;
+    contact = typeof raw === "string" && raw !== "" ? shownText(translate, raw) : undefined;
   }
   const contactLine = [contact, number].filter((part) => part !== undefined).join(", ");
   return (

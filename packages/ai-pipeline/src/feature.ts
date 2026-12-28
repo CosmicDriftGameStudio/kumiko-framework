@@ -308,9 +308,6 @@ const activateSchema = z.object({
   revision: z.number().int().positive(),
 });
 
-// Activate = append a NEW revision copying a draft's fields, marked active
-// (git-revert style — never mutate the draft row itself; history stays
-// intact and "active" is always the newest matching row).
 // Copies re-validate the params: the step's schema may have narrowed (or the step been removed)
 // since the source revision was written.
 function copiedPolicy(
@@ -323,6 +320,9 @@ function copiedPolicy(
   return { enabled: source.enabled, params: resolveStepParams(spec, source.params ?? {}) };
 }
 
+// Activate = append a NEW revision copying a draft's fields, marked active
+// (git-revert style — never mutate the draft row itself; history stays
+// intact and "active" is always the newest matching row).
 const activatePolicyHandler = (steps: readonly AiStepSpec[], access: AccessRule) =>
   defineWriteHandler({
     name: "activate",

@@ -1,6 +1,7 @@
 // List panels on a wide screen; the phone forms are in dashboard-narrow.test.tsx.
 import { describe, expect, setSystemTime, test } from "bun:test";
 import type { ScreenDefinition } from "@cosmicdrift/kumiko-framework/ui-types";
+import { PII_ERASED_SENTINEL } from "@cosmicdrift/kumiko-types/kms-adapter-types";
 import userEvent from "@testing-library/user-event";
 import { DraftStorageProvider } from "../../context/draft-storage-context.tsx";
 import { EMPTY_VALUE_PLACEHOLDER } from "../../headless/index.ts";
@@ -527,6 +528,31 @@ describe("call list", () => {
     expect(within(row).getByRole("link", { name: "Phone: +49 30 1234" }).getAttribute("href")).toBe(
       "tel:+49301234",
     );
+  });
+
+  test.each([1280, 390])("erased personal data reads as deleted at width %d", async (width) => {
+    const hint = { detailField: "contact", plainSentence: true } as const;
+    showList(
+      [
+        { field: "company", hint },
+        "owner",
+        { field: "phone", label: "Phone", renderer: { format: "phone" } as const },
+      ],
+      [
+        {
+          id: "c1",
+          company: "Acme",
+          contact: PII_ERASED_SENTINEL,
+          owner: PII_ERASED_SENTINEL,
+          phone: PII_ERASED_SENTINEL,
+        },
+      ],
+      { showHeader: false },
+      { width },
+    );
+    await screen.findByText("Acme");
+    expect(document.body.textContent).not.toContain(PII_ERASED_SENTINEL);
+    expect(document.body.textContent?.match(/deleted/gi)).toHaveLength(3);
   });
 
   test("on a phone a row action shown as text stays text, not a button", async () => {

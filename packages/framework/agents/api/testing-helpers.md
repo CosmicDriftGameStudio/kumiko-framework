@@ -22,15 +22,6 @@ function createRecordingProvider(options?: ObservabilityOptions): RecordingProvi
 function createTenantDb(options: CreateTenantDbOptions & { db: ExecutorManagedRunner; }): ExecutorManagedTenantDb;
 function createTenantDb(options: CreateTenantDbOptions & { db: DbConnection; }): ConnectionTenantDb;
 function createTenantDb(options: CreateTenantDbOptions): TenantDb;
-function createTenantDb(options: CreateTenantDbOptions & { db: ExecutorManagedRunner; }): ExecutorManagedTenantDb;
-function createTenantDb(options: CreateTenantDbOptions & { db: DbConnection; }): ConnectionTenantDb;
-function createTenantDb(options: CreateTenantDbOptions): TenantDb;
-function createTenantDb(options: CreateTenantDbOptions & { db: ExecutorManagedRunner; }): ExecutorManagedTenantDb;
-function createTenantDb(options: CreateTenantDbOptions & { db: DbConnection; }): ConnectionTenantDb;
-function createTenantDb(options: CreateTenantDbOptions): TenantDb;
-function createTenantDb(options: CreateTenantDbOptions & { db: ExecutorManagedRunner; }): ExecutorManagedTenantDb;
-function createTenantDb(options: CreateTenantDbOptions & { db: DbConnection; }): ConnectionTenantDb;
-function createTenantDb(options: CreateTenantDbOptions): TenantDb;
 function createTestEnvelopeCipher(keyBase64?: string, opts?: EnvelopeCipherOptions): EnvelopeCipher;
 function createTestMasterKeyProvider(keyBase64?: string): MasterKeyProvider;
 function createTestStoredEvent(overrides?: Partial<StoredEvent>): StoredEvent;

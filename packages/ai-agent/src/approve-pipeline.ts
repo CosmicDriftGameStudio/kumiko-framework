@@ -306,7 +306,7 @@ type ApprovedBatchArgs = {
   readonly labelRecord: ApprovedRecordLabeler;
 };
 
-/** What happens after an approved step ran: the batch goes on, ends here, or ends with a failed write. */
+/** What happens after an approved step ran: the batch goes on or ends here. */
 type ApprovedStepOutcome = "continue" | "stop";
 
 /** Closes the audit row, saves the step's tool turn (plus a question or error turn) and decides whether the batch goes on. */

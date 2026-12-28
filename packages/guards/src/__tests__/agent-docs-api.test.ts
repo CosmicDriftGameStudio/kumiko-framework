@@ -69,6 +69,23 @@ describe("agent docs API reference", () => {
     expect(engine).not.toContain("Line comment");
   });
 
+  test("renders each overload of a function once", () => {
+    const root = repo(
+      engineWith(
+        "export function pick(key: string): string;",
+        "export function pick(key: number): number;",
+        "export function pick(key: string | number): string | number {",
+        "  return key;",
+        "}",
+      ),
+    );
+    const lines = renderedFile(root, "api/framework-engine.md").split("\n");
+    expect(lines.filter((line) => line.startsWith("function pick("))).toEqual([
+      "function pick(key: string): string;",
+      "function pick(key: number): number;",
+    ]);
+  });
+
   test("leaves out @internal declarations and members, and what only they reference", () => {
     const all = [...renderAgentDocs(repo()).values()].join("\n");
     expect(all).not.toContain("InternalOnly");

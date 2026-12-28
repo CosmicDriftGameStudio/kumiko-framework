@@ -6,6 +6,7 @@ import type {
 } from "@cosmicdrift/kumiko-framework/ui-types";
 import { propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import type { QueryLoadOutcome } from "../context/query-hub.ts";
 import { fileIdsOf } from "../file-ids-of.ts";
 import {
   applyFormatSpec,
@@ -64,7 +65,7 @@ export type ActionFormLoadState =
       /** `summary.paramsFromLoad` picked from the raw load result. */
       readonly summaryValues: Readonly<Record<string, unknown>>;
       /** `hideForm` takes the form off the screen until the fresh record is there. */
-      readonly refetch: (options?: { readonly hideForm: boolean }) => Promise<void>;
+      readonly refetch: (options?: { readonly hideForm: boolean }) => Promise<QueryLoadOutcome>;
     };
 
 /** A sensitive, writeOnly or password field never takes a value from a loaded
@@ -161,14 +162,14 @@ export function useActionFormLoad(
   );
   if (load === undefined) return undefined;
   if (!isSingleton && recordId === undefined) return { status: "missing-id" };
-  if (query.error !== null) return { status: "error", error: query.error };
-  const reloadingShownRecord = shownRecordKey.current === recordKey;
-  if ((query.loading && !reloadingShownRecord) || awaitingFreshAnswer) return { status: "loading" };
+  const isRecordShown = shownRecordKey.current === recordKey;
+  if (query.error !== null && !isRecordShown) return { status: "error", error: query.error };
+  if ((query.loading && !isRecordShown) || awaitingFreshAnswer) return { status: "loading" };
   if (query.data === null) return { status: "missing-record" };
   shownRecordKey.current = recordKey;
   const refetch: Extract<ActionFormLoadState, { status: "ready" }>["refetch"] = (options) => {
     if (options?.hideForm === true) shownRecordKey.current = undefined;
-    return query.refetch();
+    return query.refetchWithOutcome();
   };
   return { status: "ready", values, summaryValues, refetch };
 }

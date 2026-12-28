@@ -444,6 +444,35 @@ describe("openai-compat stream — servers that omit the tool call index", () =>
       { name: "second", input: { b: 2 } },
     ]);
   });
+
+  test("bare fragments of two calls in one chunk continue each call at its position", async () => {
+    fetchMock = installFetchMock(
+      () =>
+        new Response(
+          event({
+            tool_calls: [
+              { id: "a", function: { name: "first", arguments: '{"a":' } },
+              { id: "b", function: { name: "second", arguments: '{"b":' } },
+            ],
+          }) +
+            event(
+              {
+                tool_calls: [{ function: { arguments: "1}" } }, { function: { arguments: "2}" } }],
+              },
+              "tool_calls",
+            ) +
+            "data: [DONE]\n\n",
+          { headers: { "content-type": "text/event-stream" } },
+        ),
+    );
+
+    const deltas = await collect(streamOf(newProvider(), minimalChatRequest));
+
+    expect(doneOf(deltas).toolCalls).toEqual([
+      { name: "first", input: { a: 1 } },
+      { name: "second", input: { b: 2 } },
+    ]);
+  });
 });
 
 describe("openai-compat — an endpoint cannot make the process buffer without bound", () => {

@@ -441,13 +441,18 @@ function createStreamAccumulator(): StreamAccumulator {
   let finishReason: string | null | undefined;
   let usage: z.infer<typeof usageSchema>;
   // Parallel calls interleave their fragments, joined by index; a backend that omits the index
-  // is joined by id, and a fragment with neither continues the call started last.
+  // is joined by id; a fragment with neither continues the call started last, or the call at its
+  // position when the chunk carries several.
   const calls = new Map<number, StreamedToolCall>();
   let latestKey = 0;
 
-  function callKeyOf(fragment: StreamedToolCallFragment, position: number): number {
+  function callKeyOf(
+    fragment: StreamedToolCallFragment,
+    position: number,
+    isOnlyFragment: boolean,
+  ): number {
     if (fragment.index != null) return fragment.index;
-    if (fragment.id == null) return position > 0 ? position : latestKey;
+    if (fragment.id == null) return isOnlyFragment ? latestKey : position;
     const known = [...calls].find(([, call]) => call.id === fragment.id);
     if (known) return known[0];
     const latest = calls.get(latestKey);
@@ -457,8 +462,9 @@ function createStreamAccumulator(): StreamAccumulator {
   function* absorbToolCallFragment(
     fragment: StreamedToolCallFragment,
     position: number,
+    isOnlyFragment: boolean,
   ): Generator<ChatStreamDelta> {
-    latestKey = callKeyOf(fragment, position);
+    latestKey = callKeyOf(fragment, position, isOnlyFragment);
     const call = calls.get(latestKey) ?? { name: "", args: "", started: false };
     calls.set(latestKey, call);
     if (fragment.id != null) call.id ??= fragment.id;
@@ -492,8 +498,9 @@ function createStreamAccumulator(): StreamAccumulator {
           text += delta.content;
           yield { kind: "text", text: delta.content };
         }
-        for (const [position, fragment] of (delta.tool_calls ?? []).entries()) {
-          yield* absorbToolCallFragment(fragment, position);
+        const fragments = delta.tool_calls ?? [];
+        for (const [position, fragment] of fragments.entries()) {
+          yield* absorbToolCallFragment(fragment, position, fragments.length === 1);
         }
       }
     },
