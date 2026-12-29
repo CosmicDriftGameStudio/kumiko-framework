@@ -71,7 +71,7 @@ Install the sign-in package and keep every `@cosmicdrift/*` package on the same 
 part of the regular version from 0.431.0:
 
 ```bash
-bun add @cosmicdrift/kumiko-oauth-server@0.431.0
+bun add @cosmicdrift/kumiko-oauth-server
 ```
 
 Pass the features to `runProdApp` together with `auth`, then add:
