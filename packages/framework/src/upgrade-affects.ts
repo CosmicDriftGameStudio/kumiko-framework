@@ -140,6 +140,12 @@ const PUBLISHED_NEEDLE_CORRECTIONS: ReadonlyMap<string, string> = new Map([
   ["managed workflows", "kumiko-managed"],
 ]);
 
+// A phrase describes who is affected ("apps mounting x together with y"). Not finding its words in
+// a file proves nothing, so the entry stays open.
+function isPhrase(needle: string): boolean {
+  return /\s/.test(needle);
+}
+
 function affectsNeedles(entry: ChangelogEntry): readonly string[] {
   return (entry.affects ?? []).map((needle) => PUBLISHED_NEEDLE_CORRECTIONS.get(needle) ?? needle);
 }
@@ -178,7 +184,7 @@ export function resolveUnaffectedEntries(
   if (mentioned === undefined) return resolved;
   for (const entry of scannable) {
     const affects = affectsNeedles(entry);
-    if (!hasDetector(entry) && affects.some((needle) => mentioned.has(needle))) continue;
+    if (!hasDetector(entry) && affects.some((n) => isPhrase(n) || mentioned.has(n))) continue;
     const detected = affects.flatMap((needle) => detectedBy(detectors.get(needle), targetDir));
     if (detected.length > 0) {
       for (const message of detected) {
