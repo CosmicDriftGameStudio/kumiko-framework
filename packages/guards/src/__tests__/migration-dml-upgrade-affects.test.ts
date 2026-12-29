@@ -119,10 +119,10 @@ describe("upgrade entry for the Migration-DML Guard uses the guard's rule", () =
     expect(pendingTitles(marker)).toEqual([ENTRY.title]);
   });
 
-  test("without an injected detector the needle falls back to the text search", async () => {
-    const mentioning = appWith({ "notes.md": "see migration-dml\n" });
-    expect(pendingTitles((await apply(mentioning, null)).marker)).toEqual([ENTRY.title]);
+  test("without an injected detector the entry stays open, its text needles miss a quoted statement", async () => {
     const quoted = appWith({ [SEED]: PLAIN_SEED });
-    expect((await apply(quoted, null)).marker.resolvedManual).toEqual(NOT_APPLICABLE);
+    const { marker } = await apply(quoted, null);
+    expect(pendingTitles(marker)).toEqual([ENTRY.title]);
+    expect(marker.resolvedManual ?? []).toEqual([]);
   });
 });
