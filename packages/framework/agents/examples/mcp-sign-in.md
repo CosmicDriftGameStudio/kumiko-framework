@@ -76,10 +76,10 @@ export function mcpSignInFeatures({ issuer, clientResolver }: McpSignInOptions) 
 ## Going live
 
 Install the sign-in package and keep every `@cosmicdrift/*` package on the same version. It is
-part of the regular version from 0.431.0; until that is out, use the preview (`@next`):
+part of the regular version from 0.431.0:
 
 ```bash
-bun add @cosmicdrift/kumiko-oauth-server@next
+bun add @cosmicdrift/kumiko-oauth-server
 ```
 
 Pass the features to `runProdApp` together with `auth`, then add:

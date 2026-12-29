@@ -193,6 +193,15 @@ describe("upgrade --apply: affects scan does not take git's silence as proof", (
     expectStillPending(await applyAndReadMarker(cwd));
   });
 
+  test("a phrase that describes the affected apps proves nothing when no file contains it", async () => {
+    const cwd = app({
+      files: { "src/run-config.ts": "createTenantLifecycleFeature();\n" },
+      gitInit: true,
+      affects: ["apps mounting prompt-store together with tenant-lifecycle"],
+    });
+    expectStillPending(await applyAndReadMarker(cwd));
+  });
+
   test("without a managed file the same entry is not applicable", async () => {
     const cwd = app({
       files: { ".github/workflows/ci.yml": "name: ci\n" },

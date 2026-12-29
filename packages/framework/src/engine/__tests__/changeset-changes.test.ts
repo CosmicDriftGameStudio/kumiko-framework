@@ -122,6 +122,18 @@ describe("parseChangesetChanges", () => {
       ).toThrow(/kumiko-managed/);
     });
 
+    test("a description of the affected apps is rejected", () => {
+      expect(() =>
+        parseChangesetChanges(
+          changeset(
+            "breaking",
+            "migration: Rename it\naffects: fooBar, apps mounting x together with y",
+          ),
+          ".changeset/affects.md",
+        ),
+      ).toThrow(/"apps mounting x together with y" is a phrase/);
+    });
+
     test("the `kumiko-managed` marker is accepted", () => {
       const [change] = parseChangesetChanges(
         changeset(

@@ -121,8 +121,8 @@ function parseManualAfterCodemod(fields: ReadonlyMap<string, string>, source: st
 
 const AFFECTS_ALL = "all";
 
-function isManagedPhrase(part: string): boolean {
-  return /\s/.test(part) && part.includes("managed ");
+function isPhrase(part: string): boolean {
+  return /\s/.test(part);
 }
 
 // `affects: all` declares "every app is touched": it satisfies the breaking-change rule but stays
@@ -142,9 +142,10 @@ function parseAffects(
     .map((part) => part.trim())
     .filter((part) => part !== "");
   if (parts.length === 0) throw new Error(`${source}: kumiko-changes affects must not be empty`);
-  if (parts.some(isManagedPhrase)) {
+  const phrase = parts.find(isPhrase);
+  if (phrase !== undefined) {
     throw new Error(
-      `${source}: kumiko-changes affects "managed ..." matches no app file; use the \`kumiko-managed\` marker that managed files carry`,
+      `${source}: kumiko-changes affects "${phrase}" is a phrase that no app file contains; name a symbol, import path or marker (\`kumiko-managed\` for managed files), or use \`all\``,
     );
   }
   if (parts.includes(AFFECTS_ALL)) {
