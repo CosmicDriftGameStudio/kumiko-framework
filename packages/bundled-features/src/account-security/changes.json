@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "One line per protection with state and one button, password change included on request"
+  },
+  {
     "version": "0.394.0",
     "type": "improvement",
     "title": "account-security nav has a default icon and an icon option"

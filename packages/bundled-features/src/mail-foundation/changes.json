@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "Test your mail server and see how the sender looks"
+  },
+  {
     "version": "0.414.0",
     "type": "fix",
     "title": "Missing inline images no longer fail a mail"

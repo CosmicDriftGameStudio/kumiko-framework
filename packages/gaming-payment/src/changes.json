@@ -1,0 +1,27 @@
+[
+  {
+    "version": "0.431.0",
+    "type": "fix",
+    "title": "One notification per recovered purchase, early check of the Google key"
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "Store purchases from catalog to refund"
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "App-side purchase flow"
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "Store checks without the purchase flow"
+  },
+  {
+    "version": "0.431.0",
+    "type": "fix",
+    "title": "A transaction id Apple calls invalid counts as unknown"
+  }
+]

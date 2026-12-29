@@ -2,7 +2,7 @@
 title: Migration Guide
 description: Breaking changes and migration hints for Kumiko upgrades
 status: reference
-verified: 2026-12-26
+verified: 2026-12-28
 ---
 
 # Migration Guide
@@ -14,6 +14,7 @@ Use `kumiko upgrade` to check what's new since your current version.
 
 | Version | Breaking entries |
 | --- | --- |
+| 0.431.0 | 16 |
 | 0.430.0 | 55 |
 | 0.429.0 | 11 |
 | 0.428.0 | 22 |
@@ -23,7 +24,126 @@ Use `kumiko upgrade` to check what's new since your current version.
 | 0.425.1 | 0 |
 | 0.425.0 | 153 |
 | 0.424.1 | 0 |
-| 0.424.0 | 2 |
+
+## 0.431.0
+
+### @cosmicdrift/kumiko-ai-provider-openai-compat
+
+**Mount aiProviderOpenAICompatTenantDataFeature next to tenant-lifecycle**
+
+The new ai-provider-openai-compat-tenant-data feature erases a destroyed tenant's model profiles. Without it they stay and the boot only logs a warning.
+
+**Migration:** Add `import { aiProviderOpenAICompatTenantDataFeature } from "@cosmicdrift/kumiko-ai-provider-openai-compat";` and put `aiProviderOpenAICompatTenantDataFeature,` into your feature list next to aiProviderOpenAICompatFeature.
+
+### @cosmicdrift/kumiko-ai-tasks
+
+**System prompts of triage and extract are set in the prompt-store only**
+
+Removed are the config keys ai-triage:config:triage-system-prompt and ai-extract:config:extract-system-prompt and the exports TRIAGE_SYSTEM_PROMPT_CONFIG and EXTRACT_SYSTEM_PROMPT_CONFIG. The prompts ai-triage:system and ai-extract:system are now listed in the prompt-store before a first revision exists. A config value that is not copied over is no longer used, without an error; the built-in default prompt applies.
+
+**Migration:** Before the bump, signed in as each tenant's TenantAdmin, POST /api/query {"type":"config:query:values","payload":{"keys":["ai-triage:config:triage-system-prompt","ai-extract:config:extract-system-prompt"]}}. A key whose source is tenant-row or system-row holds a custom prompt (source default means nothing to do). Save its value as the tenant's prompt with POST /api/command {"type":"prompt-store:write:edit","payload":{"promptKey":"ai-triage:system","content":"<value>"}} (ai-extract:system for the extract key). A tenant that already has a saved revision for that prompt needs nothing, the revision already wins. A forgotten tenant runs on the default prompt after the bump; the old row stays in the config table unread, so the text can still be recovered from there. Remove imports of the two constants and every seed or app boot override that names the removed keys (a boot override for an unknown key stops the boot). An app that set the triage prompt for all tenants through a boot override mounts createAiTriageFeature({ defaultSystemPrompt }) instead of aiTriageFeature.
+
+### @cosmicdrift/kumiko-gaming
+
+**restrictWrites refuses handlers with a beforeTransaction phase in the refusing lists**
+
+The beforeTransaction phase runs before the handler and so before the sanction is looked at, and a sanctioned player still caused its external calls and their cost. restrictWrites now throws at start when refusedWhenMuted or refusedWhenBanned names such a handler.
+
+**Migration:** If the start fails with "has a beforeTransaction phase", move the work of that phase into the handler, or list the handler in free if sanctioned players may cause it.
+
+### @cosmicdrift/kumiko-prompt-store
+
+**Mount promptStoreTenantDataFeature next to tenant-lifecycle**
+
+Prompt revisions no longer carry a 50 year blockDelete default, so a tenant destruction is no longer parked on destroyHeld because of saved prompts. The new prompt-store-tenant-data feature erases a destroyed tenant's revisions, notes and author ids. Without it they stay and the boot only logs a warning. Deleting a user now always removes just the author id, never the prompt or its note.
+
+**Migration:** Add `import { promptStoreTenantDataFeature } from "@cosmicdrift/kumiko-prompt-store";` and put `promptStoreTenantDataFeature,` into your feature list next to promptStoreFeature. With data-retention mounted, tenants already parked on destroyHeld resume with the next daily retention run and the destruction sweep, which then erases their prompts too, so mount the feature in the same deploy. If you keep prompt revisions through a tenant retention override for prompt-template-version, that override now needs both keepFor and strategy.
+
+**The raw prompt-template-version list and detail queries are removed**
+
+Both generic handlers let a TenantAdmin read content and notes of system tenant prompts where row level security is off. `PromptStoreQueries.list` and `PromptStoreQueries.entityDetail` are gone.
+
+**Migration:** List keys with `prompt-store:query:keys` (`PromptStoreQueries.keys`, optional `limit` and `offset`), list one key's history with `prompt-store:query:revisions` (`PromptStoreQueries.revisions`, `{ promptKey }`), and read the active content with `prompt-store:query:detail` (`PromptStoreQueries.detail`, `{ promptKey }`).
+
+### @cosmicdrift/kumiko-renderer
+
+**A color input cannot be marked required**
+
+A color swatch always holds a value, so the flag had no effect.
+
+**Migration:** The type check fails on `required`. Delete the `required` prop from every `Input` with `kind="color"`; nothing else changes, the field always sends a value.
+
+### branding
+
+**BrandingLogoTile has no letter prop any more**
+
+The prop had no effect since the tile draws nothing without an own logo.
+
+**Migration:** Run kumiko-upgrade --apply; it removes the letter attribute wherever you render BrandingLogoTile. Props spread into it are only reported.
+
+### cap-overview
+
+**CapSpec.accentColor and the showLabel prop of CapUsageBar are gone**
+
+The cap cards no longer draw an accent, and the usage bar always shows its used and limit text.
+
+**Migration:** Delete accentColor from your CapSpec entries and showLabel where you render CapUsageBar.
+
+### framework-core
+
+**The AI, prompt store and OAuth server packages move to the @cosmicdrift scope**
+
+kumiko-ai-foundation, kumiko-ai-agent, kumiko-ai-tasks, kumiko-ai-pipeline, kumiko-ai-provider-anthropic, kumiko-ai-provider-openai-compat, kumiko-prompt-store and kumiko-oauth-server change their scope from @cosmicdriftgamestudio to @cosmicdrift.
+
+**Migration:** From this version on the eight packages are published on npm under @cosmicdrift with the framework version. Run kumiko-upgrade --apply; it rewrites imports, CSS sources and package.json entries. Run bun install afterwards. If you no longer use any package under @cosmicdriftgamestudio, you can remove the registry entry for that scope.
+
+**Sensitive fields cannot be mailed or auto-filled**
+
+mailto puts its fields into a link for the mail program and fillOnChange writes query answers into its targets; neither accepts sensitive, writeOnly or password-format fields anymore.
+
+**Migration:** Boot stops with `form/mailto-fields` or `form/fill-on-change` and lists the fields. In that screen, point mailto `to`, `subject`, `body` and the keys of `fillOnChange.fields` at text or longText fields without `sensitive`, `writeOnly` and `format: "password"`. If the value is not secret, remove that flag from the field; if it is, delete `mailto` or that key of `fillOnChange.fields` (delete `fillOnChange` when no key is left).
+
+**A form whose every field is locked or hidden fails at boot without submitPrefilled**
+
+An actionForm or secretMint with only `readOnly: true` or `visible: false` fields showed no submit button. Boot now stops with `screen/form-without-submit-button`. Hidden-only forms asked as a confirm dialog (row action with redirect or drawer) and forms with conditions, wizard steps, uploads, lists, extension sections or section actions are exempt.
+
+**Migration:** Set `submitPrefilled: true` on the screen, or make a field editable. A form that only custom code reaches through `useNavigateWithInitialValues` with `submitThrough` needs `submitPrefilled: true` too.
+
+**pagedListSchema no longer declares `search` unless you pass `searchable: true`**
+
+The list screen derives its search box from the schema, so a handler that ignored `search` showed a box that found nothing. `search` is now opt-in, arrives as a string (default ""), and `pageRows` accepts `searchFields` only together with it. The system check history drops its search box.
+
+**Migration:** Where the handler searches, change `pagedListSchema(FIELDS)` to `pagedListSchema(FIELDS, { searchable: true })`, for `pageRows(rows, query.payload, { searchFields, defaultSort })` and for handlers that read `query.payload.search` themselves. Where it does not search, keep `pagedListSchema(FIELDS)` and drop `searchFields: []`. The type check names every call that needs a change.
+
+**A row action that opens a record page without naming the record fails at boot**
+
+A `navigate` rowAction to a `projectionDetail`, or to an `entityEdit` other than the list's own entity form, needs `entityId`. Without it the page opened empty or as a new record. `singleton` targets and actions with `params` are exempt.
+
+**Migration:** Set `entityId` on the rowAction to the row field that holds the record's id, usually `entityId: "id"`.
+
+### helpdesk
+
+**Report a problem is one page with a conversation per report**
+
+helpdesk:screen:report-page shows the report form beside the caller's reports. helpdesk:screen:my-request shows one report as a conversation with the field to write back under it; sending a report opens it. The subject is optional, "Bug" is preselected and keys inside the page path are not stored. Replies are signed by the app's team, not by a person. The helpdesk option reportCancelTarget is gone. A projectionDetail writeForm can upload through an actionForm screen (uploadScreen), and a dashboard may embed a form that redirects to the record it created (redirect.idFrom).
+
+**Migration:** Point your menu entry at helpdesk:screen:report-page. Remove reportCancelTarget from createHelpdeskFeature. Set reporterLink to the address of helpdesk:screen:my-request.
+
+### personal-access-tokens
+
+**A guided page creates access tokens, and a mail warns before they expire**
+
+The page lists each scope with its levels and shows the token with a first call after creating. createScreen on createPersonalAccessTokensFeature sets apiOrigin, guideUrl and blockedExamples; a scope takes an optional summary per level. The reminder is sent 14 days before the end.
+
+**Migration:** Mount personalAccessTokensClient from personal-access-tokens/web in your client. Generate a migration, store_api_tokens gets the column expiry_reminder_sent_at. Translate the new key patScopeLabelKey(scope) for every scope in each required language, boot names the missing ones.
+
+### tenant
+
+**The member list needs no client cell components; `MemberStatusCell` and `MemberRolesCell` are removed**
+
+The status and role columns are declared with `enumOption`, so they read as words also in apps that never registered the cells. `MemberStatusCell`, `MemberRolesCell` (`/tenant/web`) and `MEMBER_STATUS_CELL_COMPONENT`, `MEMBER_ROLES_CELL_COMPONENT` (`/tenant/constants`) are gone.
+
+**Migration:** Remove the import. For the same look in a list of your own, declare the column with `renderer: { format: "enumOption", keyPrefix: "tenant.members.filter.status.option.", tones: { active: "ok", pending: "neutral" } }`.
 
 ## 0.430.0
 

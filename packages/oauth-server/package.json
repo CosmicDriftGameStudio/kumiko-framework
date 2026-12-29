@@ -1,6 +1,6 @@
 {
   "name": "@cosmicdrift/kumiko-oauth-server",
-  "version": "0.430.0",
+  "version": "0.431.0",
   "description": "OAuth 2.1 authorization server for MCP clients: RFC 8414 metadata, client ID metadata documents, authorization code with PKCE S256, refresh rotation with reuse detection and RFC 7009 revocation. Access tokens are personal access tokens of kind mcp.",
   "license": "MIT",
   "author": "Marc Frost <marc@cosmicdriftgamestudio.com>",

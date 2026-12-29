@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "Signed-in devices show equal sign-ins as one row and mark the current one"
+  },
+  {
     "version": "0.430.0",
     "type": "breaking",
     "title": "Native apps renew their token with a device secret",

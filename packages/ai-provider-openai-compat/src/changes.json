@@ -1,0 +1,23 @@
+[
+  {
+    "version": "0.431.0",
+    "type": "fix",
+    "title": "Response size limits, privacy settings for read-aloud, tool calls without an index"
+  },
+  {
+    "version": "0.431.0",
+    "type": "fix",
+    "title": "A connection can have its own model profile next to the tenant-wide one",
+    "migration": "Run `kumiko schema generate model-profile-connection-unique` in the app and commit the generated migration. It recreates the table `ai_openai_compat_model_profiles` with the two new unique indexes and rebuilds its rows from the events; until that rebuild has finished, profiles read as missing."
+  },
+  {
+    "version": "0.431.0",
+    "type": "breaking",
+    "title": "Mount aiProviderOpenAICompatTenantDataFeature next to tenant-lifecycle",
+    "detail": "The new ai-provider-openai-compat-tenant-data feature erases a destroyed tenant's model profiles. Without it they stay and the boot only logs a warning.",
+    "migration": "Add `import { aiProviderOpenAICompatTenantDataFeature } from \"@cosmicdrift/kumiko-ai-provider-openai-compat\";` and put `aiProviderOpenAICompatTenantDataFeature,` into your feature list next to aiProviderOpenAICompatFeature.",
+    "affects": [
+      "apps mounting ai-provider-openai-compat together with tenant-lifecycle"
+    ]
+  }
+]

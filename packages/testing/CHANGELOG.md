@@ -1,5 +1,67 @@
 # @cosmicdrift/kumiko-testing
 
+## 0.431.0
+
+### Patch Changes
+
+- d9b3cca: Recorded API examples keep the order and distance of timestamps, and passwords, parameters and token-like path parts of addresses are redacted. `recordApiExample` and `recordWebhookExample` take `knownIds`: records named there keep the same placeholder ID in every file of one test.
+  
+  Local addresses in a recording are replaced by `baseUrl`, and instants named in `fixedInstants` stay as the test chose them.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Recorded API examples keep the order of timestamps and hide local addresses
+  detail: recordApiExample and recordWebhookExample take knownIds, baseUrl and fixedInstants.
+  -->
+- Updated dependencies [d9b3cca]
+- Updated dependencies [ebc9ea7]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [c6d4c3e]
+- Updated dependencies [e7f1751]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [80c75c0]
+- Updated dependencies [565cb98]
+- Updated dependencies [565cb98]
+- Updated dependencies [65a8ea5]
+- Updated dependencies [e5e8cff]
+- Updated dependencies [e7f1751]
+- Updated dependencies [838379e]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [c28f1db]
+- Updated dependencies [813398d]
+- Updated dependencies [e791d30]
+- Updated dependencies [a91c571]
+- Updated dependencies [e5e8cff]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [4b79d43]
+- Updated dependencies [838379e]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [bea9de4]
+- Updated dependencies [968422d]
+- Updated dependencies [e7f1751]
+- Updated dependencies [bf9bc78]
+- Updated dependencies [598175c]
+- Updated dependencies [f25c642]
+- Updated dependencies [40aaf41]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [4d948bf]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [565cb98]
+- Updated dependencies [d03a358]
+- Updated dependencies [98b8aa7]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [d9b3cca]
+- Updated dependencies [60cf333]
+- Updated dependencies [27202bb]
+  - @cosmicdrift/kumiko-types@0.431.0
+  - @cosmicdrift/kumiko-framework@0.431.0
+  - @cosmicdrift/kumiko-guards@0.431.0
+
 ## 0.430.0
 
 ### Minor Changes

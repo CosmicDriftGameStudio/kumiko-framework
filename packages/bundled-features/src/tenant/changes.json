@@ -1,5 +1,28 @@
 [
   {
+    "version": "0.431.0",
+    "type": "breaking",
+    "title": "The member list needs no client cell components; `MemberStatusCell` and `MemberRolesCell` are removed",
+    "detail": "The status and role columns are declared with `enumOption`, so they read as words also in apps that never registered the cells. `MemberStatusCell`, `MemberRolesCell` (`/tenant/web`) and `MEMBER_STATUS_CELL_COMPONENT`, `MEMBER_ROLES_CELL_COMPONENT` (`/tenant/constants`) are gone.",
+    "migration": "Remove the import. For the same look in a list of your own, declare the column with `renderer: { format: \"enumOption\", keyPrefix: \"tenant.members.filter.status.option.\", tones: { active: \"ok\", pending: \"neutral\" } }`.",
+    "affects": [
+      "MemberStatusCell",
+      "MemberRolesCell",
+      "MEMBER_STATUS_CELL_COMPONENT",
+      "MEMBER_ROLES_CELL_COMPONENT"
+    ]
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "The member list shows dates without the time of day, and the secrets entry carries a lock"
+  },
+  {
+    "version": "0.431.0",
+    "type": "improvement",
+    "title": "Team list shows names, roles are explained, members can be removed"
+  },
+  {
     "version": "0.430.0",
     "type": "improvement",
     "title": "The team list can search only the display name"

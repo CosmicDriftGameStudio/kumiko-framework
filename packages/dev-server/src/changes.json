@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.431.0",
+    "type": "fix",
+    "title": "A new app carries an upgrade marker from the start"
+  },
+  {
     "version": "0.430.0",
     "type": "breaking",
     "title": "Server bundle and few-shot corpus use fixed externals and scan folders",

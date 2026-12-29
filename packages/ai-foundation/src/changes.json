@@ -1,0 +1,22 @@
+[
+  {
+    "version": "0.431.0",
+    "type": "fix",
+    "title": "German AI calls screen says Firma"
+  },
+  {
+    "version": "0.431.0",
+    "type": "fix",
+    "title": "Unknown AI call cost is \"without price\" instead of $0"
+  },
+  {
+    "version": "0.431.0",
+    "type": "fix",
+    "title": "Model picker matches the real call; no credentials in connection descriptions"
+  },
+  {
+    "version": "0.431.0",
+    "type": "fix",
+    "title": "Edit in AI providers opens the chosen provider"
+  }
+]

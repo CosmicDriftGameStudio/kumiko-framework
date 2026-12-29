@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.431.0",
+    "type": "fix",
+    "title": "API docs explain query-batch and aggregate"
+  },
+  {
     "version": "0.430.0",
     "type": "improvement",
     "title": "Tool schemas for AI agents are shorter"
