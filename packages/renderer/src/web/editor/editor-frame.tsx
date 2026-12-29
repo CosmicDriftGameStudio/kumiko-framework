@@ -49,11 +49,14 @@ export function EditorInfoBar({
   return (
     <>
       <div
-        className={cn("flex items-start gap-4 border-b px-6 py-2 text-sm", INFO_BAR_TONE[tone])}
+        className={cn(
+          "flex flex-wrap items-start gap-x-4 gap-y-1 border-b px-6 py-2 text-sm",
+          INFO_BAR_TONE[tone],
+        )}
         data-testid={testId}
         data-variant={tone === "warn" ? "warn" : undefined}
       >
-        <span className="min-w-0 flex-1">
+        <span className="min-w-0 flex-1 basis-64">
           {origin} {children}
         </span>
         {controls !== undefined && (

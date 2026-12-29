@@ -65,11 +65,25 @@ test("mail-editor-edit", async ({ page }) => {
   await shot(page, "mail-editor-edit");
 });
 
+test("mail-editor-overview", async ({ page }) => {
+  await openEditor(page);
+  await expect(page.getByTestId("mail-preview-iframe")).toBeVisible();
+  await shot(page, "mail-editor-overview");
+});
+
+test("mail-editor-more", async ({ page }) => {
+  await openEditor(page);
+  await openMore(page);
+  await page.getByTestId("mail-meta-preview-text").evaluate((line) => line.scrollIntoView());
+  await shot(page, "mail-editor-more");
+});
+
 test("mail-editor-preview", async ({ page }) => {
   await openEditor(page);
   await openPreviewDetails(page);
   await expect(page.getByTestId("mail-preview-iframe")).toBeVisible();
   await expect(page.getByTestId("mail-preview-checks")).toBeVisible();
+  await page.getByTestId("mail-more-preview").evaluate((section) => section.scrollIntoView());
   await shot(page, "mail-editor-preview");
 });
 
@@ -215,9 +229,10 @@ test("mail-editor-draft-beside-active", async ({ page }) => {
 
   const subject = page.locator("#mail-subject[contenteditable='true']");
   await expect(subject).toBeVisible();
-  await subject.click();
-  await page.keyboard.press("End");
-  await page.keyboard.type(" (freundlicher)");
+  // A click on the placeholder chip selects it and typing would replace it, so the click goes to the start of the line.
+  await subject.click({ position: { x: 2, y: 12 } });
+  await page.keyboard.type("Freundliche ");
+  await expect(subject).toContainText(/^Freundliche Zahlungserinnerung zu Rechnung.*RE-2026-/);
   await page.getByTestId("document-designer-save").click();
   await expect(page.getByTestId("mail-editor-footer-message")).toContainText("Noch nicht live.");
   await openMore(page);
