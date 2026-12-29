@@ -1643,7 +1643,10 @@ export default defineAppE2eConfig({
 ### e2e/scenarios.ts
 
 ```ts
-import { AI_AGENT_MONTHLY_TOKEN_LIMIT_CONFIG_KEY } from "@cosmicdrift/kumiko-ai-agent";
+import {
+  AI_AGENT_MONTHLY_TOKEN_LIMIT_CONFIG_KEY,
+  SET_PERMISSION_QN,
+} from "@cosmicdrift/kumiko-ai-agent";
 import { ConfigHandlers } from "@cosmicdrift/kumiko-bundled-features/config";
 import {
   apiWrite,
@@ -1656,6 +1659,7 @@ import {
   type ScenarioFixtures,
 } from "@cosmicdrift/kumiko-testing/e2e";
 import { expect, type Page } from "@playwright/test";
+import { TICKET_CLOSE_QN } from "../src/constants.ts";
 import { CLOSE_TOOL, openAgent, READ_TOOL, sendPrompt } from "./_helpers/agent.ts";
 import { RATE_LIMITED_BRIEFLY_HOST, RATE_LIMITED_HOST } from "./_helpers/rate-limited-hosts.ts";
 import { scriptAgent, seedServiceDeskTenant } from "./_helpers/tenant.ts";
@@ -1709,7 +1713,6 @@ async function sendToRateLimitedProvider(
 }
 
 const PRINTER_TICKET = "Printer on floor 3";
-const VPN_TICKET = "VPN access";
 
 async function ticketBySubject(
   page: Page,
@@ -1892,20 +1895,15 @@ export const SCENARIOS: readonly Scenario[] = [
   {
     name: "assistant-permissions",
     description: "The assistant settings show a stored always-approval rule",
-    // Approve-always also runs the close, so this scenario uses its own ticket.
+    // The card offers "always" only in edit mode, which this recipe does not mount, so the rule is written directly.
     flow: async (page, fixtures) => {
-      const tenant = await openApp(page, fixtures);
-      const ticket = await ticketBySubject(page, VPN_TICKET);
-      await scriptAgent(tenant, [
-        {
-          kind: "tool",
-          name: CLOSE_TOOL,
-          input: { id: ticket.id, version: ticket.version, status: "closed" },
-        },
-      ]);
+      await openApp(page, fixtures);
+      await apiWrite(page.request, SET_PERMISSION_QN, {
+        handlerQn: TICKET_CLOSE_QN,
+        scope: "user",
+        decision: "always",
+      });
       await openAgent(page);
-      await sendPrompt(page, "Close the VPN ticket.");
-      await page.locator('[data-testid^="ai-agent-plan-approve-always-"]').click();
       await page.getByTestId("ai-agent-settings-toggle").click();
     },
     waitFor: "[data-testid='ai-agent-settings']",
@@ -2176,16 +2174,11 @@ async function openApp(page: Page, fixtures: ScenarioFixtures): Promise<E2eSeede
   return tenant;
 }
 
-const PREVIEW_MODE_LABEL: Record<Locale, string> = { de: "Vorschau", en: "Preview" };
-
 async function openMailPreview(page: Page, fixtures: ScenarioFixtures): Promise<void> {
   await openApp(page, fixtures);
   await page.goto(`/main/mail-editor?kind=mail&slug=${encodeURIComponent(TICKET_REPLY_SLUG)}`);
-  await page
-    .getByTestId("mail-mode-switch")
-    .getByText(PREVIEW_MODE_LABEL[localeOf(fixtures)], { exact: true })
-    .click();
   await page.getByTestId("mail-preview-iframe").waitFor();
+  await page.getByTestId("mail-more-preview").locator("summary").click();
 }
 
 function patchOps(locale: Locale, noteAfter: string): readonly unknown[] {

@@ -55,16 +55,11 @@ async function openApp(page: Page, fixtures: ScenarioFixtures): Promise<E2eSeede
   return tenant;
 }
 
-const PREVIEW_MODE_LABEL: Record<Locale, string> = { de: "Vorschau", en: "Preview" };
-
 async function openMailPreview(page: Page, fixtures: ScenarioFixtures): Promise<void> {
   await openApp(page, fixtures);
   await page.goto(`/main/mail-editor?kind=mail&slug=${encodeURIComponent(TICKET_REPLY_SLUG)}`);
-  await page
-    .getByTestId("mail-mode-switch")
-    .getByText(PREVIEW_MODE_LABEL[localeOf(fixtures)], { exact: true })
-    .click();
   await page.getByTestId("mail-preview-iframe").waitFor();
+  await page.getByTestId("mail-more-preview").locator("summary").click();
 }
 
 function patchOps(locale: Locale, noteAfter: string): readonly unknown[] {
