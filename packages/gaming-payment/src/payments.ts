@@ -19,7 +19,13 @@ import {
   readAppleNotification,
 } from "./apple-notifications.ts";
 import { catalogProductOf, type ProductCatalog, type ProductKind } from "./catalog.ts";
-import { describeStoreError, failure, httpStatusOf, storeRefusal } from "./errors.ts";
+import {
+  describeStoreError,
+  failure,
+  httpStatusOf,
+  type StoreErrorDetails,
+  storeRefusal,
+} from "./errors.ts";
 import {
   type GooglePlayApi,
   googlePlayApi,
@@ -125,6 +131,17 @@ export type StoreClients = {
   readonly google?: GooglePlayApi | undefined;
 };
 
+// Refusals of everyday use (a restored refund, a cancelled payment, a lapsed subscription, a test
+// purchase) and the two that are logged where they are found. Any other one may be a paying player.
+const QUIET_REFUSALS: ReadonlySet<RefusalReason> = new Set<RefusalReason>([
+  "sandbox_not_accepted",
+  "apple_revoked",
+  "google_not_purchased",
+  "not_active",
+  "unknown_product",
+  "quantity_not_allowed",
+]);
+
 export type PaymentLog = Pick<ReturnType<typeof createFallbackLogger>, "warn" | "error">;
 
 export type StoreEngineOptions = {
@@ -151,7 +168,12 @@ function googleClientOf(
 
 type Verified =
   | { readonly ok: true; readonly purchase: RedeemedPurchase }
-  | { readonly ok: false; readonly status: FailureStatus; readonly reason: RefusalReason };
+  | {
+      readonly ok: false;
+      readonly status: FailureStatus;
+      readonly reason: RefusalReason;
+      readonly error?: StoreErrorDetails | undefined;
+    };
 
 export type StoreEngine = ReturnType<typeof createStoreEngine>;
 
@@ -300,7 +322,7 @@ export function createStoreEngine(options: StoreEngineOptions) {
       } else await google.acknowledgeSubscription(productId, purchaseToken);
       return true;
     } catch (error) {
-      log.warn("Google Play did not take the confirmation of a credited purchase", {
+      log.error("Google Play did not take the confirmation of a credited purchase", {
         productId,
         error: describeStoreError(error),
       });
@@ -313,6 +335,17 @@ export function createStoreEngine(options: StoreEngineOptions) {
     if (!verified.ok && verified.reason === "store_not_configured") {
       log.error("A purchase cannot be checked: the store is not configured", {
         platform: sent.platform,
+      });
+    } else if (
+      !verified.ok &&
+      verified.status === "refused" &&
+      !QUIET_REFUSALS.has(verified.reason)
+    ) {
+      log.error("The store did not confirm a purchase, nothing was credited", {
+        platform: sent.platform,
+        productId: sent.productId,
+        reason: verified.reason,
+        error: verified.error,
       });
     }
     return verified;

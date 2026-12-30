@@ -144,7 +144,57 @@ describe("confirming only after the goods are booked", () => {
     });
     const outcome = await redeem(payments(SETTINGS, { google }, lines), android, { credit });
     expect(outcome).toMatchObject({ status: "credited", isSettled: false });
-    expect(lines.map((line) => line.level)).toEqual(["warn"]);
+    expect(lines.map((line) => line.level)).toEqual(["error"]);
+  });
+});
+
+describe("a purchase the store does not confirm", () => {
+  const unknownToken = () =>
+    googleApi({
+      getProductPurchase: async () => {
+        throw Object.assign(new Error("gone"), { status: 410 });
+      },
+    });
+
+  test("is logged as an error with the store's reason, never with the token", async () => {
+    const lines: LogLine[] = [];
+    const clients = {
+      google: unknownToken(),
+      appleVerifier: () => appleVerifier({ ...TRANSACTION, bundleId: "other.app" }),
+    };
+    const store = payments(SETTINGS, clients, lines);
+    expect(await redeem(store, android)).toMatchObject({ status: "refused" });
+    expect(await redeem(store, ios)).toMatchObject({ status: "refused" });
+    expect(lines).toMatchObject([
+      {
+        level: "error",
+        data: { platform: "android", productId: "coins_100", reason: "google_purchase_unknown" },
+      },
+      {
+        level: "error",
+        data: { platform: "ios", productId: "coins_100", reason: "apple_bundle_id_mismatch" },
+      },
+    ]);
+    expect(JSON.stringify(lines)).not.toContain(android.token);
+  });
+
+  test("a refunded, cancelled or foreign one stays quiet", async () => {
+    const lines: LogLine[] = [];
+    const cancelled = ordered({
+      getProductPurchase: async () => ({
+        productLineItem: [{ productId: "coins_100" }],
+        purchaseStateContext: { purchaseState: "CANCELLED" },
+      }),
+    });
+    const refunded = () => appleVerifier({ ...TRANSACTION, revocationDate: NOW_MS });
+    const store = payments(SETTINGS, { google: cancelled.google, appleVerifier: refunded }, lines);
+    expect(await redeem(store, android)).toMatchObject({ reason: "google_not_purchased" });
+    expect(await redeem(store, ios)).toMatchObject({ reason: "apple_revoked" });
+
+    const foreign = ordered({}, "bbbbbbbb-0000-4000-8000-000000000000");
+    const other = payments(SETTINGS, { google: foreign.google }, lines);
+    expect(await redeem(other, android)).toMatchObject({ reason: "other_account" });
+    expect(lines).toEqual([]);
   });
 });
 
