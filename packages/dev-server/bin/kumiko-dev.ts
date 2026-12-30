@@ -8,9 +8,9 @@
 //     immediately without counting towards the crash loop. This is expected.
 //   - any other non-zero exit: respawn with a short backoff, guarded by
 //     createCrashTracker. Prevents an endless loop on a syntactically broken
-//     bin/main.ts while keeping the "live edit" feel: a code error in one
-//     feature does not kill the whole bun dev session. After an edit the
-//     wrapper then waits for the next save instead of exiting.
+//     bin/main.ts while keeping the "live edit" feel.
+//   - a crash right after an edit: most likely a typo, so the wrapper waits
+//     for the next save instead of running the same error again.
 //   - killed by a signal (SIGINT/SIGTERM): follow the caller, exit 0.
 //
 // Usage: `kumiko-dev src/app/server.ts` in package.json:
@@ -18,8 +18,8 @@
 //   "scripts": { "dev": "kumiko-dev src/app/server.ts" }
 
 import { spawn } from "node:child_process";
-import { existsSync, type FSWatcher, watch } from "node:fs";
-import { normalize, sep } from "node:path";
+import { existsSync, readdirSync, statSync } from "node:fs";
+import { join, normalize, sep } from "node:path";
 import process from "node:process";
 import { createCrashTracker } from "@cosmicdrift/kumiko-dev-server/cli";
 
@@ -27,6 +27,7 @@ const SCHEMA_RESTART_EXIT_CODE = 75;
 const MAX_CRASHES = 5;
 const CRASH_WINDOW_MS = 10_000;
 const CRASH_BACKOFF_MS = 500;
+const EDIT_POLL_MS = 300;
 
 const USAGE = "Usage: kumiko-dev <server-entry.ts> [server args...]\n";
 const entry = process.argv[2];
@@ -46,32 +47,36 @@ const passthroughArgs = process.argv.slice(3);
 // or --env-file must reach it too, not only this wrapper.
 const bunPath = process.argv[0] ?? "bun";
 
-const newCrashTracker = () =>
-  createCrashTracker({ maxCrashes: MAX_CRASHES, windowMs: CRASH_WINDOW_MS });
-let crashTracker = newCrashTracker();
-// Only a server that restarted on an edit was running before: its crash is most likely a typo
-// the next save fixes. A server that never came up still exits, so CI does not hang.
-let restartedOnEdit = false;
+const crashTracker = createCrashTracker({ maxCrashes: MAX_CRASHES, windowMs: CRASH_WINDOW_MS });
 
-function respawnOnNextEdit(): readonly string[] {
-  const entryRoot = normalize(entry).split(sep)[0] ?? "src";
-  const dirs = [...new Set([entryRoot, "src"])].filter((dir) => existsSync(dir));
-  const watchers: FSWatcher[] = [];
-  let respawned = false;
-  const respawn = (): void => {
-    // skip: one save raises several events
-    if (respawned) return;
-    respawned = true;
-    for (const watcher of watchers) watcher.close();
-    crashTracker = newCrashTracker();
-    process.stdout.write("[kumiko-dev] file changed, starting again…\n");
-    spawnServer();
-  };
-  for (const dir of dirs) watchers.push(watch(dir, { recursive: true }, respawn));
-  return dirs;
+function newestChange(roots: readonly string[]): number {
+  const paths = roots.flatMap((root) => [
+    root,
+    ...(statSync(root, { throwIfNoEntry: false })?.isDirectory()
+      ? readdirSync(root, { recursive: true, encoding: "utf8" }).map((name) => join(root, name))
+      : []),
+  ]);
+  // A file may vanish between listing and stat, e.g. an editor's swap file.
+  return Math.max(...paths.map((path) => statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? 0));
 }
 
-const spawnServer = (): void => {
+// Compares file times instead of using fs.watch: a watcher needs a moment to start, and a
+// save in that moment was lost.
+function respawnOnNextEdit(): readonly string[] {
+  const entryRoot = normalize(entry).split(sep)[0] ?? "src";
+  const roots = [...new Set([entryRoot, "src"])].filter((root) => existsSync(root));
+  const lastChange = newestChange(roots);
+  const poll = setInterval(() => {
+    if (newestChange(roots) === lastChange) return;
+    clearInterval(poll);
+    process.stdout.write("[kumiko-dev] file changed, starting again…\n");
+    spawnServer("edit");
+  }, EDIT_POLL_MS);
+  return roots;
+}
+
+const spawnServer = (startedBy: "wrapper" | "edit"): void => {
+  const startedAt = Date.now();
   const child = spawn(bunPath, [...process.execArgv, entry, ...passthroughArgs], {
     stdio: "inherit",
     // Error responses carry cause details only under an explicit development/test NODE_ENV,
@@ -86,27 +91,27 @@ const spawnServer = (): void => {
       return;
     }
     if (code === SCHEMA_RESTART_EXIT_CODE) {
-      restartedOnEdit = true;
       process.stdout.write("[kumiko-dev] respawn after schema change…\n");
-      spawnServer();
+      spawnServer("edit");
       return;
     }
     if (code === 0) {
       process.exit(0);
       return;
     }
-    // Non-zero exit without a schema change: code error or transient
-    // crash. Respawn with backoff + crash-loop protection.
     const now = Date.now();
-    const allowed = crashTracker.noteCrash(now);
-    if (!allowed && restartedOnEdit) {
-      const watchedDirs = respawnOnNextEdit();
+    // A server that never came up still exits below, so CI does not hang.
+    if (startedBy === "edit" && now - startedAt < CRASH_WINDOW_MS) {
+      const watchedRoots = respawnOnNextEdit();
       process.stderr.write(
-        `[kumiko-dev] ${MAX_CRASHES} crashes in ${CRASH_WINDOW_MS / 1000}s — fix the error above; ` +
-          `the server starts again when a file in ${watchedDirs.join(" or ")} is saved.\n`,
+        `[kumiko-dev] server exited with code ${code} after an edit. Fix the error above; ` +
+          `it starts again when a file in ${watchedRoots.join(" or ")} is saved.\n`,
       );
       return;
     }
+    // Non-zero exit without a schema change: code error or transient
+    // crash. Respawn with backoff + crash-loop protection.
+    const allowed = crashTracker.noteCrash(now);
     if (!allowed) {
       process.stderr.write(
         `[kumiko-dev] ${MAX_CRASHES} crashes in ${CRASH_WINDOW_MS / 1000}s — giving up (exit ${code}). ` +
@@ -119,8 +124,8 @@ const spawnServer = (): void => {
       `[kumiko-dev] server exited with code ${code} — respawn in ${CRASH_BACKOFF_MS}ms ` +
         `(${crashTracker.crashCountInWindow(now)}/${MAX_CRASHES} in window)\n`,
     );
-    setTimeout(spawnServer, CRASH_BACKOFF_MS);
+    setTimeout(() => spawnServer("wrapper"), CRASH_BACKOFF_MS);
   });
 };
 
-spawnServer();
+spawnServer("wrapper");
