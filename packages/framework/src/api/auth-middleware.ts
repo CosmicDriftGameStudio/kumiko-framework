@@ -10,7 +10,12 @@ import type {
 import { parseTenantId, SYSTEM_TENANT_ID } from "../engine/types/identifiers.ts";
 import type { SessionUser, TenantId } from "../engine/types/index.ts";
 import { createFallbackLogger, scrubLogText } from "../logging/index.ts";
-import { isSessionRequiredApiPath, Routes, TENANT_HEADER_NAME } from "./api-constants.ts";
+import {
+  isSessionRequiredApiPath,
+  LOGIN_OPTIONS_QUERY,
+  Routes,
+  TENANT_HEADER_NAME,
+} from "./api-constants.ts";
 import type { JwtHelper, JwtPayload } from "./jwt.ts";
 import { isForeignCookieOrigin, isForeignEventStream } from "./origin-middleware.ts";
 import { requestContext } from "./request-context.ts";
@@ -126,7 +131,8 @@ export type AuthMiddlewareOptions = {
   // True for handler QNs declared `tenantlessAnonymous`. Consulted only where
   // an anonymous single `POST /api/write` or `POST /api/query` would otherwise
   // get tenant_required; a hit lets it run as the anonymous visitor under
-  // SYSTEM_TENANT_ID.
+  // SYSTEM_TENANT_ID. Without anonymousAccess it is consulted for
+  // LOGIN_OPTIONS_QUERY alone.
   readonly isTenantlessAnonymousHandler?: IsTenantlessAnonymousHandler;
 };
 
@@ -328,9 +334,21 @@ export function authMiddleware(jwt: JwtHelper, options: AuthMiddlewareOptions = 
         staleCredential,
       });
 
+    // Every other flagged handler still needs anonymousAccess: an app without it opens nothing else.
+    const isLoginOptionsQuery = () =>
+      isFlaggedTenantlessEntry(
+        c,
+        (kind, qn) =>
+          qn === LOGIN_OPTIONS_QUERY && isTenantlessAnonymousHandler?.(kind, qn) === true,
+        { queriesOnly: true },
+      );
+
     const extracted = extractToken(c);
     if ("error" in extracted) {
       if (extracted.error === "both") return middlewareReject(c, AMBIGUOUS_AUTH_REJECTION);
+      if (!anonymousAccess && (await isLoginOptionsQuery())) {
+        return await runAsTenantlessVisitor(c, next);
+      }
       // Session-required `/api/auth/*` paths (tenants, switch-tenant, logout) need a JWT but no
       // tenant resolution: the anonymous flow would answer 400 tenant_required, the wrong
       // diagnosis for missing authentication.
@@ -366,6 +384,10 @@ export function authMiddleware(jwt: JwtHelper, options: AuthMiddlewareOptions = 
     const rejectInvalidCredential = async (
       rejection: RejectArgs,
     ): Promise<Response | undefined> => {
+      // The sign-in page a dead session leads to still sends the dead cookie.
+      if (!anonymousAccess && transport === "cookie" && (await isLoginOptionsQuery())) {
+        return await runAsTenantlessVisitor(c, next);
+      }
       if (!isDowngradableCookie(c, transport, anonymousAccess)) {
         return middlewareReject(c, rejection);
       }
@@ -559,6 +581,14 @@ async function handleVerifiedBearerUser(
   return;
 }
 
+async function runAsTenantlessVisitor(c: Context, next: Next): Promise<undefined> {
+  c.set(USER_KEY, createAnonymousUser(SYSTEM_TENANT_ID));
+  setRequestChannel("ui");
+  await next();
+  // skip: the request ran as the anonymous visitor, there is no rejection to return
+  return;
+}
+
 type StaleCredential = { readonly rejectionIfTenantUnresolved: RejectArgs };
 
 // The auth-transport flag stays unset so csrf-middleware skips the double-submit
@@ -649,7 +679,9 @@ async function resolveClientTenants(
     named.header !== null &&
     staleCredential &&
     isTenantlessAnonymousHandler !== undefined &&
-    (await isFlaggedTenantlessEntry(c, isTenantlessAnonymousHandler, staleCredential));
+    (await isFlaggedTenantlessEntry(c, isTenantlessAnonymousHandler, {
+      queriesOnly: staleCredential,
+    }));
   const header = ignoresHeader ? null : named.header;
   const fromCookie: ClientTenant | null =
     named.cookie === null ? null : { id: named.cookie, source: "cookie" };
@@ -684,7 +716,9 @@ async function resolveTenantOrTenantless(
     resolved.error.code === "tenant_required" &&
     clientTenant?.source !== "header";
   if (!lacksTenant || !isTenantlessAnonymousHandler) return resolved;
-  const flagged = await isFlaggedTenantlessEntry(c, isTenantlessAnonymousHandler, staleCredential);
+  const flagged = await isFlaggedTenantlessEntry(c, isTenantlessAnonymousHandler, {
+    queriesOnly: staleCredential,
+  });
   return flagged ? { tenantId: SYSTEM_TENANT_ID, source: "tenantless" } : resolved;
 }
 
@@ -694,11 +728,11 @@ async function resolveTenantOrTenantless(
 async function isFlaggedTenantlessEntry(
   c: Context,
   isTenantlessAnonymousHandler: IsTenantlessAnonymousHandler,
-  staleCredential: boolean,
+  { queriesOnly }: { readonly queriesOnly: boolean },
 ): Promise<boolean> {
   const kind = TENANTLESS_ENTRY_KIND_BY_PATH.get(c.req.path);
   if (c.req.method !== "POST" || kind === undefined) return false;
-  if (staleCredential && kind !== "query") return false;
+  if (queriesOnly && kind !== "query") return false;
   try {
     const type = propertyOf(await c.req.raw.clone().json(), "type");
     return typeof type === "string" && isTenantlessAnonymousHandler(kind, type);

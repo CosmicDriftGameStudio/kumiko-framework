@@ -203,7 +203,7 @@ export type ServerOptions = {
   instanceId?: string;
   // Opt-in: serve unauthenticated requests on handlers that allow
   // roles=["anonymous"]. When omitted, every /api/* request still requires
-  // a valid JWT (status quo). App-facing config is AnonymousAccessConfig
+  // a valid JWT, except LOGIN_OPTIONS_QUERY of the sign-in page. App-facing config is AnonymousAccessConfig
   // (defaultTenantId only); run{Prod,Dev}App merge auth-foundation tenant
   // providers into AnonymousAccessResolved before calling buildServer.
   anonymousAccess?: AnonymousAccessResolved;
