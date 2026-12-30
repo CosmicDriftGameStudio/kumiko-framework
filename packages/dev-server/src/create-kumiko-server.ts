@@ -214,6 +214,8 @@ export type CreateKumikoServerOptions = {
    *  inside buildServer (setupTestStack), before the Static/HTML-fallback,
    *  so an own GET (/feed.xml, /og-image, …) wins over the dev-asset path. */
   readonly extraRoutes?: readonly ExtraRouteDefinition[];
+  /** Forwarded to setupTestStack → buildServer's `ServerOptions.instanceId`. */
+  readonly instanceId?: string;
   /** Forwarded to setupTestStack → buildServer's top-level
    *  `ServerOptions.trustedProxyHops`. Dev usually runs unproxied, so this
    *  is normally left unset (default 0). */

@@ -191,7 +191,7 @@ async function handleWatchedChange(
     // restarting would kill a directly started server (no kumiko-dev wrapper) for nothing.
     if (isUnchangedSinceWatchStart(resolve(dir, filename), watchStartedAtMs)) return;
     logInfo(
-      `[kumiko-server] schema change in ${filename} — restarting (Bun caches imports, hot-reload reicht hier nicht). ` +
+      `[kumiko-server] schema change in ${filename} — restarting (Bun caches imports, hot reload is not enough here). ` +
         "The kumiko-dev wrapper (package.json's `dev` script) respawns automatically " +
         "and re-syncs new r.entity() columns on the new boot; running this entry " +
         "directly (not via kumiko-dev) exits here without restarting.",

@@ -197,6 +197,7 @@ function buildStackServerOptions(
     },
     eventDedup,
     sseBroker,
+    ...(options.instanceId !== undefined && { instanceId: options.instanceId }),
     ...(options.trustedProxyHops !== undefined && { trustedProxyHops: options.trustedProxyHops }),
     ...(options.errorDocs && { errorDocs: options.errorDocs }),
     ...(options.extraRoutes && { extraRoutes: options.extraRoutes }),

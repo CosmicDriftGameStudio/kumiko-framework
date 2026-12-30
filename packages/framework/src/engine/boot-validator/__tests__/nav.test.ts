@@ -141,11 +141,31 @@ describe("validateBoot nav allowlist wiring", () => {
       if (withWorkspace) r.workspace({ id: "main", label: "Main", nav: ["shop:nav:items"] });
     });
   const unreachableWarnings = () =>
-    warnSpy.mock.calls.map(String).filter((message) => message.includes("unreachable"));
+    warnSpy.mock.calls.map(String).filter((message) => message.includes("reachable"));
 
   test("a workspace app warns once for a nav no workspace reaches", () => {
     validateBoot([shopWithOrphan(true)]);
     expect(unreachableWarnings()).toEqual([expect.stringContaining("shop:nav:orphan")]);
+  });
+
+  test("several unreachable navs stay one log line, while every warning is returned", () => {
+    const shop = shopFeature((r) => {
+      for (const id of ["orphan", "stray"]) {
+        r.screen(listScreen(`${id}-list`, "item", ["title"]));
+        r.nav({ id, label: id, screen: `shop:screen:${id}-list` });
+      }
+      r.workspace({ id: "main", label: "Main", nav: ["shop:nav:items"] });
+    });
+
+    const { warnings } = validateBootWithOptions(withBootValidatorFixture([shop]));
+
+    expect(warnings.filter((warning) => warning.kind === "nav/screen-unreachable")).toHaveLength(2);
+    const lines = warnSpy.mock.calls.map(String).filter((line) => line.includes("sidebar"));
+    expect(lines).toEqual([
+      expect.stringContaining(
+        "2 nav entries are not reachable from the sidebar: shop:nav:orphan, shop:nav:stray.",
+      ),
+    ]);
   });
 
   test("navAllowlistExempt passed to validateBoot suppresses that warning", () => {

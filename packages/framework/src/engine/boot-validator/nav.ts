@@ -100,17 +100,19 @@ export function warnOnUnreachableNavScreens(
   allowedNavQns: ReadonlySet<string>,
   navAllowlistExempt: ReadonlySet<string> = new Set(),
   allowlistSource: NavAllowlistSource = "explicit",
-): void {
+): string | undefined {
   const reachableScreenQns = new Set(
     [...allNavQns].filter(([qn]) => allowedNavQns.has(qn)).map(([, navDef]) => navDef.screen),
   );
   const remedy = UNREACHABLE_REMEDY[allowlistSource];
+  const unreachableQns: string[] = [];
 
   for (const [qn, navDef] of allNavQns) {
     if (allowedNavQns.has(qn) || navAllowlistExempt.has(qn)) continue;
     // validateNavs already guarantees a registered, qualified screen QN
     const screenQn = navDef.screen;
     if (screenQn === undefined || reachableScreenQns.has(screenQn)) continue;
+    unreachableQns.push(qn);
     warn({
       kind: "nav/screen-unreachable",
       feature: navDef.featureName,
@@ -121,6 +123,13 @@ export function warnOnUnreachableNavScreens(
         `"${qn}" to navAllowlistExempt; otherwise ${remedy}.`,
     });
   }
+
+  if (unreachableQns.length === 0) return undefined;
+  const subject = unreachableQns.length === 1 ? "nav entry is" : "nav entries are";
+  return (
+    `${unreachableQns.length} ${subject} not reachable from the sidebar: ${unreachableQns.join(", ")}. ` +
+    `To show one, ${remedy}; if hidden on purpose, add it to navAllowlistExempt.`
+  );
 }
 
 // Roles we recognise at boot time. The framework has no explicit

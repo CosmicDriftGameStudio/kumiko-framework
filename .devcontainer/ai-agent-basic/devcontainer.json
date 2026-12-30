@@ -11,7 +11,8 @@
   },
   "onCreateCommand": "curl -fsSL https://bun.sh/install | bash -s bun-v1.4.5",
   "updateContentCommand": "bun install --frozen-lockfile",
-  "postAttachCommand": "curl -so /dev/null http://localhost:4190 || { docker compose up -d --wait postgres redis && cd samples/recipes/ai-agent-basic && bun run demo; }",
+  "postStartCommand": "docker compose up -d --wait postgres redis && (cd samples/recipes/ai-agent-basic && setsid nohup bun run demo > /tmp/service-desk.log 2>&1 &) && curl -fso /dev/null --retry 90 --retry-delay 1 --retry-all-errors http://localhost:4190",
+  "waitFor": "postStartCommand",
   "forwardPorts": [4190],
   "portsAttributes": {
     "4190": {

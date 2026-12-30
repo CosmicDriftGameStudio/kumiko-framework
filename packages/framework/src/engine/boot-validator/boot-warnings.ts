@@ -8,7 +8,7 @@ import { resolveNavAllowlist } from "./workspaces.ts";
 
 // Warnings only make sense for a valid composition, so they run after every
 // validation phase passed.
-export function emitBootWarnings(ctx: BootContext): void {
+export function emitBootWarnings(ctx: BootContext, logSummary: (line: string) => void): void {
   const { features, options, allNavQns, allWorkspaceQns } = ctx;
   warnOnNavAccessInversion(ctx.warn, allNavQns);
   const effectiveNavAllowlist = resolveNavAllowlist(
@@ -17,13 +17,14 @@ export function emitBootWarnings(ctx: BootContext): void {
     allWorkspaceQns,
   );
   if (effectiveNavAllowlist !== undefined) {
-    warnOnUnreachableNavScreens(
+    const unreachableSummary = warnOnUnreachableNavScreens(
       ctx.warn,
       allNavQns,
       effectiveNavAllowlist,
       options?.navAllowlistExempt,
       options?.navAllowlist === undefined ? "workspaces" : "explicit",
     );
+    if (unreachableSummary !== undefined) logSummary(unreachableSummary);
   }
   warnOnToggleableDependencies(ctx.warn, features, ctx.featureMap);
   warnOnMissingSecurityBaseline(ctx.warn, features);

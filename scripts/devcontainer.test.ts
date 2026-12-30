@@ -8,7 +8,8 @@ const read = (file: string): string => readFileSync(join(root, file), "utf-8");
 
 const devcontainerSchema = z.object({
   onCreateCommand: z.string(),
-  postAttachCommand: z.string(),
+  // Not postAttachCommand: that needs a VS Code terminal, which stays blocked until the visitor trusts the folder.
+  postStartCommand: z.string(),
   forwardPorts: z.tuple([z.number()]),
   portsAttributes: z.record(z.string(), z.unknown()),
   customizations: z.object({ codespaces: z.object({ openFiles: z.tuple([z.string()]) }) }),
@@ -31,7 +32,7 @@ test.each(configs)("%s matches the repo's Bun version, sample path and port", (f
   const { engines } = rootPackageSchema.parse(JSON.parse(read("package.json")));
   expect(Bun.semver.satisfies(bunVersion, engines.bun)).toBe(true);
 
-  const sample = /cd (samples\/\S+) && bun run demo/.exec(config.postAttachCommand)?.[1] ?? "";
+  const sample = /cd (samples\/\S+) && setsid nohup bun run demo/.exec(config.postStartCommand)?.[1] ?? "";
   const { scripts } = samplePackageSchema.parse(JSON.parse(read(`${sample}/package.json`)));
   expect(scripts.demo).not.toBe("");
   const [readme] = config.customizations.codespaces.openFiles;
@@ -44,7 +45,7 @@ test.each(configs)("%s matches the repo's Bun version, sample path and port", (f
   )?.[1];
   expect(String(port)).toBe(serverDefault ?? "");
   expect(Object.keys(config.portsAttributes)).toEqual([String(port)]);
-  expect(config.postAttachCommand).toContain(`http://localhost:${port} `);
+  expect(config.postStartCommand).toEndWith(`http://localhost:${port}`);
 
   expect(read(`${sample}/README.md`)).toContain(`devcontainer_path=${encodeURIComponent(file)}`);
 });

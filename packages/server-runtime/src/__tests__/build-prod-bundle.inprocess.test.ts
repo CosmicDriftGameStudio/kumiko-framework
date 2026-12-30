@@ -63,7 +63,7 @@ describe("buildProdBundle in-process (Bun.build)", () => {
     writeApp(app, { "src/client.ts": `console.log("hi");` });
 
     await expect(buildProdBundle({ cwd: app.path(), stylesheet: false })).rejects.toThrow(
-      /kein index\.html gefunden/,
+      /no index\.html found/,
     );
   });
 
@@ -71,7 +71,7 @@ describe("buildProdBundle in-process (Bun.build)", () => {
     [
       "index.html without /client.js placeholder → error with snippet",
       { "public/index.html": htmlPage("no script") },
-      /keinen Entry-Tag für \/client\.js/,
+      /no entry tag for \/client\.js/,
     ],
     // Bun may throw "Bundle failed" before returning `{ success: false }`.
     [

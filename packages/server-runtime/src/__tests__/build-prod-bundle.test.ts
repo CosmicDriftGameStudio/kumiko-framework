@@ -368,14 +368,14 @@ describe("build-prod-bundle/injectAssetTags", () => {
       "/client.js",
       `<html><body><div id="root"></div></body></html>`,
       clientManifest,
-      /keinen Entry-Tag für \/client\.js/,
+      /no entry tag for \/client\.js/,
       /<script type="module" src="\/client\.js"><\/script>/,
     ],
     [
       "/styles.css",
       `<html><head><title>App</title></head><body></body></html>`,
       { "styles.css": "/assets/styles-xyz.css" },
-      /keinen Entry-Tag für \/styles\.css/,
+      /no entry tag for \/styles\.css/,
       /<link rel="stylesheet" href="\/styles\.css" \/>/,
     ],
   ])(
@@ -437,7 +437,7 @@ describe("build-prod-bundle/injectAssetTags", () => {
     const manifest = { "client-admin.js": "/assets/client-admin-x.js" };
 
     expect(() => injectAssetTags(html, manifest, adminEntry)).toThrow(
-      /admin\.html hat keinen Entry-Tag für \/client-admin\.js/,
+      /admin\.html has no entry tag for \/client-admin\.js/,
     );
   });
 });

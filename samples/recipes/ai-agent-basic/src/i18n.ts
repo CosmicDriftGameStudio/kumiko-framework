@@ -6,6 +6,7 @@ export const SERVICE_DESK_TRANSLATIONS = {
   "service-desk:section.ticket": { en: "Ticket", de: "Ticket" },
   "screen:ticket-list.title": { en: "Service desk", de: "Service-Desk" },
   "screen:ticket-edit.title": { en: "Edit ticket", de: "Ticket bearbeiten" },
+  "screen:ticket-edit.create.title": { en: "New ticket", de: "Neues Ticket" },
   "service-desk:entity:ticket:field:number": { en: "Number", de: "Nummer" },
   "service-desk:entity:ticket:field:subject": { en: "Subject", de: "Betreff" },
   "service-desk:entity:ticket:field:customerEmail": {

@@ -1,7 +1,9 @@
 // @runtime dev
 
+import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { createDeliveryTestContext } from "@cosmicdrift/kumiko-bundled-features/delivery";
 import { createJobsFeature } from "@cosmicdrift/kumiko-bundled-features/jobs";
+import { createSessionsFeature } from "@cosmicdrift/kumiko-bundled-features/sessions";
 import { type RunDevAppOptions, runDevApp } from "@cosmicdrift/kumiko-dev-server";
 import type { FeatureDefinition } from "@cosmicdrift/kumiko-framework/engine";
 import { COMPANY_NAME } from "../company-profile.ts";
@@ -32,6 +34,8 @@ export async function bootServiceDesk({
         (feature) => feature.name !== "config" && feature.name !== "tenant",
       ),
       createJobsFeature(),
+      createAuthFoundationFeature(),
+      createSessionsFeature(),
       ...extraFeatures,
     ],
     port: Number.parseInt(process.env["PORT"] ?? "4190", 10),

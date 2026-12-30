@@ -10,10 +10,10 @@ Service desk whose tickets an in-app AI agent can search, close on approval, and
 
 [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/CosmicDriftGameStudio/kumiko-framework?devcontainer_path=.devcontainer%2Fai-agent-basic%2Fdevcontainer.json&quickstart=1)
 
-Click the badge, then **Create codespace**; the app opens in a new browser tab (allow the pop-up, or use the **Ports** tab).\
+Click the badge, then **Create codespace**. The app starts by itself and is ready when the editor opens. If no browser tab opens, choose the **Ports** tab and click the address of port 4190.\
 Sign in as `admin@service-desk.test` / `service-desk-demo`, open a ticket, open the assistant and send "Close this ticket".\
 You need a GitHub account; the codespace uses your own free quota. No AI key and no local install.\
-Delete it when you are done: [github.com/codespaces](https://github.com/codespaces), **...** next to the codespace, **Delete**.
+It stops by itself after 30 minutes without use. Delete it when you are done: [github.com/codespaces](https://github.com/codespaces), **...** next to the codespace, **Delete**.
 
 A small service desk whose tickets an AI agent can search and, with a human
 in the loop, close, but never purge. The domain feature stays ordinary
@@ -3791,8 +3791,10 @@ describe("upstream faults during an agent turn", () => {
 ```ts
 // @runtime dev
 
+import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { createDeliveryTestContext } from "@cosmicdrift/kumiko-bundled-features/delivery";
 import { createJobsFeature } from "@cosmicdrift/kumiko-bundled-features/jobs";
+import { createSessionsFeature } from "@cosmicdrift/kumiko-bundled-features/sessions";
 import { type RunDevAppOptions, runDevApp } from "@cosmicdrift/kumiko-dev-server";
 import type { FeatureDefinition } from "@cosmicdrift/kumiko-framework/engine";
 import { COMPANY_NAME } from "../company-profile.ts";
@@ -3823,6 +3825,8 @@ export async function bootServiceDesk({
         (feature) => feature.name !== "config" && feature.name !== "tenant",
       ),
       createJobsFeature(),
+      createAuthFoundationFeature(),
+      createSessionsFeature(),
       ...extraFeatures,
     ],
     port: Number.parseInt(process.env["PORT"] ?? "4190", 10),
@@ -4481,6 +4485,7 @@ export const SERVICE_DESK_TRANSLATIONS = {
   "service-desk:section.ticket": { en: "Ticket", de: "Ticket" },
   "screen:ticket-list.title": { en: "Service desk", de: "Service-Desk" },
   "screen:ticket-edit.title": { en: "Edit ticket", de: "Ticket bearbeiten" },
+  "screen:ticket-edit.create.title": { en: "New ticket", de: "Neues Ticket" },
   "service-desk:entity:ticket:field:number": { en: "Number", de: "Nummer" },
   "service-desk:entity:ticket:field:subject": { en: "Subject", de: "Betreff" },
   "service-desk:entity:ticket:field:customerEmail": {
@@ -4899,12 +4904,8 @@ export const ticketEditScreen: EntityEditScreenDefinition = {
         fields: [
           { field: "number", span: 2 },
           { field: "subject", span: 2 },
-          // Set once on create; only a ticket that already exists has a status.
-          {
-            field: "customerEmail",
-            span: 2,
-            readOnly: { field: "status", in: ["open", "closed", "purged"] },
-          },
+          // Read-only once the ticket exists, because the update handler excludes it (feature.ts).
+          { field: "customerEmail", span: 2 },
         ],
       },
     ],

@@ -36,7 +36,7 @@ function parseConsumerCliArgs(argv: readonly string[]): ParsedConsumerCliArgs {
           sub: undefined,
           name: undefined,
           instanceId: undefined,
-          error: "--instance-id braucht einen Wert.",
+          error: "--instance-id needs a value.",
         };
       }
       instanceId = value;
@@ -78,8 +78,8 @@ export async function runConsumerCli(
     if (sub !== undefined) out.err(`  Unknown subcommand: ${sub}`);
     write("");
     write("  Subcommands:");
-    write("    status <name> [--instance-id <id>]   Zeigt Status + Cursor eines Consumers");
-    write("    restart <name> [--instance-id <id>]  Reaktiviert einen dead-Consumer (idle)");
+    write("    status <name> [--instance-id <id>]   Shows status and cursor of a consumer");
+    write("    restart <name> [--instance-id <id>]  Reactivates a dead consumer (idle)");
     write("");
     return sub === undefined ? 0 : 1;
   }

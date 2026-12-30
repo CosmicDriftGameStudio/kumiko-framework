@@ -22,12 +22,8 @@ export const ticketEditScreen: EntityEditScreenDefinition = {
         fields: [
           { field: "number", span: 2 },
           { field: "subject", span: 2 },
-          // Set once on create; only a ticket that already exists has a status.
-          {
-            field: "customerEmail",
-            span: 2,
-            readOnly: { field: "status", in: ["open", "closed", "purged"] },
-          },
+          // Read-only once the ticket exists, because the update handler excludes it (feature.ts).
+          { field: "customerEmail", span: 2 },
         ],
       },
     ],
