@@ -178,6 +178,16 @@ describe("a purchase the store does not confirm", () => {
     expect(JSON.stringify(lines)).not.toContain(android.token);
   });
 
+  test("names the product of the receipt when the sender named none", async () => {
+    const lines: LogLine[] = [];
+    const wrongKind = () => appleVerifier({ ...TRANSACTION, productId: "season_pass" });
+    const store = payments(SETTINGS, { appleVerifier: wrongKind }, lines);
+    await redeem(store, { platform: "ios", token: "signed" });
+    expect(lines).toMatchObject([
+      { level: "error", data: { productId: "season_pass", reason: "apple_not_a_subscription" } },
+    ]);
+  });
+
   test("a refunded, cancelled or foreign one stays quiet", async () => {
     const lines: LogLine[] = [];
     const cancelled = ordered({

@@ -173,6 +173,8 @@ type Verified =
       readonly status: FailureStatus;
       readonly reason: RefusalReason;
       readonly error?: StoreErrorDetails | undefined;
+      /** Read from the receipt when the sender named none. */
+      readonly productId?: string | undefined;
     };
 
 export type StoreEngine = ReturnType<typeof createStoreEngine>;
@@ -269,7 +271,7 @@ export function createStoreEngine(options: StoreEngineOptions) {
 
     if (product.kind === "subscription") {
       const found = await verifySubscription(sent, nowMs);
-      if (!found.ok) return found;
+      if (!found.ok) return { ...found, productId };
       const { subscription } = found;
       if (!subscription.isActive) {
         // Pending, paused and held subscriptions have their expiry clamped to now; they can resume.
@@ -290,7 +292,7 @@ export function createStoreEngine(options: StoreEngineOptions) {
     }
 
     const found = await verifyOneTime(sent, product.kind);
-    if (!found.ok) return found;
+    if (!found.ok) return { ...found, productId };
     const { purchase } = found;
     const allowsQuantity = product.kind === "consumable" && product.multiQuantity === true;
     if (purchase.quantity > 1 && !allowsQuantity) {
@@ -343,7 +345,7 @@ export function createStoreEngine(options: StoreEngineOptions) {
     ) {
       log.error("The store did not confirm a purchase, nothing was credited", {
         platform: sent.platform,
-        productId: sent.productId,
+        productId: verified.productId ?? sent.productId,
         reason: verified.reason,
         error: verified.error,
       });
