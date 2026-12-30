@@ -19,7 +19,13 @@ import {
   readAppleNotification,
 } from "./apple-notifications.ts";
 import { catalogProductOf, type ProductCatalog, type ProductKind } from "./catalog.ts";
-import { describeStoreError, failure, httpStatusOf, storeRefusal } from "./errors.ts";
+import {
+  describeStoreError,
+  failure,
+  httpStatusOf,
+  type StoreErrorDetails,
+  storeRefusal,
+} from "./errors.ts";
 import {
   type GooglePlayApi,
   googlePlayApi,
@@ -125,6 +131,17 @@ export type StoreClients = {
   readonly google?: GooglePlayApi | undefined;
 };
 
+// Refusals of everyday use (a restored refund, a cancelled payment, a lapsed subscription, a test
+// purchase) and the two that are logged where they are found. Any other one may be a paying player.
+const QUIET_REFUSALS: ReadonlySet<RefusalReason> = new Set<RefusalReason>([
+  "sandbox_not_accepted",
+  "apple_revoked",
+  "google_not_purchased",
+  "not_active",
+  "unknown_product",
+  "quantity_not_allowed",
+]);
+
 export type PaymentLog = Pick<ReturnType<typeof createFallbackLogger>, "warn" | "error">;
 
 export type StoreEngineOptions = {
@@ -151,7 +168,14 @@ function googleClientOf(
 
 type Verified =
   | { readonly ok: true; readonly purchase: RedeemedPurchase }
-  | { readonly ok: false; readonly status: FailureStatus; readonly reason: RefusalReason };
+  | {
+      readonly ok: false;
+      readonly status: FailureStatus;
+      readonly reason: RefusalReason;
+      readonly error?: StoreErrorDetails | undefined;
+      /** Read from the receipt when the sender named none. */
+      readonly productId?: string | undefined;
+    };
 
 export type StoreEngine = ReturnType<typeof createStoreEngine>;
 
@@ -208,12 +232,12 @@ export function createStoreEngine(options: StoreEngineOptions) {
   // A genuine purchase nobody listed means money was taken for nothing: that has to be seen.
   async function refuseUnknownProduct(sent: NamedPurchase, nowMs: number): Promise<Verified> {
     const oneTime = await verifyOneTime(sent, "consumable");
-    if (
-      !oneTime.ok &&
-      oneTime.reason !== "apple_not_a_one_time_purchase" &&
-      !(await verifySubscription(sent, nowMs)).ok
-    ) {
-      return oneTime;
+    if (!oneTime.ok && oneTime.reason !== "apple_not_a_one_time_purchase") {
+      const subscription = await verifySubscription(sent, nowMs);
+      // Google knows a subscription's token only as a subscription, so that answer is the telling one.
+      if (!subscription.ok) {
+        return oneTime.reason === "google_purchase_unknown" ? subscription : oneTime;
+      }
     }
     log.error("A store purchase of a product that is missing in the catalog was not credited", {
       platform: sent.platform,
@@ -247,7 +271,7 @@ export function createStoreEngine(options: StoreEngineOptions) {
 
     if (product.kind === "subscription") {
       const found = await verifySubscription(sent, nowMs);
-      if (!found.ok) return found;
+      if (!found.ok) return { ...found, productId };
       const { subscription } = found;
       if (!subscription.isActive) {
         // Pending, paused and held subscriptions have their expiry clamped to now; they can resume.
@@ -268,7 +292,7 @@ export function createStoreEngine(options: StoreEngineOptions) {
     }
 
     const found = await verifyOneTime(sent, product.kind);
-    if (!found.ok) return found;
+    if (!found.ok) return { ...found, productId };
     const { purchase } = found;
     const allowsQuantity = product.kind === "consumable" && product.multiQuantity === true;
     if (purchase.quantity > 1 && !allowsQuantity) {
@@ -300,7 +324,7 @@ export function createStoreEngine(options: StoreEngineOptions) {
       } else await google.acknowledgeSubscription(productId, purchaseToken);
       return true;
     } catch (error) {
-      log.warn("Google Play did not take the confirmation of a credited purchase", {
+      log.error("Google Play did not take the confirmation of a credited purchase", {
         productId,
         error: describeStoreError(error),
       });
@@ -313,6 +337,17 @@ export function createStoreEngine(options: StoreEngineOptions) {
     if (!verified.ok && verified.reason === "store_not_configured") {
       log.error("A purchase cannot be checked: the store is not configured", {
         platform: sent.platform,
+      });
+    } else if (
+      !verified.ok &&
+      verified.status === "refused" &&
+      !QUIET_REFUSALS.has(verified.reason)
+    ) {
+      log.error("The store did not confirm a purchase, nothing was credited", {
+        platform: sent.platform,
+        productId: verified.productId ?? sent.productId,
+        reason: verified.reason,
+        error: verified.error,
       });
     }
     return verified;
