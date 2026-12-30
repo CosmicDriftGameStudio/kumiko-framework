@@ -131,7 +131,8 @@ export type AuthMiddlewareOptions = {
   // True for handler QNs declared `tenantlessAnonymous`. Consulted only where
   // an anonymous single `POST /api/write` or `POST /api/query` would otherwise
   // get tenant_required; a hit lets it run as the anonymous visitor under
-  // SYSTEM_TENANT_ID.
+  // SYSTEM_TENANT_ID. Without anonymousAccess it is consulted for
+  // LOGIN_OPTIONS_QUERY alone.
   readonly isTenantlessAnonymousHandler?: IsTenantlessAnonymousHandler;
 };
 
