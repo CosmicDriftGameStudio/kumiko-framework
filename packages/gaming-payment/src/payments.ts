@@ -232,12 +232,12 @@ export function createStoreEngine(options: StoreEngineOptions) {
   // A genuine purchase nobody listed means money was taken for nothing: that has to be seen.
   async function refuseUnknownProduct(sent: NamedPurchase, nowMs: number): Promise<Verified> {
     const oneTime = await verifyOneTime(sent, "consumable");
-    if (
-      !oneTime.ok &&
-      oneTime.reason !== "apple_not_a_one_time_purchase" &&
-      !(await verifySubscription(sent, nowMs)).ok
-    ) {
-      return oneTime;
+    if (!oneTime.ok && oneTime.reason !== "apple_not_a_one_time_purchase") {
+      const subscription = await verifySubscription(sent, nowMs);
+      // Google knows a subscription's token only as a subscription, so that answer is the telling one.
+      if (!subscription.ok) {
+        return oneTime.reason === "google_purchase_unknown" ? subscription : oneTime;
+      }
     }
     log.error("A store purchase of a product that is missing in the catalog was not credited", {
       platform: sent.platform,

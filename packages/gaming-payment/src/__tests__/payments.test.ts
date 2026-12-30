@@ -424,6 +424,29 @@ describe("the catalog", () => {
     });
   });
 
+  test.each([
+    [503, "store_unavailable", "later", []],
+    [410, "google_purchase_unknown", "refused", ["error"]],
+  ] as const)(
+    "an unlisted subscription answers what Google says about it: %d",
+    async (status, reason, outcome, levels) => {
+      const failing = (code: number) => async (): Promise<never> => {
+        throw Object.assign(new Error("google"), { status: code });
+      };
+      const lines: LogLine[] = [];
+      const google = googleApi({
+        getProductPurchase: failing(410),
+        getSubscription: failing(status),
+      });
+      const sent = { ...android, productId: "unlisted" };
+      expect(await redeem(payments(SETTINGS, { google }, lines), sent)).toEqual({
+        status: outcome,
+        reason,
+      });
+      expect(lines.map((line) => line.level)).toEqual([...levels]);
+    },
+  );
+
   test("the credit gets the quantity of a product that allows it", async () => {
     const { google, credit, credited } = ordered();
     await redeem(
