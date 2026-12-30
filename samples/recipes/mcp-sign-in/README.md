@@ -1,4 +1,4 @@
-# MCP sign-in with OAuth
+# MCP server authentication with OAuth example
 
 Claude and Claude Code connect to your app by sending the user to your sign-in page. Nobody
 creates or pastes a token. Other MCP clients need one more option, see [Going live](#going-live).

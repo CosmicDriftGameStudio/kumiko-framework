@@ -7,11 +7,11 @@
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createConfigFeature } from "@cosmicdrift/kumiko-bundled-features/config";
-import { createSeoFeature } from "@cosmicdrift/kumiko-bundled-features/seo";
 import { defineFeature, SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { SAMPLE_PLANS } from "../constants";
 import { renderLanding } from "../feature";
+import { seoFeature } from "../seo.ts";
 
 const LANDING_URL = "https://tasklane.example/";
 
@@ -26,15 +26,11 @@ const landingFeature = defineFeature("landing", (r) => {
   return {};
 });
 
-const seo = createSeoFeature({
-  sitemapEntries: () => [{ loc: LANDING_URL, changefreq: "weekly" }],
-});
-
 let stack: TestStack;
 
 beforeAll(async () => {
   stack = await setupTestStack({
-    features: [createConfigFeature(), landingFeature, seo],
+    features: [createConfigFeature(), landingFeature, seoFeature],
     anonymousAccess: { defaultTenantId: SYSTEM_TENANT_ID },
   });
 });
@@ -54,7 +50,7 @@ describe("apex-landing + seo :: mounted together on one stack", () => {
   });
 
   test("GET /sitemap.xml lists the landing page URL", async () => {
-    const res = await stack.app.request("/sitemap.xml");
+    const res = await stack.app.request(`${LANDING_URL}sitemap.xml`);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("application/xml");
     const xml = await res.text();
@@ -62,9 +58,17 @@ describe("apex-landing + seo :: mounted together on one stack", () => {
   });
 
   test("GET /llms.txt lists the landing page URL", async () => {
-    const res = await stack.app.request("/llms.txt");
+    const res = await stack.app.request(`${LANDING_URL}llms.txt`);
     expect(res.status).toBe(200);
     const text = await res.text();
     expect(text).toContain(LANDING_URL);
+  });
+
+  test("GET /robots.txt allows crawling and points to the sitemap", async () => {
+    const res = await stack.app.request(`${LANDING_URL}robots.txt`);
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).toContain("Disallow:\n"); // empty Disallow allows everything
+    expect(text).toContain(`Sitemap: ${LANDING_URL}sitemap.xml`);
   });
 });

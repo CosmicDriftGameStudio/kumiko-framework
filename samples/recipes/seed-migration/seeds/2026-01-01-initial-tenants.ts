@@ -22,11 +22,11 @@ export default {
 
     await ctx.systemWriteAs("tenant:write:create", {
       name: "Alice Corp",
-      tenantKey: "alice-corp",
+      key: "alice-corp",
     });
     await ctx.systemWriteAs("tenant:write:create", {
       name: "Beta Inc",
-      tenantKey: "beta-inc",
+      key: "beta-inc",
     });
   },
 } satisfies SeedMigration;

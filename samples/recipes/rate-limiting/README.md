@@ -1,4 +1,4 @@
-# Rate Limiting
+# API rate limiting example in three layers
 
 End-to-end rate limiting: L1 global-IP + L2 auth + L3 handler opt-in.
 

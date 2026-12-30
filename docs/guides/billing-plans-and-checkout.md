@@ -6,7 +6,70 @@ evidence: "packages/bundled-features/src/subscription-paddle/feature.ts, constan
 
 # Billing: plans, Paddle, one-off packs and the plan switch
 
-`billing-foundation` shows the plan cards, starts checkouts and turns provider webhooks into tier state. The provider plugins are `subscription-stripe`, `subscription-mollie` and `subscription-paddle`. This guide covers the parts added in October 2026: Paddle as merchant of record, one-off packs, the gross plan switch preview and the plan card note. Consent and cancellation are in [Billing consumer protection](billing-consumer-protection.md).
+Map each price of your payment provider to a plan. Checkout, webhooks and the plan cards follow from that:
+
+```ts illustration source="samples/recipes/compose-stacks/src/app.ts"
+import { createConfigFeature } from "@cosmicdrift/kumiko-bundled-features/config";
+import { createSecretsFeature } from "@cosmicdrift/kumiko-bundled-features/secrets";
+import { createTenantFeature } from "@cosmicdrift/kumiko-bundled-features/tenant";
+import { createUserFeature } from "@cosmicdrift/kumiko-bundled-features/user";
+import {
+  composeAuthStack,
+  composeGdprStack,
+  composeSaasStack,
+  composeSecurityStack,
+} from "@cosmicdrift/kumiko-dev-server/compose-stacks";
+import type { RunProdAppOptions } from "@cosmicdrift/kumiko-server-runtime";
+
+export const PRO_PRICE_ID = "price_pro_monthly";
+
+export function appFeatures(): RunProdAppOptions["features"] {
+  return [
+    createConfigFeature(),
+    createSecretsFeature(),
+    createUserFeature(),
+    createTenantFeature(),
+    ...composeAuthStack(),
+    ...composeSecurityStack(),
+    ...composeGdprStack({ tenantLifecycle: true }),
+    ...composeSaasStack({
+      billing: "stripe",
+      tiers: {
+        defaultTier: "free",
+        tierMap: {
+          free: { features: [], caps: { seats: 1 } },
+          pro: { features: [], caps: { seats: 25 } },
+        },
+      },
+    }),
+  ];
+}
+
+type StackBootOptions = Pick<RunProdAppOptions, "kmsMode" | "billing">;
+
+export function bootOptions(): StackBootOptions {
+  return {
+    kmsMode: "required",
+    billing: { stripe: { priceToTier: { [PRO_PRICE_ID]: "pro" } }, defaultTier: "free" },
+  };
+}
+```
+
+Pass both to the server: `await runProdApp({ features: appFeatures(), ...bootOptions() });`. `price_pro_monthly` stands for your price id from Stripe.
+
+![Plan cards Free, Starter at 9 euros and Pro at 19 euros per month, each with the note plus VAT, and an Enterprise contact card](/screenshots/billing/plan-cards-price-note.png)
+
+The `billing` option takes Stripe or Paddle; Mollie is mounted as a feature with `createSubscriptionMollieFeature`. Until you switch `billingLive` on, no checkout starts, so you can deploy before you sell.
+
+| I want to… | Section |
+| --- | --- |
+| choose a payment provider | [Providers](#providers-and-what-they-support) |
+| let Paddle handle invoices and VAT | [Paddle](#paddle) |
+| show prices and a contact card | [Plan cards](#plan-cards) |
+| let customers switch the plan | [Plan switch](#plan-switch-with-gross-amounts) |
+| charge per seat or unit | [Quantity positions](#quantity-positions-stripe) |
+| sell credits once | [One-off packs](#one-off-packs) |
+| sell to consumers in the EU | [Billing consumer protection](billing-consumer-protection.md) |
 
 ## Providers and what they support
 
@@ -23,11 +86,11 @@ What each plugin hands to `billing-foundation`, read from the plugin objects in 
 | Live price lookup and subscription sync | yes | - | yes |
 | Merchant of record | - | - | yes, Paddle issues invoice and VAT |
 
-The sections below cover the October 2026 additions. Only the Paddle mount is shown in full; Stripe and Mollie mount through `createSubscriptionStripeFeature` and `createSubscriptionMollieFeature`.
+Only the Paddle mount is shown in full; Stripe and Mollie mount through `createSubscriptionStripeFeature` and `createSubscriptionMollieFeature`.
 
 ## Paddle
 
-Paddle replaces Dodo Payments: `subscription-dodo` is removed in the first release after 0.393.0. Paddle sells to the customer in its own name and issues the invoice and the VAT. Mount it through the boot option:
+Paddle sells to the customer in its own name and issues the invoice and the VAT. Mount it through the boot option:
 
 ```ts illustration
 await runProdApp({
@@ -36,6 +99,7 @@ await runProdApp({
       priceToTier: { [env.PADDLE_PRICE_PRO]: "pro", [env.PADDLE_PRICE_TEAM]: "team" },
       oneOffPriceIds: [env.PADDLE_PRICE_CREDITS_100],
     },
+    defaultTier: "free",
   },
 });
 ```
@@ -52,11 +116,7 @@ await runProdApp({
 
 All of them are runtime config, so keys rotate and production goes live without a redeploy. Paddle.js can send any `customData` from the browser, so a webhook counts only for a checkout the server opened itself: billing-foundation records every checkout in a ledger and ignores payments and new subscriptions for transactions it does not list.
 
-Coming from Dodo: replace `createSubscriptionDodoFeature` with `createSubscriptionPaddleFeature` (or `billing.dodo` with `billing.paddle`), the `DODO_PAYMENTS_*` env vars with the Paddle ones, and create the prices again in the Paddle catalog. Subscription prices need quantity minimum and maximum 1. Existing Dodo subscriptions are not migrated; a subscription stays with the provider stored on it.
-
 ## Plan cards
-
-![Plan cards Free, Starter at 9 euros and Pro at 19 euros per month, each with the note plus VAT, and an Enterprise contact card](/screenshots/billing/plan-cards-price-note.png)
 
 `catalog.priceNoteKey` puts a small note under every price. Use it when the catalog prices are net:
 
@@ -157,3 +217,7 @@ r.job({
 ```
 
 The card then shows the counter only. The limit is not sent to the client at all; enforcement stays with `cap-counter`. To show selected caps on a dashboard, use the cap cards panel with `capKeys`; see the screen layout reference.
+
+## Coming from Dodo
+
+`subscription-dodo` was removed after 0.393.0. Replace `createSubscriptionDodoFeature` with `createSubscriptionPaddleFeature` (or `billing.dodo` with `billing.paddle`), the `DODO_PAYMENTS_*` env vars with the Paddle ones, and create the prices again in the Paddle catalog. Subscription prices need quantity minimum and maximum 1. Existing Dodo subscriptions are not migrated; a subscription stays with the provider stored on it.

@@ -10,17 +10,18 @@ evidence: "kumiko-framework#4239; packages/bundled-features/src/channel-whatsapp
 
 ## Setup
 
-```ts illustration
-import {
-  createChannelWhatsappFeature,
-  createWhatsappWebhookRoutes,
-} from "@cosmicdrift/kumiko-bundled-features/channel-whatsapp";
-
-const whatsapp = createChannelWhatsappFeature();
-// extraRoutes: [...createWhatsappWebhookRoutes()]
+```ts illustration source="samples/recipes/whatsapp-channel/src/feature.ts#whatsapp-setup"
+// An app passes no options; the test passes a stand-in for Meta as `transport`.
+export const createWhatsappSetup = (options: ChannelWhatsappOptions = {}) => ({
+  feature: createChannelWhatsappFeature(options),
+  extraRoutes: createWhatsappWebhookRoutes(),
+  client: createWhatsappClient(options),
+});
 ```
 
-The feature requires `secrets`. The tenant stores three secrets: `channel-whatsapp:secret:access-token` (system-user token, sends messages and loads media), `channel-whatsapp:secret:app-secret` (signs the webhooks) and `channel-whatsapp:secret:verify-token` (answers the subscription handshake).
+All three imports come from `@cosmicdrift/kumiko-bundled-features/channel-whatsapp`. Mount `feature`, pass `extraRoutes` to your server and call `client` from your own handlers. The [WhatsApp sample](../../samples/recipes/whatsapp-channel/) does this and answers a message.
+
+The feature requires `secrets` and `tenant-lifecycle`. The tenant stores three secrets: `channel-whatsapp:secret:access-token` (system-user token, sends messages and loads media), `channel-whatsapp:secret:app-secret` (signs the webhooks) and `channel-whatsapp:secret:verify-token` (answers the subscription handshake).
 
 In the Meta app, subscribe the webhook to `https://<host>/api/channel-whatsapp/webhook/<tenantId>` (`createWhatsappWebhookRoutes({ path })` overrides the path, which must contain `:tenantId`).
 

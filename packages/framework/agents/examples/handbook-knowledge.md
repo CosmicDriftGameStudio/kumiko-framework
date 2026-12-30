@@ -17,6 +17,7 @@ handbook text.
 
 - **Feature** — `createHandbookKnowledgeFeature({ pages, access, publicPath })`.
   No entity, no migration; `access` decides which roles see the tools.
+- **readerAccess** — roles for the people-facing catalog and page-html; defaults to `access`.
 - **list-pages** — catalog of id, kind, title and questions in the caller's language.
 - **read-page** — one page body; the language falls back to the handbook's default
   language, long pages are cut with a visible notice, unknown ids are `not_found`.
@@ -98,6 +99,13 @@ describe("handbook-knowledge recipe", () => {
     expect(catalog.reportScreen).toBe("helpdesk:screen:report");
   });
 
+  test("a reader opens the catalog but not the AI tools", async () => {
+    const reader = createTestUser({ roles: ["Reader"] });
+    await stack.http.queryOk(CATALOG, {}, reader);
+    const error = await stack.http.queryErr(LIST_PAGES, {}, reader);
+    expect(error.code).toBe("access_denied");
+  });
+
   test("page-html returns the full body with handbook links and GFM tables rendered", async () => {
     const page = await queryIn<{ bodyHtml: string }>(PAGE_HTML, { id: "prozess-add-tenant" }, "en");
     expect(page.bodyHtml).toContain('href="#handbook:lease-detail"');
@@ -110,6 +118,7 @@ describe("handbook-knowledge recipe", () => {
 
 ```ts
 import { createHandbookKnowledgeFeature } from "@cosmicdrift/kumiko-bundled-features/handbook-knowledge";
+import { HelpdeskScreens } from "@cosmicdrift/kumiko-bundled-features/helpdesk";
 
 // In an app this object is the output of `kumiko handbuch knowledge <config> --out <file>`.
 const handbook = {
@@ -147,13 +156,14 @@ const handbook = {
   },
 };
 
+// #region mount
 export const handbookKnowledgeFeature = createHandbookKnowledgeFeature({
-  pages: handbook,
-  access: { roles: ["User"] },
-  publicPath: "/handbuch",
-  // i18n keys the app translates; the guides screen shows them as search chips.
-  exampleSearches: ["handbook.example.add-tenant"],
-  // Guides get a report button that opens this screen with the guide as `page`.
-  reportScreen: "helpdesk:screen:report",
+  pages: handbook, // the JSON from `kumiko handbuch knowledge`
+  access: { roles: ["User"] }, // gates the AI tools
+  readerAccess: { roles: ["User", "Reader"] }, // gates catalog, page HTML and the guides screen
+  publicPath: "/handbuch", // links of the public handbook
+  exampleSearches: ["handbook.example.add-tenant"], // i18n keys, you write the texts
+  reportScreen: HelpdeskScreens.report, // enables the report buttons
 });
+// #endregion mount
 ```

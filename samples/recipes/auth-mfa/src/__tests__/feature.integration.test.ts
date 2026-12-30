@@ -33,24 +33,20 @@ import {
 import {
   AuthMfaHandlers,
   base32Decode,
-  createAuthMfaFeature,
   currentTotpCode,
   mfaStatusCheckerFromFeature,
 } from "../feature";
+import { mfaFeatureFromEnv } from "../mount.ts";
 
 const TENANT: TenantId = testTenantId(1);
-const SETUP_TOKEN_SECRET = "test-mfa-setup-secret-at-least-32-bytes-long!!";
-const CHALLENGE_TOKEN_SECRET = "test-mfa-challenge-secret-at-least-32-bytes!!";
 
 let stack: TestStack;
 
 beforeAll(async () => {
   configureEntityFieldEncryption(createTestEnvelopeCipher());
 
-  const mfaFeature = createAuthMfaFeature({
-    setupTokenSecret: SETUP_TOKEN_SECRET,
-    challengeTokenSecret: CHALLENGE_TOKEN_SECRET,
-    issuer: "Kumiko Sample",
+  const mfaFeature = mfaFeatureFromEnv({
+    JWT_SECRET: "test-jwt-secret-at-least-32-bytes-long!!!!",
   });
 
   stack = await setupTestStack({
@@ -114,6 +110,7 @@ describe("auth-mfa sample wiring", () => {
       { accountLabel: "mfa@example.com" },
       user,
     );
+    expect(start.otpauthUri).toContain("issuer=Your+App");
     const secretParam = new URLSearchParams(start.otpauthUri.split("?")[1]).get("secret") ?? "";
     const secret = base32Decode(secretParam);
     await stack.http.writeOk(

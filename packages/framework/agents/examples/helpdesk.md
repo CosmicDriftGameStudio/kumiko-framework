@@ -54,7 +54,7 @@ bun test --config=bunfig.integration.toml samples/recipes/helpdesk
 
 1. Mount `createHelpdeskFeature({ appName })` plus delivery, a mail channel, `user-data-rights`,
    `files` with a file provider, `notes-history` and `config`.
-2. Run `kumiko schema generate` (new tables, plus the delivery `idempotency_key` column).
+2. Run `bunx kumiko-schema generate` (new tables, plus the delivery `idempotency_key` column).
 3. SystemAdmins set `helpdesk:config:reply-to` in the admin.
 4. Embed `/helpdesk/client.js` on the website; the form is yours. The client posts to the
    relative paths `/api/query` and `/api/write` without cookies, so the page has to share the

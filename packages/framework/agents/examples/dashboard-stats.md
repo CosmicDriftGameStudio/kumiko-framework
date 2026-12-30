@@ -6,7 +6,7 @@ Key figures on a dashboard: stat panels backed by one counting query.
 
 ## README
 
-# Dashboard stats
+# Admin dashboard stats example
 
 Key figures on a dashboard. This recipe ships a `ticket` entity, one query
 handler that returns the figures as a flat object, and a `dashboard` screen

@@ -1,4 +1,4 @@
-# Event Sourcing Showcase
+# Event sourcing projections in TypeScript
 
 Production-pattern sample showing every Sprint-E Marten-gold-standard
 API in one feature. Serves as a reference for all the ES building

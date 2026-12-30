@@ -47,6 +47,14 @@ function titleLink(row: { readonly title: string; readonly link: string }): stri
   return `[${row.title}](${DOCS_ORIGIN}${row.link})`;
 }
 
+function howToCell(row: FeatureRow | EnterpriseRow): string {
+  const own = (section: string) => (row.link.startsWith(`/en/${section}/`) ? row.link : undefined);
+  const links = { Guide: row.guide ?? own("guides"), Example: row.example ?? own("samples") };
+  return Object.entries(links)
+    .flatMap(([label, path]) => (path === undefined ? [] : [`[${label}](${DOCS_ORIGIN}${path})`]))
+    .join(" · ");
+}
+
 function importOf(feature: string): { path: string; exportName: string | undefined } {
   const constructor = FEATURE_CONSTRUCTORS[feature];
   const path =
@@ -107,15 +115,17 @@ function overviewTable(repoRoot: string): string {
       "",
       "",
       "",
+      "",
     ],
     ...section.rows.map((row) => [
       titleLink(row),
       row.short,
       row.ui ?? uiCell(repoRoot, row),
       row.extrasNote ?? (row.extras.map((id) => EXTRAS[id].label).join(", ") || "—"),
+      howToCell(row),
     ]),
   ]);
-  return table(["Feature", "In short", "UI", "Extras"], rows);
+  return table(["Feature", "In short", "UI", "Extras", "How-to"], rows);
 }
 
 function packagesTable(): string {
@@ -150,6 +160,7 @@ export function renderPage(repoRoot: string): string {
     `${FEATURE_COUNT} MIT features in ${GROUPS.length} groups · ${ENTERPRISE.length} more with Enterprise. Every app runs on ${BASE}; "Extras" names only what a feature needs on top.`,
     `In every app: ${EVERY_APP}, a history of every change. [More](#built-into-every-app) · [What Kumiko leaves to you](${DOCS_ORIGIN}/en/concepts/limits-and-non-goals/)`,
     jumps.join(" · "),
+    `**How-to** opens a step-by-step guide or a tested example. Everything else you can do with Kumiko: [All guides](${DOCS_ORIGIN}/en/guides/).`,
     `UI: **screens** = ready-made screens · **parts** = pieces for your own screens · **code only** = no UI, you call it from code · ${FOOTNOTE_MARK} opens on the web in the native app.`,
     overviewTable(repoRoot),
     `Native iOS and Android screens: [Native coverage](${DOCS_ORIGIN}/en/concepts/native-coverage/)`,

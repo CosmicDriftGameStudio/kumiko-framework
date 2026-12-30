@@ -6,7 +6,7 @@ r.screen() + r.nav() — entityList/entityEdit/custom screens, cross-feature nav
 
 ## README
 
-# Screens Nav
+# App screens and navigation example
 
 Register screens and navigation.
 

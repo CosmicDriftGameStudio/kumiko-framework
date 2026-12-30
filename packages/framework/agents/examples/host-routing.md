@@ -6,7 +6,7 @@ createHostRoutingFeature + createHostDispatch — tenant per subdomain, per-host
 
 ## README
 
-# Host Routing
+# Subdomain per tenant routing example
 
 Tenant per subdomain with one options object for the API and the HTML pages.
 

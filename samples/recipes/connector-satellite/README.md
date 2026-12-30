@@ -1,4 +1,4 @@
-# Recipe: connector-satellite
+# Device flow file upload agent example
 
 A program on a customer's own machine (the satellite) delivers files into the app without a
 user session. It pairs once through the OAuth device flow and then uses a revocable device

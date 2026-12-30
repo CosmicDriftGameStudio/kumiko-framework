@@ -4,6 +4,37 @@ Sample app showing how a Kumiko app wires **tier-engine** + **cap-counter** + **
 
 The sample doubles as **living documentation** for the pattern: read the code top-to-bottom and you've understood the cap engine.
 
+## Start
+
+You see the tenant settings of a newsletter app with a send limit per plan.
+
+From the repo root:
+
+```bash
+bun install
+docker compose up -d --wait postgres redis
+cd samples/apps/cap-billing-demo
+bun run dev
+```
+
+Open <http://localhost:4290>. Sign in as `admin@cap-demo.local` with password `changeme`.
+
+Port 15432 or 16379 already taken? Start the containers on other ports and tell the app where they are:
+
+```bash
+KUMIKO_PG_PORT=25432 KUMIKO_REDIS_PORT=26379 docker compose up -d --wait postgres redis
+export TEST_DATABASE_URL=postgresql://kumiko:kumiko@localhost:25432/kumiko_test
+export REDIS_URL=redis://localhost:26379
+```
+
+Things to try first:
+
+- Open Newsletter, pick a plan and save.
+- Open Email sending to see the mail settings.
+- Run the test from [Demo story as a test](#demo-story-as-a-test) to watch the limits warn and block.
+
+You need no Stripe or Mollie account. Without one, checkout and payments are not available, and the demo sends no real email.
+
 ## What the demo does
 
 A tiny newsletter app with two tiers:
@@ -16,6 +47,12 @@ A tiny newsletter app with two tiers:
 Mails land in an **in-memory transport** (`mail-transport-inmemory`).
 There's no real SMTP server — perfect for the demo, no Mailpit/Mailcrab
 needed. The inbox is read via a helper function.
+
+Sent mails land in `getInbox(tenantId)` from
+`@cosmicdrift/kumiko-bundled-features/mail-transport-inmemory`. There is no HTTP
+endpoint for it, because the sample shows the architecture and not an inbox screen.
+To make it clickable, add a small `r.queryHandler({ name: "inbox:list", ... })` that
+returns `getInbox(ctx.user.tenantId)`. That is about 20 lines.
 
 ## Architecture in 4 layers
 
@@ -60,8 +97,10 @@ needed. The inbox is read via a helper function.
 
 The most thorough doc for the demo is the integration test itself:
 
+From the repo root, with the containers running:
+
 ```bash
-bun test
+bun --config=bunfig.integration.toml test samples/apps/cap-billing-demo
 ```
 
 `src/__tests__/cap-billing-demo.integration.test.ts` boots the full
@@ -77,34 +116,6 @@ dispatcher + DB and proves step by step:
   above the new hard limit.
 
 Read the test file top-to-bottom — it's written as a living doc.
-
-## Run locally
-
-```bash
-bun kumiko dev      # Postgres + Redis
-bun install
-cd samples/apps/cap-billing-demo
-bun dev             # → http://localhost:4290
-```
-
-| Login    | Value                   |
-| -------- | ----------------------- |
-| URL      | `http://localhost:4290` |
-| Email    | `admin@cap-demo.local`  |
-| Password | `changeme`              |
-| Tenant   | "Cap-Billing-Demo"      |
-
-In the browser, use the Designer/Admin UI to set the config key
-`newsletter:config:tier` to `"free"` or `"pro"` and trigger the
-`newsletter:write:send` handler. The "sent" mails land in
-`getInbox(tenantId)` from
-`@cosmicdrift/kumiko-bundled-features/mail-transport-inmemory` —
-there's no HTTP endpoint for it because the sample shows the
-architecture, not an inbox UI.
-
-If you want clickable: write a small `r.queryHandler({ name: "inbox:list", … })`
-that returns `getInbox(ctx.user.tenantId)`. ~20 LOC, deliberately
-omitted to keep the focus on cap+tier.
 
 ## How do I port this to a real app?
 

@@ -1,0 +1,12 @@
+{
+  "name": "@cosmicdrift/kumiko-sample-mail-feedback",
+  "description": "Mail feedback from Scaleway: a missing mailbox is recorded and the address gets no more mail.",
+  "private": true,
+  "dependencies": {
+    "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+    "@cosmicdrift/kumiko-framework": "workspace:*"
+  },
+  "devDependencies": {
+    "@cosmicdrift/kumiko-testing": "workspace:*"
+  }
+}

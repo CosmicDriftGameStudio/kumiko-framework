@@ -6,7 +6,7 @@ API documentation for personal access tokens: recorded examples, kumiko api-docs
 
 ## README
 
-# API docs
+# Generate API documentation from your app
 
 API documentation for personal access tokens, generated from the app itself. A ticketing
 feature exposes its ticket handlers through token scopes; `kumiko api-docs` turns the
@@ -97,10 +97,6 @@ export default defineAppConfig({
     appName: "Helpdesk",
     baseUrl: "https://ticketing.example.com",
     locales: ["en", "de"],
-    planNote: {
-      en: "API tokens are included in every Helpdesk plan.",
-      de: "API-Tokens sind in jedem Helpdesk-Tarif enthalten.",
-    },
     // The sample ships no webhook sender, so its text cannot promise signing or retries.
     webhookDelivery: {
       en: "Webhook deliveries come from the delivery service your Helpdesk operator runs. Ask the operator how deliveries are signed and how often a failed one is retried. Answer within a few seconds and treat repeated deliveries of the same event as one.",
@@ -756,6 +752,7 @@ export const ticketingFeature = defineFeature("ticketing", (r) => {
 
 export const PAT_RATE_LIMIT = { maxRequests: 60, windowMs: 60_000 } as const;
 
+// #region pat-scopes
 export function patFeature() {
   return createPersonalAccessTokensFeature({
     scopes: {
@@ -776,4 +773,5 @@ export function patFeature() {
     kinds: ["mcp", "api"],
   });
 }
+// #endregion pat-scopes
 ```

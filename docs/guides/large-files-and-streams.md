@@ -14,18 +14,52 @@ All names below are exported from `@cosmicdrift/kumiko-framework/files`.
 
 `createFileRefFromStream(ctx, input)` takes the same input as `createFileRefFromBytes`, with `stream: ReadableStream<Uint8Array>` instead of `data`. It validates, writes through the provider's `writeStream`, creates the file reference and returns `WriteResult<CreatedFileRef>`.
 
-```ts illustration
-const created = await createFileRefFromStream(ctx, {
-  fileName: "season-export.zip",
-  mimeType: "application/zip",
-  stream: exportStream, // ReadableStream<Uint8Array>
-  maxSize: 2 * 1024 * 1024 * 1024,
-  backup: false,
-  keyCategory: "export",
+```ts illustration source="samples/recipes/large-files-and-streams/src/feature.ts#zip-export"
+type ExportDocument = { readonly name: string; readonly text: string };
+
+async function* entriesOf(documents: readonly ExportDocument[]): AsyncIterable<ZipEntry> {
+  for (const document of documents) {
+    // A real app opens a stored file here.
+    yield { path: document.name, open: async () => new Blob([document.text]).stream() };
+  }
+}
+
+function toReadableStream(source: AsyncIterable<Uint8Array>): ReadableStream<Uint8Array> {
+  const chunks = source[Symbol.asyncIterator]();
+  return new ReadableStream({
+    async pull(controller) {
+      const { done, value } = await chunks.next();
+      if (done) controller.close();
+      else controller.enqueue(value);
+    },
+    async cancel() {
+      await chunks.return?.();
+    },
+  });
+}
+
+export const documentExportFeature = defineFeature("document-export", (r) => {
+  r.writeHandler({
+    name: "zip",
+    schema: z.object({
+      // No slashes and no leading dot: the name becomes a path inside the archive.
+      documents: z.array(z.object({ name: z.string().regex(/^\w[\w .-]*$/), text: z.string() })),
+    }),
+    access: { roles: ["User"] },
+    handler: (event, ctx) =>
+      createFileRefFromStream(ctx, {
+        fileName: "export.zip",
+        mimeType: "application/zip",
+        stream: toReadableStream(createZipStream(entriesOf(event.payload.documents))),
+        maxSize: 10 * 1024 * 1024,
+        backup: false,
+        keyCategory: "export",
+      }),
+  });
 });
-if (!created.isSuccess) return created;
-const { id, size, contentSha256 } = created.data;
 ```
+
+The handler above is [`samples/recipes/large-files-and-streams`](../../samples/recipes/large-files-and-streams): it feeds a ZIP (see [Stream a ZIP](#stream-a-zip)) into a file, and its test downloads the result. The handler returns the `WriteResult`, so `id`, `size` and `contentSha256` reach the caller.
 
 - Size and SHA-256 are counted while writing. The upload ledger tracks the bytes through `ctx.services.files.writeUploadStream(key, source, mimeType)`.
 - `maxSize` is enforced during the write. A stream over the limit fails with `file_too_large`, and the partial bytes are removed.

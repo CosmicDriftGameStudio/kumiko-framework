@@ -6,7 +6,7 @@ Exports an audit table as a PDF: a write handler renders rows with renderTablePd
 
 ## README
 
-# PDF Audit Export
+# Export an audit log as PDF example
 
 A write handler exports tenant data as a PDF and keeps it as a FileRef.
 

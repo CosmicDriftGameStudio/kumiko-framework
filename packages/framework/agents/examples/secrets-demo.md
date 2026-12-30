@@ -6,7 +6,7 @@ Tenant-owned secrets with envelope encryption, DEK cache, and KEK rotation.
 
 ## README
 
-# Secrets Demo
+# Encrypted secrets with key rotation example
 
 Tenant-owned secrets with envelope encryption, DEK cache, and KEK rotation.
 

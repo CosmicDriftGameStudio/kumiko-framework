@@ -6,6 +6,66 @@ evidence: "packages/bundled-features/src/letter-foundation/constants.ts, send-le
 
 # Letters: sending PDFs by post
 
+`sendLetter` posts a PDF as a paper letter, after a person has approved the price.
+
+## Start in four steps
+
+1. Mount the foundation, the simulator and, for production, the print service. They need `config`,
+   `files`, `cap-counter`, `secrets` and `tenant-lifecycle`.
+
+   ```ts illustration source="samples/recipes/letter-foundation/src/mount.ts"
+   import { createLetterFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/letter-foundation";
+   import { createLetterProviderInMemoryFeature } from "@cosmicdrift/kumiko-bundled-features/letter-provider-inmemory";
+   import { createLetterProviderLetterXpressFeature } from "@cosmicdrift/kumiko-bundled-features/letter-provider-letterxpress";
+
+   export const letterFeatures = [
+     createLetterFoundationFeature(),
+     createLetterProviderInMemoryFeature(), // the simulator
+     createLetterProviderLetterXpressFeature(), // production
+   ];
+   ```
+
+2. Call `sendLetter` from your own write handler, for example where a statement is finished. Your
+   feature declares `r.requires({ features: ["letter-foundation"] })`.
+
+   ```ts illustration
+   import { sendLetter } from "@cosmicdrift/kumiko-bundled-features/letter-foundation";
+
+   // inside the handler
+   return sendLetter(ctx, {
+     fileRefIds: [fileRefId],
+     expectedRecipient: recipient,
+     shippingMode: "standard",
+     color: false,
+     duplex: true,
+     formRequirement: "formfrei",
+     idempotencyKey: `statement:${statementId}:${recipientId}`,
+     source: { entityType: "statement", entityId: statementId },
+   });
+   ```
+
+3. Show the letters of a record with the `list` query and let an approver open the preview and approve.
+4. Try it on a development system. Give yourself the role `LetterApprover` and set a monthly budget,
+   which is 0 by default ([operator steps](#before-the-first-real-letter)). The simulator plays the print
+   service, so you see the whole path without a letter being printed.
+
+The PDFs you send are read from the app's file storage. In production that needs an S3 bucket
+(`createFileProviderS3Feature()`), because the in-memory file provider loses its files on restart.
+
+The API reference is the [feature README](../../packages/bundled-features/src/letter-foundation/README.md).
+A tested example is [`samples/recipes/letter-foundation`](../../samples/recipes/letter-foundation/).
+
+| I want to… | Section |
+| --- | --- |
+| understand the flow | [In plain words](#in-plain-words) · [How a letter travels](#how-a-letter-travels) |
+| know who does what | [Who does what](#who-does-what) |
+| know the price and budget | [What a letter costs](#what-a-letter-costs) |
+| build the send dialog | [For app developers](#for-app-developers) |
+| avoid printing twice | [One letter per recipient](#one-letter-per-recipient) |
+| set up live sending | [For operators](#for-operators) |
+| fix a stuck letter | [When a letter is stuck](#when-a-letter-is-stuck) |
+| know the limits | [Limits to know](#limits-to-know) |
+
 ## In plain words
 
 ![Your app hands over PDF and address, a person approves the price, a print service prints and posts the letter, the app shows "sent". Monthly budget per customer; test systems use a simulator.](/diagrams/letters-flow-en.svg)
@@ -38,32 +98,6 @@ the approval of the next letter is refused and the letter keeps waiting; an appr
 in the next month or after the operator raised the budget. What was actually sent is counted per
 customer (letters, sheets, pages, net cost), so the operator can bill it on.
 
-## Start in four steps
-
-1. Mount `createLetterFoundationFeature()`, `createLetterProviderLetterXpressFeature()` for production
-   and `createLetterProviderInMemoryFeature()` as the simulator.
-2. Call `sendLetter` from your own write handler, for example where a statement is finished:
-
-   ```ts illustration
-   return sendLetter(ctx, {
-     fileRefIds: [fileRefId],
-     expectedRecipient: recipient,
-     shippingMode: "standard",
-     color: false,
-     duplex: true,
-     formRequirement: "formfrei",
-     idempotencyKey: `statement:${statementId}:${recipientId}`,
-     source: { entityType: "statement", entityId: statementId },
-   });
-   ```
-
-3. Show the letters of a record with the `list` query and let an approver open the preview and approve.
-4. Try it on a development system. The simulator plays the print service, so you see the whole path
-   without a letter being printed.
-
-The API reference is the [feature README](../../packages/bundled-features/src/letter-foundation/README.md).
-A tested example is [`samples/recipes/letter-foundation`](../../samples/recipes/letter-foundation/).
-
 ## How a letter travels
 
 1. The app calls `sendLetter` with file refs, an address, the shipping mode and the envelope. The letter
@@ -88,7 +122,7 @@ and only while the price fits the monthly limit.
 Shipping modes and envelopes differ between providers. Read the capabilities and build the dialog from
 them:
 
-```ts illustration
+```ts illustration source="samples/recipes/letter-foundation/src/feature.ts#capabilities"
 const selected = await selectLetterProviderOrFailure(ctx);
 if (!selected.isSuccess) return selected;
 const { capabilities } = selected.data.plugin;
@@ -159,8 +193,7 @@ boots. Users get the error `letter_provider_not_configured` in the preview and o
 approved before stay in `approved`. Once the switch is on, the poll job asks for their handover again, at
 the earliest 30 minutes plus the hold time after the approval. A letter that could not be handed over for
 two hours past its hold time fails with `handover-stalled`.
-A production system never simulates: to try letters on a staging system, boot it without
-`NODE_ENV=production`.
+A production system never simulates.
 
 A letter belongs to the provider it was approved with. After a change of the switch or of the mounted
 providers the poll leaves the other provider's letters alone, `cancel` and `resolve-unknown` with a `providerJobId`

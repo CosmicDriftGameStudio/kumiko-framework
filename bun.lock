@@ -654,6 +654,9 @@
         "@cosmicdrift/kumiko-dev-server": "workspace:*",
         "@cosmicdrift/kumiko-framework": "workspace:*",
         "@cosmicdrift/kumiko-locale-de": "workspace:*",
+        "@cosmicdrift/kumiko-renderer": "workspace:*",
+        "react": "^19.3.1",
+        "react-dom": "^19.3.1",
         "zod": "^4.6.7",
       },
       "devDependencies": {
@@ -772,6 +775,9 @@
         "@cosmicdrift/kumiko-dev-server": "workspace:*",
         "@cosmicdrift/kumiko-framework": "workspace:*",
         "@cosmicdrift/kumiko-locale-de": "workspace:*",
+        "@cosmicdrift/kumiko-renderer": "workspace:*",
+        "react": "^19.3.1",
+        "react-dom": "^19.3.1",
         "zod": "^4.6.7",
       },
       "devDependencies": {
@@ -833,6 +839,21 @@
       },
       "devDependencies": {
         "@playwright/test": "^1.66.0",
+      },
+    },
+    "samples/recipes/ai-step": {
+      "name": "@cosmicdrift/kumiko-sample-ai-step",
+      "dependencies": {
+        "@cosmicdrift/kumiko-ai-foundation": "workspace:*",
+        "@cosmicdrift/kumiko-ai-pipeline": "workspace:*",
+        "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+        "@cosmicdrift/kumiko-framework": "workspace:*",
+        "@cosmicdrift/kumiko-prompt-store": "workspace:*",
+        "zod": "^4.6.7",
+      },
+      "devDependencies": {
+        "@cosmicdrift/kumiko-dev-server": "workspace:*",
+        "@cosmicdrift/kumiko-testing": "workspace:*",
       },
     },
     "samples/recipes/ai-triage": {
@@ -962,6 +983,16 @@
         "@cosmicdrift/kumiko-testing": "workspace:*",
       },
     },
+    "samples/recipes/billing-consumer-protection": {
+      "name": "@cosmicdrift/kumiko-sample-billing-consumer-protection",
+      "dependencies": {
+        "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+        "@cosmicdrift/kumiko-framework": "workspace:*",
+      },
+      "devDependencies": {
+        "@cosmicdrift/kumiko-testing": "workspace:*",
+      },
+    },
     "samples/recipes/boot-check": {
       "name": "@cosmicdrift/kumiko-sample-boot-check",
       "dependencies": {
@@ -1009,6 +1040,17 @@
     },
     "samples/recipes/connector-satellite": {
       "name": "@cosmicdrift/kumiko-sample-connector-satellite",
+      "dependencies": {
+        "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+        "@cosmicdrift/kumiko-framework": "workspace:*",
+        "@cosmicdrift/kumiko-server-runtime": "workspace:*",
+      },
+      "devDependencies": {
+        "@cosmicdrift/kumiko-testing": "workspace:*",
+      },
+    },
+    "samples/recipes/content-collections": {
+      "name": "@cosmicdrift/kumiko-sample-content-collections",
       "dependencies": {
         "@cosmicdrift/kumiko-bundled-features": "workspace:*",
         "@cosmicdrift/kumiko-framework": "workspace:*",
@@ -1067,6 +1109,7 @@
       "name": "@cosmicdrift/kumiko-sample-custom-handlers",
       "dependencies": {
         "@cosmicdrift/kumiko-framework": "workspace:*",
+        "@cosmicdrift/kumiko-types": "workspace:*",
       },
       "devDependencies": {
         "@cosmicdrift/kumiko-testing": "workspace:*",
@@ -1328,6 +1371,7 @@
       "dependencies": {
         "@cosmicdrift/kumiko-bundled-features": "workspace:*",
         "@cosmicdrift/kumiko-framework": "workspace:*",
+        "@cosmicdrift/kumiko-server-runtime": "workspace:*",
       },
       "devDependencies": {
         "@cosmicdrift/kumiko-testing": "workspace:*",
@@ -1343,8 +1387,27 @@
         "@cosmicdrift/kumiko-testing": "workspace:*",
       },
     },
+    "samples/recipes/keys-from-key-manager": {
+      "name": "@cosmicdrift/kumiko-sample-keys-from-key-manager",
+      "dependencies": {
+        "@cosmicdrift/kumiko-framework": "workspace:*",
+        "zod": "^4.6.7",
+      },
+      "devDependencies": {
+        "@cosmicdrift/kumiko-testing": "workspace:*",
+      },
+    },
     "samples/recipes/lane-routing": {
       "name": "@cosmicdrift/kumiko-sample-lane-routing",
+      "dependencies": {
+        "@cosmicdrift/kumiko-framework": "workspace:*",
+      },
+      "devDependencies": {
+        "@cosmicdrift/kumiko-testing": "workspace:*",
+      },
+    },
+    "samples/recipes/large-files-and-streams": {
+      "name": "@cosmicdrift/kumiko-sample-large-files-and-streams",
       "dependencies": {
         "@cosmicdrift/kumiko-framework": "workspace:*",
       },
@@ -1431,6 +1494,16 @@
         "@cosmicdrift/kumiko-testing": "workspace:*",
       },
     },
+    "samples/recipes/mail-feedback": {
+      "name": "@cosmicdrift/kumiko-sample-mail-feedback",
+      "dependencies": {
+        "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+        "@cosmicdrift/kumiko-framework": "workspace:*",
+      },
+      "devDependencies": {
+        "@cosmicdrift/kumiko-testing": "workspace:*",
+      },
+    },
     "samples/recipes/managed-config": {
       "name": "@cosmicdrift/kumiko-sample-managed-config",
       "dependencies": {
@@ -1469,6 +1542,17 @@
       "dependencies": {
         "@cosmicdrift/kumiko-bundled-features": "workspace:*",
         "@cosmicdrift/kumiko-framework": "workspace:*",
+      },
+      "devDependencies": {
+        "@cosmicdrift/kumiko-testing": "workspace:*",
+      },
+    },
+    "samples/recipes/own-frontend": {
+      "name": "@cosmicdrift/kumiko-sample-own-frontend",
+      "dependencies": {
+        "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+        "@cosmicdrift/kumiko-framework": "workspace:*",
+        "zod": "^4.6.7",
       },
       "devDependencies": {
         "@cosmicdrift/kumiko-testing": "workspace:*",
@@ -1519,6 +1603,23 @@
         "@cosmicdrift/kumiko-bundled-features": "workspace:*",
         "@cosmicdrift/kumiko-framework": "workspace:*",
         "@cosmicdrift/kumiko-server-runtime": "workspace:*",
+      },
+    },
+    "samples/recipes/prod-bootstrap": {
+      "name": "@cosmicdrift/kumiko-sample-prod-bootstrap",
+      "dependencies": {
+        "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+        "@cosmicdrift/kumiko-framework": "workspace:*",
+        "@cosmicdrift/kumiko-server-runtime": "workspace:*",
+      },
+      "devDependencies": {
+        "@cosmicdrift/kumiko-testing": "workspace:*",
+      },
+    },
+    "samples/recipes/public-pages": {
+      "name": "@cosmicdrift/kumiko-sample-public-pages",
+      "dependencies": {
+        "@cosmicdrift/kumiko-renderer": "workspace:*",
       },
     },
     "samples/recipes/public-share-token": {
@@ -1633,6 +1734,10 @@
         "@cosmicdrift/kumiko-bundled-features": "workspace:*",
         "@cosmicdrift/kumiko-dev-server": "workspace:*",
         "@cosmicdrift/kumiko-framework": "workspace:*",
+        "@cosmicdrift/kumiko-server-runtime": "workspace:*",
+      },
+      "devDependencies": {
+        "@cosmicdrift/kumiko-testing": "workspace:*",
       },
     },
     "samples/recipes/session-exchange": {
@@ -1686,6 +1791,16 @@
         "@cosmicdrift/kumiko-testing": "workspace:*",
       },
     },
+    "samples/recipes/system-check": {
+      "name": "@cosmicdrift/kumiko-sample-system-check",
+      "dependencies": {
+        "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+        "@cosmicdrift/kumiko-framework": "workspace:*",
+      },
+      "devDependencies": {
+        "@cosmicdrift/kumiko-testing": "workspace:*",
+      },
+    },
     "samples/recipes/tags-basic": {
       "name": "@cosmicdrift/kumiko-sample-tags-basic",
       "dependencies": {
@@ -1709,6 +1824,16 @@
     "samples/recipes/tenant-isolation": {
       "name": "@cosmicdrift/kumiko-sample-tenant-isolation",
       "dependencies": {
+        "@cosmicdrift/kumiko-framework": "workspace:*",
+      },
+      "devDependencies": {
+        "@cosmicdrift/kumiko-testing": "workspace:*",
+      },
+    },
+    "samples/recipes/tenant-scoped-seed": {
+      "name": "@cosmicdrift/kumiko-sample-tenant-scoped-seed",
+      "dependencies": {
+        "@cosmicdrift/kumiko-bundled-features": "workspace:*",
         "@cosmicdrift/kumiko-framework": "workspace:*",
       },
       "devDependencies": {
@@ -1765,6 +1890,26 @@
     },
     "samples/recipes/user-profile": {
       "name": "@cosmicdrift/kumiko-sample-user-profile",
+      "dependencies": {
+        "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+        "@cosmicdrift/kumiko-framework": "workspace:*",
+      },
+      "devDependencies": {
+        "@cosmicdrift/kumiko-testing": "workspace:*",
+      },
+    },
+    "samples/recipes/websocket-routes": {
+      "name": "@cosmicdrift/kumiko-sample-websocket-routes",
+      "dependencies": {
+        "@cosmicdrift/kumiko-framework": "workspace:*",
+      },
+      "devDependencies": {
+        "@cosmicdrift/kumiko-server-runtime": "workspace:*",
+        "@cosmicdrift/kumiko-testing": "workspace:*",
+      },
+    },
+    "samples/recipes/whatsapp-channel": {
+      "name": "@cosmicdrift/kumiko-sample-whatsapp-channel",
       "dependencies": {
         "@cosmicdrift/kumiko-bundled-features": "workspace:*",
         "@cosmicdrift/kumiko-framework": "workspace:*",
@@ -2068,6 +2213,8 @@
 
     "@cosmicdrift/kumiko-sample-ai-agent-basic": ["@cosmicdrift/kumiko-sample-ai-agent-basic@workspace:samples/recipes/ai-agent-basic"],
 
+    "@cosmicdrift/kumiko-sample-ai-step": ["@cosmicdrift/kumiko-sample-ai-step@workspace:samples/recipes/ai-step"],
+
     "@cosmicdrift/kumiko-sample-ai-triage": ["@cosmicdrift/kumiko-sample-ai-triage@workspace:samples/recipes/ai-triage"],
 
     "@cosmicdrift/kumiko-sample-anonymous-access": ["@cosmicdrift/kumiko-sample-anonymous-access@workspace:samples/recipes/anonymous-access"],
@@ -2094,6 +2241,8 @@
 
     "@cosmicdrift/kumiko-sample-basic-entity": ["@cosmicdrift/kumiko-sample-basic-entity@workspace:samples/recipes/basic-entity"],
 
+    "@cosmicdrift/kumiko-sample-billing-consumer-protection": ["@cosmicdrift/kumiko-sample-billing-consumer-protection@workspace:samples/recipes/billing-consumer-protection"],
+
     "@cosmicdrift/kumiko-sample-boot-check": ["@cosmicdrift/kumiko-sample-boot-check@workspace:samples/recipes/boot-check"],
 
     "@cosmicdrift/kumiko-sample-broadcasts": ["@cosmicdrift/kumiko-sample-broadcasts@workspace:samples/recipes/broadcasts"],
@@ -2109,6 +2258,8 @@
     "@cosmicdrift/kumiko-sample-config-demo": ["@cosmicdrift/kumiko-sample-config-demo@workspace:samples/apps/config-demo"],
 
     "@cosmicdrift/kumiko-sample-connector-satellite": ["@cosmicdrift/kumiko-sample-connector-satellite@workspace:samples/recipes/connector-satellite"],
+
+    "@cosmicdrift/kumiko-sample-content-collections": ["@cosmicdrift/kumiko-sample-content-collections@workspace:samples/recipes/content-collections"],
 
     "@cosmicdrift/kumiko-sample-cross-feature-events": ["@cosmicdrift/kumiko-sample-cross-feature-events@workspace:samples/recipes/cross-feature-events"],
 
@@ -2176,7 +2327,11 @@
 
     "@cosmicdrift/kumiko-sample-inspection-checklist": ["@cosmicdrift/kumiko-sample-inspection-checklist@workspace:samples/recipes/inspection-checklist"],
 
+    "@cosmicdrift/kumiko-sample-keys-from-key-manager": ["@cosmicdrift/kumiko-sample-keys-from-key-manager@workspace:samples/recipes/keys-from-key-manager"],
+
     "@cosmicdrift/kumiko-sample-lane-routing": ["@cosmicdrift/kumiko-sample-lane-routing@workspace:samples/recipes/lane-routing"],
+
+    "@cosmicdrift/kumiko-sample-large-files-and-streams": ["@cosmicdrift/kumiko-sample-large-files-and-streams@workspace:samples/recipes/large-files-and-streams"],
 
     "@cosmicdrift/kumiko-sample-ledger-banking": ["@cosmicdrift/kumiko-sample-ledger-banking@workspace:samples/recipes/ledger-banking"],
 
@@ -2194,6 +2349,8 @@
 
     "@cosmicdrift/kumiko-sample-list-table-options": ["@cosmicdrift/kumiko-sample-list-table-options@workspace:samples/recipes/list-table-options"],
 
+    "@cosmicdrift/kumiko-sample-mail-feedback": ["@cosmicdrift/kumiko-sample-mail-feedback@workspace:samples/recipes/mail-feedback"],
+
     "@cosmicdrift/kumiko-sample-managed-config": ["@cosmicdrift/kumiko-sample-managed-config@workspace:samples/recipes/managed-config"],
 
     "@cosmicdrift/kumiko-sample-managed-pages": ["@cosmicdrift/kumiko-sample-managed-pages@workspace:samples/recipes/managed-pages"],
@@ -2201,6 +2358,8 @@
     "@cosmicdrift/kumiko-sample-mcp-sign-in": ["@cosmicdrift/kumiko-sample-mcp-sign-in@workspace:samples/recipes/mcp-sign-in"],
 
     "@cosmicdrift/kumiko-sample-notes-history-basic": ["@cosmicdrift/kumiko-sample-notes-history-basic@workspace:samples/recipes/notes-history-basic"],
+
+    "@cosmicdrift/kumiko-sample-own-frontend": ["@cosmicdrift/kumiko-sample-own-frontend@workspace:samples/recipes/own-frontend"],
 
     "@cosmicdrift/kumiko-sample-ownership": ["@cosmicdrift/kumiko-sample-ownership@workspace:samples/recipes/ownership"],
 
@@ -2211,6 +2370,10 @@
     "@cosmicdrift/kumiko-sample-pipeline-basics": ["@cosmicdrift/kumiko-sample-pipeline-basics@workspace:samples/recipes/pipeline-basics"],
 
     "@cosmicdrift/kumiko-sample-prod-boot-options": ["@cosmicdrift/kumiko-sample-prod-boot-options@workspace:samples/recipes/prod-boot-options"],
+
+    "@cosmicdrift/kumiko-sample-prod-bootstrap": ["@cosmicdrift/kumiko-sample-prod-bootstrap@workspace:samples/recipes/prod-bootstrap"],
+
+    "@cosmicdrift/kumiko-sample-public-pages": ["@cosmicdrift/kumiko-sample-public-pages@workspace:samples/recipes/public-pages"],
 
     "@cosmicdrift/kumiko-sample-public-share-token": ["@cosmicdrift/kumiko-sample-public-share-token@workspace:samples/recipes/public-share-token"],
 
@@ -2250,11 +2413,15 @@
 
     "@cosmicdrift/kumiko-sample-styleguide": ["@cosmicdrift/kumiko-sample-styleguide@workspace:samples/apps/styleguide"],
 
+    "@cosmicdrift/kumiko-sample-system-check": ["@cosmicdrift/kumiko-sample-system-check@workspace:samples/recipes/system-check"],
+
     "@cosmicdrift/kumiko-sample-tags-basic": ["@cosmicdrift/kumiko-sample-tags-basic@workspace:samples/recipes/tags-basic"],
 
     "@cosmicdrift/kumiko-sample-tenant-inactivity": ["@cosmicdrift/kumiko-sample-tenant-inactivity@workspace:samples/recipes/tenant-inactivity"],
 
     "@cosmicdrift/kumiko-sample-tenant-isolation": ["@cosmicdrift/kumiko-sample-tenant-isolation@workspace:samples/recipes/tenant-isolation"],
+
+    "@cosmicdrift/kumiko-sample-tenant-scoped-seed": ["@cosmicdrift/kumiko-sample-tenant-scoped-seed@workspace:samples/recipes/tenant-scoped-seed"],
 
     "@cosmicdrift/kumiko-sample-tenant-settings": ["@cosmicdrift/kumiko-sample-tenant-settings@workspace:samples/recipes/tenant-settings"],
 
@@ -2273,6 +2440,10 @@
     "@cosmicdrift/kumiko-sample-user-data-rights-demo": ["@cosmicdrift/kumiko-sample-user-data-rights-demo@workspace:samples/apps/user-data-rights-demo"],
 
     "@cosmicdrift/kumiko-sample-user-profile": ["@cosmicdrift/kumiko-sample-user-profile@workspace:samples/recipes/user-profile"],
+
+    "@cosmicdrift/kumiko-sample-websocket-routes": ["@cosmicdrift/kumiko-sample-websocket-routes@workspace:samples/recipes/websocket-routes"],
+
+    "@cosmicdrift/kumiko-sample-whatsapp-channel": ["@cosmicdrift/kumiko-sample-whatsapp-channel@workspace:samples/recipes/whatsapp-channel"],
 
     "@cosmicdrift/kumiko-sample-wizard-form": ["@cosmicdrift/kumiko-sample-wizard-form@workspace:samples/recipes/wizard-form"],
 

@@ -1,4 +1,4 @@
-# Search
+# Tenant scoped full-text search with Meilisearch
 
 Tenant-scoped full-text search (Meilisearch / in-memory adapter).
 

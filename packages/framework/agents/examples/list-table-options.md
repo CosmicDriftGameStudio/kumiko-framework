@@ -6,7 +6,7 @@ Table behaviour of a list: remembered search/sort/filters, column picker with hi
 
 ## README
 
-# List table options
+# Data table options example
 
 Table behaviour for entity, projection and related lists. Keyboard navigation and
 the Reset button come with every list; everything else is opt-in through the

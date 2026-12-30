@@ -2,6 +2,35 @@
 
 Canonical smoke-sample. Mounts every bundled-feature so framework-CI catches feature-coverage gaps that real apps (which mount only what they use) silently miss.
 
+## Start
+
+You see an admin area with every bundled feature switched on.
+
+From the repo root:
+
+```bash
+bun install
+docker compose up -d --wait postgres redis
+cd samples/apps/use-all-bundled
+bun run dev
+```
+
+Open <http://localhost:4186>. Sign in as `admin@kumiko.dev` with password `kumiko-admin`.
+
+Port 15432 or 16379 already taken? Start the containers on other ports and tell the app where they are:
+
+```bash
+KUMIKO_PG_PORT=25432 KUMIKO_REDIS_PORT=26379 docker compose up -d --wait postgres redis
+export TEST_DATABASE_URL=postgresql://kumiko:kumiko@localhost:25432/kumiko_test
+export REDIS_URL=redis://localhost:26379
+```
+
+Things to try first:
+
+- Open Overview.
+- Open Team or Audit.
+- Use the search field above the menu to jump to a screen.
+
 ## Why
 
 Sprint 9.8 found 12 framework bugs in a Studio deployment that all could have

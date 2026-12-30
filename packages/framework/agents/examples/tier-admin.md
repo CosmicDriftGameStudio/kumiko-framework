@@ -6,7 +6,7 @@ Manually grant a tier to a tenant without a billing purchase — the SystemAdmin
 
 ## README
 
-# Tier Admin
+# Assign a pricing plan manually example
 
 Manually assign a pricing tier to a tenant — without a billing purchase
 and without writing the projection by hand. The recipe shows the

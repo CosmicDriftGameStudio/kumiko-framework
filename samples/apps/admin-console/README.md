@@ -8,17 +8,6 @@ sees.
 **With auth**: email/password login, three seeded users with different
 roles. For an auth-free sample, see `samples/apps/marketing-demo/`.
 
-## Run
-
-```bash
-bun kumiko dev                          # Postgres + Redis
-cd samples/apps/admin-console && bun dev
-# → http://localhost:4177
-```
-
-Port 4177 is hardcoded in the `dev` script. The server reads the root
-`.env` (`--env-file=../../../.env`).
-
 ### Demo users
 
 All three log into the dev tenant "Admin Console Demo" (tenant key
@@ -33,6 +22,35 @@ All three log into the dev tenant "Admin Console Demo" (tenant key
 The SystemAdmin comes from the `auth.admin` bootstrap in
 `src/app/server.ts`; the other two are created by `seedRoleUsers` in
 `src/app/seed-users.ts`.
+
+## Start
+
+You see an admin area with a tenant overview, team, audit log and a platform workspace.
+
+From the repo root:
+
+```bash
+bun install
+docker compose up -d --wait postgres redis
+cd samples/apps/admin-console
+bun run dev
+```
+
+Open <http://localhost:4177>. Sign in as `sysadmin@admin-console.local` with password `sysadmin-console`.
+
+Port 15432 or 16379 already taken? Start the containers on other ports and tell the app where they are:
+
+```bash
+KUMIKO_PG_PORT=25432 KUMIKO_REDIS_PORT=26379 docker compose up -d --wait postgres redis
+export TEST_DATABASE_URL=postgresql://kumiko:kumiko@localhost:25432/kumiko_test
+export REDIS_URL=redis://localhost:26379
+```
+
+Things to try first:
+
+- Switch from the tenant workspace to the platform workspace in the workspace switcher above the menu.
+- Open Team and invite a member.
+- Sign out and sign in as `regular@admin-console.local` with `regular-console`: there is no admin workspace.
 
 ## What's inside
 

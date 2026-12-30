@@ -11,35 +11,43 @@ belongs to the `driver` workspace owned by the `demo` feature. The
 server registry resolves the merge, the browser loads the assembled
 AppSchema itself via the authenticated `GET /api/schema`.
 
-## Run
+## Start
+
+You see an order app with one menu per role: admin, dispatch and driver.
+
+From the repo root:
 
 ```bash
-# Boot Postgres + Redis (once)
-bun kumiko dev
-
-# In a new terminal — boots the sample on http://localhost:4174
-cd samples/apps/workspaces && bun dev
+bun install
+docker compose up -d --wait postgres redis
+cd samples/apps/workspaces
+bun run dev
 ```
 
-Port 4174 is hardcoded so three sample apps can run in parallel
-(ui-walkthrough=4173, showcase=4175).
+Open <http://localhost:4174>. Sign in as `admin@kumiko.dev` with password `kumiko-admin`.
 
-## Login
+Port 15432 or 16379 already taken? Start the containers on other ports and tell the app where they are:
 
+```bash
+KUMIKO_PG_PORT=25432 KUMIKO_REDIS_PORT=26379 docker compose up -d --wait postgres redis
+export TEST_DATABASE_URL=postgresql://kumiko:kumiko@localhost:25432/kumiko_test
+export REDIS_URL=redis://localhost:26379
 ```
-admin@kumiko.dev
-kumiko-admin
-```
 
-The admin has the `Admin` role and sees all three workspaces.
-Specialized personas (Dispatcher, Driver) would only see their own —
-see `feature.ts` for the workspaces' `access.roles` configuration.
+Things to try first:
+
+- Create an order with New order.
+- Switch the workspace above the menu and watch the menu and address change.
+
+The admin has the `Admin` role and sees all three workspaces. Specialized roles
+(Dispatcher, Driver) would only see their own. The `access.roles` settings of the
+workspaces in `feature.ts` control this.
 
 ## What to try
 
 **Workspace switch**
 
-- Three tabs in the topbar: System Admin / Cockpit / Driver.
+- Three workspaces: System Admin, Cockpit and Driver.
 - Clicking switches → URL is rewritten to `/dispatch/order-list`,
   sidebar navs filter to the members of the active workspace.
 

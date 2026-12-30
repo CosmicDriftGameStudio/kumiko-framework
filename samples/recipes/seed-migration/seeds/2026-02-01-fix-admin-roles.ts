@@ -10,16 +10,16 @@
 import type { SeedMigration } from "@cosmicdrift/kumiko-framework/es-ops";
 
 export default {
-  description: "ergänze TenantAdmin-Rolle für admin@example.com auf allen Memberships",
+  description: "add TenantAdmin role to every membership of admin@example.com",
   run: async (ctx) => {
     const admin = await ctx.findUserByEmail("admin@example.com");
-    if (!admin) return; // idempotent: admin nicht (mehr) vorhanden
+    if (!admin) return; // idempotent: no such admin (anymore)
 
     for (const m of await ctx.findMembershipsOfUser(admin.id)) {
-      if (m.roles.includes("TenantAdmin")) continue; // bereits korrigiert
+      if (m.roles.includes("TenantAdmin")) continue; // already fixed
 
       await ctx.systemWriteAs(
-        "tenant:write:update-member-roles", // kebab-case QN — wird vom Dry-Run-Validator gecheckt
+        "tenant:write:update-member-roles", // kebab-case QN, checked by the dry-run validator
         {
           userId: admin.id,
           tenantId: m.tenantId,

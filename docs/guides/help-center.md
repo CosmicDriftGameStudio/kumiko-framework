@@ -17,17 +17,18 @@ The same handbook data also feeds the AI assistant. This guide covers the part f
 
 ## Mount the feature on the server
 
-```ts illustration
-createHandbookKnowledgeFeature({
-  pages, // the JSON from `kumiko handbuch knowledge`
-  access: { roles: ["TenantAdmin", "TenantMember", "SystemAdmin"] }, // gates the AI tools
-  readerAccess: { roles: ["TenantAdmin", "TenantMember", "SystemAdmin"] }, // gates catalog, page HTML and the guides screen
-  exampleSearches: ["app.guides.example.dunning"], // i18n keys, you write the texts
+```ts illustration source="samples/recipes/handbook-knowledge/src/feature.ts#mount"
+export const handbookKnowledgeFeature = createHandbookKnowledgeFeature({
+  pages: handbook, // the JSON from `kumiko handbuch knowledge`
+  access: { roles: ["User"] }, // gates the AI tools
+  readerAccess: { roles: ["User", "Reader"] }, // gates catalog, page HTML and the guides screen
+  publicPath: "/handbuch", // links of the public handbook
+  exampleSearches: ["handbook.example.add-tenant"], // i18n keys, you write the texts
   reportScreen: HelpdeskScreens.report, // enables the report buttons
 });
 ```
 
-- `readerAccess` is optional and defaults to `access`. The roles in the example are those of `samples/apps/use-all-bundled`.
+- `readerAccess` is optional and defaults to `access`. The full sample is `samples/recipes/handbook-knowledge`, where a `Reader` sees the guides but not the AI tools.
 - `exampleSearches` are translation keys of the chips under the search field.
 - `reportScreen` is the screen that takes a report. Without it, the report buttons stay hidden.
 - `publicPath` is optional and sets the links of the public handbook (`<publicPath>/<page id>`).

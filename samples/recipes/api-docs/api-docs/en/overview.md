@@ -7,11 +7,10 @@ Every call is a POST with a JSON body. `type` names the call, `payload` carries 
 
 ## What you need
 
-1. API tokens are included in every Helpdesk plan.
-2. The token stops working when you change your password or leave the account. For a program that runs permanently, create it with a user of its own.
-3. Your token needs these rights: Tickets (Read).
-4. Create a token in Settings › API tokens with **Create a new token**. The steps and the rights are explained under Token, errors and lists.
-5. Replace `https://ticketing.example.com` in the examples with the address of your installation, and `$API_TOKEN` with your token.
+1. The token stops working when you change your password or leave the account. For a program that runs permanently, create it with a user of its own.
+2. Your token needs these rights: Tickets (Read).
+3. Create a token in Settings › API tokens with **Create a new token**. The steps and the rights are explained under Token, errors and lists.
+4. Replace `https://ticketing.example.com` in the examples with the address of your installation, and `$API_TOKEN` with your token.
 
 ## Your first call
 

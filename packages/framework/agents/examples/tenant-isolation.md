@@ -6,7 +6,7 @@ Multi-tenant separation. Your data stays your data.
 
 ## README
 
-# Tenant Isolation
+# Multi tenant data isolation example
 
 Multi-tenant data isolation by default.
 

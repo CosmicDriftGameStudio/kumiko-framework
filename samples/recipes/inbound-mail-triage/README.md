@@ -1,4 +1,4 @@
-# Sample: Inbound-Mail Triage
+# Inbound email to ticket triage example
 
 Attach a business process to inbound e-mail: `inbound-mail-foundation` owns transport, dedup and PII — this sample's `mail-triage` feature turns every ingested mail into a triage item via a worker-lane job.
 

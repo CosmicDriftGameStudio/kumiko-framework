@@ -1,4 +1,4 @@
-# Security baseline
+# SaaS security baseline example
 
 Mount `composeSecurityStack()` instead of hand-picking the four features
 every prod app needs for basic account/security hygiene: `sessions`

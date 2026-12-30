@@ -1,4 +1,4 @@
-# PWA shell
+# Installable PWA with offline shell example
 
 Make the web app installable and keep its shell available offline with one `pwa`
 option. Pass the same object to `runProdApp` and to the dev server (`runDevApp` or

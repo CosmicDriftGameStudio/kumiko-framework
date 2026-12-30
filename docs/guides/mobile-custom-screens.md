@@ -1,12 +1,56 @@
 ---
 status: reference
 verified: 2026-12-18
-evidence: "packages/renderer/src/native/system-cells.tsx, system-sheet.tsx, row-swipe.tsx, home-parts.tsx, index.ts; packages/renderer/src/native/__tests__/system-cells.test.tsx, system-sheet.test.tsx"
+evidence: "packages/renderer/src/native/system-cells.tsx, system-sheet.tsx, row-swipe.tsx, home-parts.tsx, index.ts; packages/renderer/src/native/__tests__/system-cells.test.tsx, system-sheet.test.tsx; packages/renderer/src/app/custom-screens.tsx; samples/native-shell/App.tsx"
 ---
 
 # Hand-built native screens from system cells
 
-A hand-built screen (`type: "custom"`, see [Kumiko mobile version](./mobile-version.md)) draws itself. Without help it ends up with its own cards, colour bars and text links, and looks like a web page in an app. The renderer exports the building blocks the generated screens use, so such a screen looks like the system's own apps: grouped lists, mail rows, forms with unframed inputs, and sheets with a cross and a check mark. Colours and fonts come from the theme. None of the blocks takes a style prop, so your screen needs no `StyleSheet` for colour or type.
+A hand-built screen (`type: "custom"`, see [Kumiko mobile version](./mobile-version.md)) built from the renderer's system cells looks like the system's own apps.
+
+Declare the screen in your feature:
+
+```ts illustration
+r.screen({
+  id: "report",
+  type: "custom",
+  renderer: { react: { __component: "ReportScreen" } },
+  native: "implemented",
+});
+```
+
+Register the component under the short screen id, for example in the `App.tsx` of the [native template](../../samples/native-shell/):
+
+```tsx illustration
+import { KumikoNativeRoot, NativeGroup, NativeValueCell } from "@cosmicdrift/kumiko-renderer/native";
+
+function ReportScreen() {
+  return (
+    <NativeGroup title="This month">
+      <NativeValueCell label="Open items" value="3" />
+    </NativeGroup>
+  );
+}
+
+// Keep the props the template already passes.
+<KumikoNativeRoot
+  serverUrl={SERVER_URL}
+  appName={APP_NAME}
+  customScreens={{ ...NOTIFICATION_SCREENS, report: ReportScreen }}
+/>;
+```
+
+Add a menu entry for the screen as for any other screen.
+
+| I want to… | Section |
+| --- | --- |
+| find the right block | [The blocks](#the-blocks) |
+| set title, buttons, menu or search | [The navigation bar of your own screen](#the-navigation-bar-of-your-own-screen) |
+| copy a mail list and a reply sheet | [Example](#example-an-inbox-row-and-a-form-in-a-sheet) |
+
+## The blocks
+
+Without help a hand-built screen ends up with its own cards, colour bars and text links, and looks like a web page in an app. The renderer exports the blocks the generated screens use: grouped lists, mail rows, forms with unframed inputs, and sheets with a cross and a check mark. Colours and fonts come from the theme. None of the blocks takes a style prop, so your screen needs no `StyleSheet` for colour or type.
 
 All blocks come from `@cosmicdrift/kumiko-renderer/native`. Symbols are neutral keys (`"check-circle-fill"`, `"chevron-right"`, `"camera"`); the binding turns them into SF Symbols or Material symbols. On Android the same blocks draw a plain Material list.
 
@@ -28,7 +72,7 @@ All blocks come from `@cosmicdrift/kumiko-renderer/native`. Symbols are neutral 
 | `NativeSwipe` `{ actions, children }` | The swipe hull of `NativeMailRow`, for your own rows. Two actions fit; a `danger` one takes the second place. |
 | `NativeButton` with `variant="primary"` and `width="full"` | The one prominent button of a screen. It is not new: use it, not a drawn bar. |
 
-`NativeMailRow` and `NativeSwipe` take actions as `{ id, label, symbol?, tone?, onPress }` with `tone` one of `"ok"` (green), `"warn"` (orange), `"danger"` (red) or `"neutral"`. Swiping is iPhone only; give the same actions as `menuActions` so Android has them in the hold menu.
+`NativeSwipe` and the `swipeActions` of `NativeMailRow` take actions as `{ id, label, symbol?, tone?, onPress }` with `tone` one of `"ok"` (green), `"warn"` (orange), `"danger"` (red) or `"neutral"`. Swiping is iPhone only; give the same actions as `menuActions` (`{ id, title, symbol?, destructive?, onPress }`) so Android has them in the hold menu.
 
 A dirty `NativeSheet` on iPhone turns its cross into a menu with one "Discard" entry and switches the swipe-down off. Where the system header is not available the sheet draws its own header, shows the done button in the footer, and asks through the system question.
 

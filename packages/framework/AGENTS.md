@@ -336,6 +336,24 @@ produces code that compiles and then fails in production.
   of working around the check. Each violation shows a rule id and, for
   classified rules, a `Rule:` link to its entry in `agents/boot-rules.md`.
 
+## AI agents and MCP
+
+The assistant and MCP clients call your handlers as tools.
+
+- `description` on a handler makes it visible to the agent. Without one it
+  stays hidden, unless `agent: { expose: true }` is set. Entity get, list,
+  search and find-by tools come from the registry and need no description.
+- `agent.risk` is `"low"`, `"mid"` or `"high"`. Default: query `"low"`,
+  write `"mid"`. `agent: { expose: false }` hides a handler.
+- Mount `createAgentToolsFeature()` for the tool catalog. MCP also needs
+  `createMcpServerFeature()`, `createAuditFeature()` and
+  `createPersonalAccessTokensFeature({ scopes, kinds: ["mcp"] })`.
+- Over MCP only `risk: "low"` queries become tools. Your own query handler
+  needs `queryAllowlist: ["<qn>"]`. A write needs
+  `agent: { risk: "low", effect: "proposal" }` and `writeAllowlist: ["<qn>"]`.
+- Guides: https://docs.kumiko.rocks/en/guides/ai-agent-ready/ and
+  https://docs.kumiko.rocks/en/guides/mcp-server/
+
 ## I need X, use Y
 
 Before building anything here, search `agents/features-index.md`: auth, tenants,

@@ -1,4 +1,4 @@
-# Sample: Letter Foundation
+# Send letters by post from an app example
 
 Send letters by post from an app. `letter-foundation` owns approval, pricing, handover to the provider, polling and the monthly budget. The app only calls `sendLetter` from its own write handler.
 

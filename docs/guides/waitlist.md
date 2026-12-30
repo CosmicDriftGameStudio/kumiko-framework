@@ -7,6 +7,13 @@ verified: 2026-10-18
 
 `createWaitlistFeature(options)` from `@cosmicdrift/kumiko-bundled-features/waitlist` is the one waitlist for every app. It is a system-scope feature: entries live in the system tenant, an anonymous visitor submits, a SystemAdmin invites or rejects.
 
+```ts illustration source="samples/recipes/apex-landing/src/waitlist.ts#waitlist"
+import { createWaitlistFeature } from "@cosmicdrift/kumiko-bundled-features/waitlist";
+
+// Add it to your app's feature list, next to tenant and auth-email-password.
+export const waitlistFeature = createWaitlistFeature();
+```
+
 ## Options
 
 | Option | Default | Effect |
@@ -21,7 +28,7 @@ verified: 2026-10-18
 
 ### linkOnSignup
 
-The link runs as a multi-stream consumer on `tenantMembership.created`, so it is asynchronous and at least once. It covers every path that creates the membership: accepting an own-tenant invite and open signup with an invited address. Only the tenant's first TenantAdmin membership counts, and only entries in `invited` change, so a replay is harmless. The consumer overwrites `linkedTenantId` with the tenant the person actually owns. A consumer registered on an existing app starts at the beginning of the event log: the first boot with `linkOnSignup: true` replays every historical membership and also provisions entries that were invited long ago. Apps that mount the feature need a schema migration for the new `provisioned` status and the `provisionedAt` column (`kumiko schema generate`).
+The link runs as a multi-stream consumer on `tenantMembership.created`, so it is asynchronous and at least once. It covers every path that creates the membership: accepting an own-tenant invite and open signup with an invited address. Only the tenant's first TenantAdmin membership counts, and only entries in `invited` change, so a replay is harmless. The consumer overwrites `linkedTenantId` with the tenant the person actually owns. A consumer registered on an existing app starts at the beginning of the event log: the first boot with `linkOnSignup: true` replays every historical membership and also provisions entries that were invited long ago. Apps that mount the feature need a schema migration for the new `provisioned` status and the `provisionedAt` column (`bunx kumiko-schema generate`).
 
 ### Export and purge
 
@@ -32,24 +39,4 @@ Both handlers are SystemAdmin-only, high risk and not exposed to agents.
 
 ## Migrating a legacy waitlist
 
-Apps that ran their own waitlist copy it into the framework entity with the CLI:
-
-```bash
-kumiko ops waitlist-migrate --from offlot --dry-run
-kumiko ops waitlist-migrate --from offlot
-kumiko ops waitlist-migrate --from publicstatus --source-table my_subscribers
-```
-
-| Flag | Meaning |
-| --- | --- |
-| `--from offlot\|publicstatus` | Selects the legacy row format. |
-| `--dry-run` | Reads and reports, writes nothing. |
-| `--source-table <name>` | Legacy table when it is not the default (`read_waitlist_entries` for offlot, `marketing_waitlist` for publicstatus). |
-| `--locale <tag>` | Locale for formats without one (publicstatus). Default `en`. |
-| `--allow-plaintext-pii <reason>` | Only for apps without subject encryption: lets the import run without a PII KMS and stores name, email and message as plaintext. |
-
-The command loads `kumiko.config.ts`, needs `DATABASE_URL` and the mounted `waitlist` feature, reads the legacy table through the app database and writes only through the entity handlers. Every legacy row maps to a deterministic entry id, so a second run finds the entries and writes nothing. The summary line reports read, created, already present and unreadable rows. The CLI wires the PII key service from the environment like the app boot (`PLATFORM_KEK`, `SUBJECT_KEYS_DATABASE_URL`, `KUMIKO_BLIND_INDEX_KEY`) and aborts without it, so imported personal fields are encrypted and can be crypto-shredded later. Legacy offlot rows that hold ciphertext are decrypted with the same key service; rows that still cannot be read are counted as unreadable and make the exit code 1.
-
-Legacy fields without a counterpart (city, stock, country, notes) are folded into `message` as labelled lines. The publicstatus format has no name, so the local part of the email is used.
-
-offlot keeps its legacy rows in `read_waitlist_entries`, the same table name as the framework projection. Copy or rename the old table first and pass `--source-table`, otherwise a projection rebuild replays the old events against the new entity.
+`kumiko ops waitlist-migrate` only reads two row formats that existed before this feature. A new app does not need it.

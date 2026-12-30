@@ -1,3 +1,7 @@
+# SaaS landing page with SEO example
+
+A public landing page rendered on the server, with SEO tags, structured data and an image lightbox.
+
 ## Screenshot renderer
 
 `bun run screenshot` renders the sample page and shoots a full-page PNG via

@@ -86,6 +86,7 @@
     "gen:agent-docs": "bun run scripts/gen-agent-docs.ts",
     "gen:guards-doc": "bun run scripts/gen-guards-doc.ts",
     "gen:sample-index": "bun run samples/apps/use-all-bundled/scripts/gen-sample-index.ts",
+    "gen:doc-snippets": "bun run scripts/gen-doc-snippets.ts --write",
     "gen:feature-screenshots": "bun run samples/scripts/gen-feature-screenshots.ts",
     "sync:readme-screenshots": "bash scripts/sync-readme-screenshots.sh",
     "prepare": "[ \"$HUSKY\" = \"0\" ] || git config core.hooksPath .husky 2>/dev/null || true",

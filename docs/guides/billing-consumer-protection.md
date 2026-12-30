@@ -27,10 +27,13 @@ Locales other than `de` and `en` resolve to English.
 
 A merchant of record such as Paddle sells to the customer in its own name. The contract partner, the invoice and the VAT then come from the provider, and the customer has to read that before ordering. `providerTexts` sets this per provider name:
 
-```ts illustration
+```ts illustration source="samples/recipes/billing-consumer-protection/src/feature.ts#provider-texts"
 providerTexts: {
   paddle: {
-    checkoutNote: { de: "Vertragspartner ist Paddle …", en: "Your contract partner is Paddle …" },
+    checkoutNote: {
+      de: "Vertragspartner ist Paddle.",
+      en: "Your contract partner is Paddle.",
+    },
     vatNote: { de: "Paddle weist die Umsatzsteuer aus.", en: "Paddle charges the VAT." },
   },
 },

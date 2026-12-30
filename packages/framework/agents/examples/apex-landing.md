@@ -6,6 +6,10 @@ Apex landing page composed from other features — hero copy from template-resol
 
 ## README
 
+# SaaS landing page with SEO example
+
+A public landing page rendered on the server, with SEO tags, structured data and an image lightbox.
+
 ## Screenshot renderer
 
 `bun run screenshot` renders the sample page and shoots a full-page PNG via
@@ -347,11 +351,11 @@ describe("apex-landing: hero screenshot + lightbox", () => {
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createConfigFeature } from "@cosmicdrift/kumiko-bundled-features/config";
-import { createSeoFeature } from "@cosmicdrift/kumiko-bundled-features/seo";
 import { defineFeature, SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
 import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { SAMPLE_PLANS } from "../constants";
 import { renderLanding } from "../feature";
+import { seoFeature } from "../seo.ts";
 
 const LANDING_URL = "https://tasklane.example/";
 
@@ -366,15 +370,11 @@ const landingFeature = defineFeature("landing", (r) => {
   return {};
 });
 
-const seo = createSeoFeature({
-  sitemapEntries: () => [{ loc: LANDING_URL, changefreq: "weekly" }],
-});
-
 let stack: TestStack;
 
 beforeAll(async () => {
   stack = await setupTestStack({
-    features: [createConfigFeature(), landingFeature, seo],
+    features: [createConfigFeature(), landingFeature, seoFeature],
     anonymousAccess: { defaultTenantId: SYSTEM_TENANT_ID },
   });
 });
@@ -394,7 +394,7 @@ describe("apex-landing + seo :: mounted together on one stack", () => {
   });
 
   test("GET /sitemap.xml lists the landing page URL", async () => {
-    const res = await stack.app.request("/sitemap.xml");
+    const res = await stack.app.request(`${LANDING_URL}sitemap.xml`);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("application/xml");
     const xml = await res.text();
@@ -402,11 +402,77 @@ describe("apex-landing + seo :: mounted together on one stack", () => {
   });
 
   test("GET /llms.txt lists the landing page URL", async () => {
-    const res = await stack.app.request("/llms.txt");
+    const res = await stack.app.request(`${LANDING_URL}llms.txt`);
     expect(res.status).toBe(200);
     const text = await res.text();
     expect(text).toContain(LANDING_URL);
   });
+
+  test("GET /robots.txt allows crawling and points to the sitemap", async () => {
+    const res = await stack.app.request(`${LANDING_URL}robots.txt`);
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(text).toContain("Disallow:\n"); // empty Disallow allows everything
+    expect(text).toContain(`Sitemap: ${LANDING_URL}sitemap.xml`);
+  });
+});
+```
+
+### src/__tests__/waitlist.integration.test.ts
+
+```ts
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { createAuthEmailPasswordFeature } from "@cosmicdrift/kumiko-bundled-features/auth-email-password";
+import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
+import { createComplianceProfilesFeature } from "@cosmicdrift/kumiko-bundled-features/compliance-profiles";
+import { createConfigFeature } from "@cosmicdrift/kumiko-bundled-features/config";
+import { createDataRetentionFeature } from "@cosmicdrift/kumiko-bundled-features/data-retention";
+import { createSessionsFeature } from "@cosmicdrift/kumiko-bundled-features/sessions";
+import { createTenantFeature } from "@cosmicdrift/kumiko-bundled-features/tenant";
+import { createUserFeature } from "@cosmicdrift/kumiko-bundled-features/user";
+import { createUserDataRightsFeature } from "@cosmicdrift/kumiko-bundled-features/user-data-rights";
+import { SYSTEM_TENANT_ID } from "@cosmicdrift/kumiko-framework/engine";
+import { TestUsers } from "@cosmicdrift/kumiko-framework/seeding";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { waitlistFeature } from "../waitlist.ts";
+
+let stack: TestStack;
+
+beforeAll(async () => {
+  stack = await setupTestStack({
+    features: [
+      createConfigFeature(),
+      createUserFeature(),
+      createTenantFeature(),
+      createAuthFoundationFeature(),
+      createSessionsFeature(),
+      createDataRetentionFeature(),
+      createComplianceProfilesFeature(),
+      createUserDataRightsFeature(),
+      createAuthEmailPasswordFeature(),
+      waitlistFeature,
+    ],
+    anonymousAccess: { defaultTenantId: SYSTEM_TENANT_ID },
+  });
+});
+
+afterAll(async () => {
+  await stack.cleanup();
+});
+
+test("a visitor joins the waitlist and the operator sees the entry", async () => {
+  const response = await stack.http.raw("POST", "/api/write", {
+    type: "waitlist:write:submit",
+    payload: { name: "Ada Lovelace", email: "ada@example.com", locale: "en" },
+  });
+  expect(response.status).toBe(200);
+
+  const exported = await stack.http.writeOk<{ entries: unknown[] }>(
+    "waitlist:write:export",
+    {},
+    TestUsers.systemAdmin,
+  );
+  expect(exported.entries).toMatchObject([{ email: "ada@example.com", status: "pending" }]);
 });
 ```
 
@@ -586,10 +652,10 @@ export function buildLandingPage(input: LandingInput): ApexPage {
       // renderApexPage already emits the <script type="application/ld+json">
       // block, this recipe only supplies the data. Two node types share one
       // block via @graph (a single schemaJson can't hold two top-level @type
-      // values). Site-discovery (sitemap.xml/llms.txt) for an app that also
-      // mounts managed-pages/legal-pages is demonstrated separately in
-      // samples/apps/use-all-bundled's createSeoFeature wiring — this recipe
-      // has no server/feature of its own to attach routes to.
+      // values). Site discovery (sitemap.xml, robots.txt, llms.txt) is a
+      // separate feature mount, see seo.ts. This file only renders the page,
+      // it has no server/feature of its own to attach routes to. managed-pages
+      // and legal-pages routes are wired in samples/apps/use-all-bundled.
       schemaJson: {
         "@context": "https://schema.org",
         "@graph": [
@@ -732,4 +798,30 @@ export function buildLandingPage(input: LandingInput): ApexPage {
 export function renderLanding(input: LandingInput): string {
   return renderApexPage(buildLandingPage(input));
 }
+```
+
+### src/seo.ts
+
+```ts
+// #region seo
+import { createSeoFeature } from "@cosmicdrift/kumiko-bundled-features/seo";
+
+export const seoFeature = createSeoFeature({
+  sitemapEntries: (host) => [{ loc: `https://${host}/` }],
+  robotsPolicy: (host) => ({ allow: true, sitemapUrl: `https://${host}/sitemap.xml` }),
+  // With legal-pages mounted, add: includeLegalPages: true
+  // With managed-pages mounted, add: managedPages: { resolveApexTenant }
+});
+// #endregion seo
+```
+
+### src/waitlist.ts
+
+```ts
+// #region waitlist
+import { createWaitlistFeature } from "@cosmicdrift/kumiko-bundled-features/waitlist";
+
+// Add it to your app's feature list, next to tenant and auth-email-password.
+export const waitlistFeature = createWaitlistFeature();
+// #endregion waitlist
 ```

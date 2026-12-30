@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import manifest from "../../samples/apps/use-all-bundled/feature-manifest.json";
 import {
@@ -109,6 +109,17 @@ describe("features at a glance", () => {
   test("every row has a docs link", () => {
     const unlinked = [...BUILT_IN, ...rows].filter((row) => !row.link.startsWith("/en/"));
     expect(unlinked.map((row) => `${row.title}: set link to its /en/ docs page`)).toEqual([]);
+  });
+
+  test("every example link is a recipe in this repo, every guide link a guides page", () => {
+    const recipe = (path: string) => /^\/en\/(?:ai\/samples\/|samples\/recipes-)([a-z0-9-]+)\/$/.exec(path)?.[1];
+    const problems = rows.flatMap(({ title, guide, example }) => [
+      ...(guide === undefined || /^\/en\/guides\/[a-z0-9-]+\/$/.test(guide) ? [] : [`${title}: ${guide}`]),
+      ...(example === undefined || existsSync(join(REPO_ROOT, "samples/recipes", recipe(example) ?? "?"))
+        ? []
+        : [`${title}: ${example}`]),
+    ]);
+    expect(problems).toEqual([]);
   });
 
   test("every row has a short text that fits the overview table", () => {

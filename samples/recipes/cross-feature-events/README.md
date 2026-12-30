@@ -1,4 +1,4 @@
-# Cross-Feature Reactions
+# Domain events between features example
 
 A handler emits a typed domain event onto the aggregate stream, and an
 async MultiStreamProjection reacts. Since Sprint E this is the

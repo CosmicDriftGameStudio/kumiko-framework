@@ -1,4 +1,4 @@
-# Tenant Isolation
+# Multi tenant data isolation example
 
 Multi-tenant data isolation by default.
 

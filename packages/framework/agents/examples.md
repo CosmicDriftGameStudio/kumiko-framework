@@ -7,6 +7,7 @@
 | `access-control` | Default-deny access rules, openToAll vs. role-based handlers, and auto-indices for foreign keys. | `examples/access-control.md` |
 | `ad-reward` | Rewarded video ads: an app declares placements, AdMob's signed callback confirms the claim, and the reward is booked as a one-time grant in the same transaction; subscribers skip the video. | `examples/ad-reward.md` |
 | `ai-agent-basic` | Service desk whose tickets an in-app AI agent can search, close on approval, and never purge. | `examples/ai-agent-basic.md` |
+| `ai-step` | One complete defineAiStep: params, prompt, model settings, dry run, tenant policy. | `examples/ai-step.md` |
 | `ai-triage` | Support ticket inbox that classifies incoming tickets against its own action catalogue via the ai-triage feature. | `examples/ai-triage.md` |
 | `anonymous-access` | Public endpoints (anonymous role) for shop / CMS-style apps. Tenant resolution via header, cookie, or default. | `examples/anonymous-access.md` |
 | `anonymous-access-multitenant` | Subdomain-based tenant resolution for anonymous-access — SaaS shop / CMS pattern with per-tenant public surface. | `examples/anonymous-access-multitenant.md` |
@@ -20,12 +21,14 @@
 | `auth-login-methods` | Passwordless login by mailed code plus passkeys, and createEmailLoginCodeStore for an app-owned confirmation flow. | `examples/auth-login-methods.md` |
 | `auth-mfa` | createAuthMfaFeature — TOTP/2FA enrollment, login challenge, and recovery codes wired into auth-email-password. | `examples/auth-mfa.md` |
 | `basic-entity` | The simplest possible CRUD demo. About six lines of actual code. | `examples/basic-entity.md` |
+| `billing-consumer-protection` | billing-foundation with consumer protection: per-provider texts and the public termination pages. | `examples/billing-consumer-protection.md` |
 | `boot-check` | A feature declares its own mount-invariant via r.bootCheck. | `examples/boot-check.md` |
 | `broadcasts` | Broadcast messages from the operator: second approval, frozen recipient list, stop. | `examples/broadcasts.md` |
 | `chat-channels` | Chat channels. Delivery notifications to Slack, minus the browser tab. | `examples/chat-channels.md` |
 | `compliance-profiles-demo` | Two-tenant demo: EU + Swiss compliance profiles deliver different authority contacts, languages, and grace periods through the same App-code. | `examples/compliance-profiles-demo.md` |
 | `compose-stacks` | compose*Stack helpers for auth, security, GDPR and SaaS billing, and the runProdApp check that names a stack whose boot option is missing. | `examples/compose-stacks.md` |
 | `connector-satellite` | A satellite program pairs through the OAuth device flow, a tenant admin confirms the code, and the satellite uploads files into the app: the connectors bundled feature with its HTTP routes. | `examples/connector-satellite.md` |
+| `content-collections` | An editable text collection with its own roles, mounted through template-resolver. | `examples/content-collections.md` |
 | `cross-feature-events` | Feature appends a typed domain event via ctx.events.append; a r.multiStreamProjection reacts asynchronously. | `examples/cross-feature-events.md` |
 | `crypto-shredding-hr` | Crypto-shredding: PII fields encrypted per subject key; forgetting the subject erases the key and every field it protected. | `examples/crypto-shredding-hr.md` |
 | `currencies-global` | Shared money fields across tenants. Commas still matter. | `examples/currencies-global.md` |
@@ -59,7 +62,9 @@
 | `idempotency` | Same request, same result. Dedupes on request ID. | `examples/idempotency.md` |
 | `inbound-mail-triage` | Inbound-mail consumer pattern: inbound-mail-foundation + in-memory provider, a worker-lane triage job attached to the ingest handler, verified end-to-end through createAllInOneEntrypoint. | `examples/inbound-mail-triage.md` |
 | `inspection-checklist` | Embedded list as a phone inspection checklist: conditional fields, derived pass/fail, photos per row. | `examples/inspection-checklist.md` |
+| `keys-from-key-manager` | Resolve app keys from Key Manager ciphertexts at boot with resolvePlatformKeks. | `examples/keys-from-key-manager.md` |
 | `lane-routing` | runIn lane-routing: r.job pinned to api/worker deploy-lanes, event-chain via ctx.events.append, verified end-to-end through createAllInOneEntrypoint. | `examples/lane-routing.md` |
+| `large-files-and-streams` | Packs documents into a ZIP and stores it as a file while it is being built, with createZipStream and createFileRefFromStream. | `examples/large-files-and-streams.md` |
 | `ledger-banking` | Bank accounts + transfers on the ledger primitive — balances are pure queries, never stored. | `examples/ledger-banking.md` |
 | `ledger-invoicing` | Accrual invoicing on the ledger primitive — revenue at invoice time, VAT as a liability, receivable cleared on payment. | `examples/ledger-invoicing.md` |
 | `legal-pages` | Auto-rendered Impressum + Datenschutzerklärung pages — template-resolver + legal-pages bundled features wired up with anonymousAccess for DACH-compliance. | `examples/legal-pages.md` |
@@ -68,15 +73,19 @@
 | `lifecycle-mails` | lifecycle-mails: a mail series by tenant age with a service step and a marketing step that needs explicit opt-in. | `examples/lifecycle-mails.md` |
 | `list-create-cap` | An entityList whose Create button turns off when the tenant's quota for that entity is used up (createCap plus cap-overview). | `examples/list-create-cap.md` |
 | `list-table-options` | Table behaviour of a list: remembered search/sort/filters, column picker with hidden columns, row density, server-side groups with sums, a totals row and a number range facet. | `examples/list-table-options.md` |
+| `mail-feedback` | Mail feedback from Scaleway: a missing mailbox is recorded and the address gets no more mail. | `examples/mail-feedback.md` |
 | `managed-config` | Managed config: one declaration provisions storage + masking + settings-hub, across backings (secrets vs config) and scopes (system vs tenant). | `examples/managed-config.md` |
 | `managed-pages` | Tenant-editable, server-rendered public pages with per-tenant branding + tier-gated sanitized custom CSS — managed-pages wired up with config + anonymousAccess. | `examples/managed-pages.md` |
 | `mcp-sign-in` | An MCP client such as Claude signs a user in with OAuth instead of a pasted token, then reads that workspace's orders without their personal fields. | `examples/mcp-sign-in.md` |
 | `notes-history-basic` | Append-only note history — who wrote what, when — attached to any entity without changing it. | `examples/notes-history-basic.md` |
+| `own-frontend` | A browser client of your own against the HTTP API: sign in, query, write, CSRF. | `examples/own-frontend.md` |
 | `ownership` | Entity- and Field-level Row-Ownership: from() helper, Straddle-safe multi-role checks, Field-level Read/Write filtering. | `examples/ownership.md` |
 | `pdf-audit-export` | Exports an audit table as a PDF: a write handler renders rows with renderTablePdf and uploads the bytes before the transaction (uploadFileBytesBeforeTransaction) and stores them as a FileRef (createFileRefFromUploadedBytes). | `examples/pdf-audit-export.md` |
 | `pdf-letterhead` | A PDF letterhead as a layout with its own appearance and company-data footer, a letter with an address frame, and the transfer of the layout to templates (apply-layout, publish-templates). | `examples/pdf-letterhead.md` |
 | `pipeline-basics` | M.1 Tier-1 step-vocabulary showcase: every step in one inventory-management feature (aggregate.{create,update,appendEvent}, read.{findOne,findMany}, branch, forEach, compute, return, unsafeProjection{Upsert,Delete}). | `examples/pipeline-basics.md` |
 | `prod-boot-options` | runProdApp boot options: mail, kmsMode, fileStorage, demoMode and signal handling declared as options instead of hand-wired in bin/main.ts. | `examples/prod-boot-options.md` |
+| `prod-bootstrap` | runBootstrap: create the first tenant and invite its admins on a fresh deployment. | `examples/prod-bootstrap.md` |
+| `public-pages` | Brand a public page once with defineAppTheme. | `examples/public-pages.md` |
 | `public-share-token` | Generic share-token entity: mint hash-stored token, anonymous read-by-token with IP rate-limit. | `examples/public-share-token.md` |
 | `pwa-shell` | pwa option on runProdApp and the dev server: web manifest, generated service worker with an offline app shell and a one-time install hint. | `examples/pwa-shell.md` |
 | `rate-limiting` | End-to-end rate limiting: L1 global-IP + L2 auth-endpoints + L3 handler opt-in. | `examples/rate-limiting.md` |
@@ -88,20 +97,24 @@
 | `search` | Tenant-scoped Meilisearch. Because ILIKE is not search. | `examples/search.md` |
 | `secrets-demo` | Tenant-owned secrets with envelope encryption, DEK cache, and KEK rotation. | `examples/secrets-demo.md` |
 | `security-baseline` | composeSecurityStack(): sessions, crypto-shredding, rate-limiting, audit — plus the NODE_ENV=production boot warning when one is missing. | `examples/security-baseline.md` |
-| `seed-migration` | ES-Operations seed-migrations — file-based diff-and-apply für Aggregate-Updates die idempotent-Seeder nicht erfassen. | `examples/seed-migration.md` |
+| `seed-migration` | Seed migrations: one-time, file-based updates to existing records that idempotent seeds skip. | `examples/seed-migration.md` |
 | `session-exchange` | auth.sessionExchangeHandlers — app-defined login methods (ID token, email code) that the framework mints into a session. | `examples/session-exchange.md` |
 | `session-revocation` | createSessionCallbacks + sessionChecker — server-side session revocation via JWT jti. | `examples/session-revocation.md` |
 | `sign-in-apple-google` | Sign-in with Apple and Google for a native app, plus guest accounts that can attach Apple or Google later. | `examples/sign-in-apple-google.md` |
 | `signature` | The signature bundled feature: a request for several signers, a signing link that is delivered by the app, and a completed PDF with a signature page. | `examples/signature.md` |
 | `state-machine` | Enforced entity state transitions. No more illegal state changes. | `examples/state-machine.md` |
+| `system-check` | The system check screen plus an own live probe registered with r.probe. | `examples/system-check.md` |
 | `tags-basic` | Tag and group any entity without changing it — host-agnostic, event-sourced. | `examples/tags-basic.md` |
 | `tenant-inactivity` | tenant-inactivity: warn abandoned free accounts, then file the regular tenant-lifecycle deletion request; tier-based exemption and a keep-account link. | `examples/tenant-inactivity.md` |
 | `tenant-isolation` | Multi-tenant separation. Your data stays your data. | `examples/tenant-isolation.md` |
+| `tenant-scoped-seed` | Starter rows for every new tenant, written in the transaction that creates it. | `examples/tenant-scoped-seed.md` |
 | `tenant-settings` | Tenant-Settings: per-tenant Currency + Locale defaults, auto-filled into a money field / locale field on create instead of a hard-coded literal. | `examples/tenant-settings.md` |
 | `tier-admin` | Manually grant a tier to a tenant without a billing purchase — the SystemAdmin operator flow and how the resolver cache stays in sync. | `examples/tier-admin.md` |
 | `timeline-screen` | A broadcast schedule as a timeline screen: lanes backed by queries, gaps, flags and month/quarter/year views. | `examples/timeline-screen.md` |
 | `timezones` | Every time-aware field type on one entity, plus the ctx.tz handler API. | `examples/timezones.md` |
 | `user-data-rights` | DSGVO-compliant in 5 LOC: r.useExtension(EXT_USER_DATA, ...) haengt eine Domain an Forget+Export-Pipeline. Forget-Cron, Export-ZIP, Magic-Link kommen alle aus user-data-rights. | `examples/user-data-rights.md` |
 | `user-profile` | user-profile bundled feature — Self-Service-Kontoseite (Passwort/E-Mail ändern, Konto löschen) als App-Screen verdrahten. | `examples/user-profile.md` |
+| `websocket-routes` | An echo WebSocket endpoint behind the normal session auth, with a message size limit and a connection limit per user. | `examples/websocket-routes.md` |
+| `whatsapp-channel` | WhatsApp Business (Meta Cloud API): signed inbound messages and replies, per tenant. | `examples/whatsapp-channel.md` |
 | `wizard-form` | EditLayout.mode: "wizard" — a multi-step entity form with a review step that reads live form values through an extension section, and draft: true resuming the in-progress form via the bundled form-draft feature. | `examples/wizard-form.md` |
 | `writeform-section` | A projectionDetail `writeForm` section rendered beside an established entityEdit form on the same page, so the shared form chrome (footer, submit affordance) between the two can be verified side by side. | `examples/writeform-section.md` |

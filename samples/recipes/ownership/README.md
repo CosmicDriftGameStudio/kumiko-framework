@@ -1,4 +1,4 @@
-# Ownership
+# Row level ownership permissions example
 
 Row-level ownership for read and write.
 

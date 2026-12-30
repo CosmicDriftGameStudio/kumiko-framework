@@ -87,8 +87,8 @@ for (const file of seedFiles) {
     continue;
   }
 
-  // 2 + 3. QN-Resolution + Access (regex-based, gleiche Logik wie runner's
-  // dry-run-validator). Pattern matched inline-string-QNs:
+  // 2 + 3. QN resolution and access, regex-based like the runner's dry-run
+  // validator. Only inline string QNs are matched:
   const source = readFileSync(filePath, "utf-8");
   const qnPattern = /systemWriteAs\s*\(\s*["']([^"']+)["']/g;
   const qns = new Set<string>();

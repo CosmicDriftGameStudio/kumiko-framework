@@ -1,4 +1,4 @@
-# Compose stacks
+# SaaS starter stack: auth, billing and GDPR
 
 Mount the auth, security, GDPR and SaaS features through the `compose*Stack`
 helpers from `@cosmicdrift/kumiko-dev-server/compose-stacks` instead of

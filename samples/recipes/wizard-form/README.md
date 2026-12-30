@@ -1,4 +1,4 @@
-# Wizard form
+# Multi step form wizard example
 
 An `entityEdit` screen with `EditLayout.mode: "wizard"` — one section per
 step instead of one long form. The final step is a review section

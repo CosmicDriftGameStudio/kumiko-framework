@@ -19,9 +19,9 @@ bun add @cosmicdrift/kumiko-ai-agent @cosmicdrift/kumiko-ai-foundation \
   @cosmicdrift/kumiko-ai-provider-openai-compat
 ```
 
-In `src/run-config.ts`, add the imports and append the entries to `APP_FEATURES`. The assistant also needs `tenant`, `config` and `secrets`, which a scaffolded app already has.
+Put the list in a new file, `src/ai-features.ts`, then add `...AI_FEATURES` to `APP_FEATURES` in `src/run-config.ts`. The assistant also needs `tenant`, `config` and `secrets`, which a scaffolded app already has.
 
-```ts illustration
+```ts illustration source="samples/recipes/ai-agent-basic/src/ai-features.ts"
 import { aiAgentUserDataFeature, createAiAgentFeature } from "@cosmicdrift/kumiko-ai-agent";
 import { aiFoundationFeature } from "@cosmicdrift/kumiko-ai-foundation";
 import { aiProviderAnthropicFeature } from "@cosmicdrift/kumiko-ai-provider-anthropic";
@@ -29,8 +29,7 @@ import { aiProviderOpenAICompatFeature } from "@cosmicdrift/kumiko-ai-provider-o
 import { createCapCounterFeature } from "@cosmicdrift/kumiko-bundled-features/cap-counter";
 import { promptStoreFeature, promptStoreUserDataFeature } from "@cosmicdrift/kumiko-prompt-store";
 
-export const APP_FEATURES = [
-  // ...the features already in the list
+export const AI_FEATURES = [
   createCapCounterFeature(), // counts tokens against the monthly limit
   aiFoundationFeature,
   promptStoreFeature,
@@ -39,7 +38,7 @@ export const APP_FEATURES = [
   aiProviderOpenAICompatFeature,
   createAiAgentFeature(),
   aiAgentUserDataFeature, // same for the assistant's conversations
-] as const;
+];
 ```
 
 The two `UserData` features are required once your app uses `user-data-rights`; without them it does not boot.
@@ -70,7 +69,7 @@ In `src/styles.css`, add this line after the existing renderer import:
 @import "@cosmicdrift/kumiko-ai-agent/web/styles.css";
 ```
 
-`bun dev` creates the new tables by itself. For production, run `bun run schema:generate add-assistant`, commit the migration and apply it with `bun run schema:apply`. Then connect a model: sign in as admin, add a connection under "AI providers" and pick a standard text model.
+`bun dev` creates the new tables by itself. For production, run `bunx kumiko-schema generate add-assistant`, commit the migration and apply it with `bunx kumiko-schema apply`. Then connect a model: sign in as admin, add a connection under "AI providers" and pick a standard text model.
 
 ## When the assistant asks
 

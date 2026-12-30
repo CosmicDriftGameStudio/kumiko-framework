@@ -59,6 +59,13 @@ describe("handbook-knowledge recipe", () => {
     expect(catalog.reportScreen).toBe("helpdesk:screen:report");
   });
 
+  test("a reader opens the catalog but not the AI tools", async () => {
+    const reader = createTestUser({ roles: ["Reader"] });
+    await stack.http.queryOk(CATALOG, {}, reader);
+    const error = await stack.http.queryErr(LIST_PAGES, {}, reader);
+    expect(error.code).toBe("access_denied");
+  });
+
   test("page-html returns the full body with handbook links and GFM tables rendered", async () => {
     const page = await queryIn<{ bodyHtml: string }>(PAGE_HTML, { id: "prozess-add-tenant" }, "en");
     expect(page.bodyHtml).toContain('href="#handbook:lease-detail"');

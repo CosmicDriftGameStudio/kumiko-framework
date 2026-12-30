@@ -6,7 +6,7 @@ DSGVO-compliant in 5 LOC: r.useExtension(EXT_USER_DATA, ...) haengt eine Domain 
 
 ## README
 
-# user-data-rights
+# GDPR data export and deletion example
 
 GDPR-compliant domain wiring in ~5 lines: `r.applyExtension({ name: EXT_USER_DATA, … })`
 hooks any entity into the forget cron, export ZIP, and magic-link pipeline.
@@ -150,6 +150,9 @@ export const features = [
 ];
 ```
 
+`src/operator-screens.ts` adds a nav entry for an inspector screen that ships
+without one.
+
 ## Source files
 
 ### src/__tests__/feature.integration.test.ts
@@ -184,6 +187,7 @@ import {
 } from "@cosmicdrift/kumiko-bundled-features/user-data-rights";
 import { createTenantDb, insertOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { EXT_USER_DATA, type UserDataDeleteHook } from "@cosmicdrift/kumiko-framework/engine";
+import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import {
   colleagueOf,
@@ -194,6 +198,7 @@ import {
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { muteEntity, mutesTable, type NoteRow, notesFeature, notesTable } from "../feature";
+import { privacyOpsFeature } from "../operator-screens";
 
 const stack = setupTestStackForSuite(() => ({
   features: [
@@ -204,6 +209,7 @@ const stack = setupTestStackForSuite(() => ({
     createComplianceProfilesFeature(),
     createUserDataRightsFeature(),
     notesFeature,
+    privacyOpsFeature,
   ],
 }));
 beforeAll(() => unsafeCreateEntityTable(stack.db, tenantMembershipEntity));
@@ -331,6 +337,18 @@ test("a tenant admin arms Alice's deletion; after the grace period the forget cr
 
   await runForgetCron(inMinutes(91 * 24 * 60));
   expect(await selectMany(stack.db, notesTable, { authorId: alice.id })).toEqual([]);
+});
+
+describe("operator screens", () => {
+  test("the app nav points at a mounted screen only a SystemAdmin can fill", async () => {
+    const nav = stack.registry.getNav("privacy-ops:nav:download-attempts");
+    expect(stack.registry.getScreen(nav?.screen ?? "")).toBeDefined();
+
+    const query = "user-data-rights:query:download-attempt:list";
+    await stack.http.queryOk(query, {}, createTestUser({ roles: ["SystemAdmin"] }));
+    const denied = await stack.http.queryErr(query, {}, createTestUser({ roles: ["Admin"] }));
+    expect(denied.code).toBe("access_denied");
+  });
 });
 ```
 
@@ -607,6 +625,27 @@ export const notesFeature = defineFeature("notes", (r) => {
 
   r.entity(muteEntity);
   r.applyExtension({ name: EXT_USER_DATA, entity: "mute", delete: forgetMutes });
+});
+```
+
+### src/operator-screens.ts
+
+```ts
+import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
+
+export const privacyOpsFeature = defineFeature("privacy-ops", (r) => {
+  r.requires({ features: ["user-data-rights"] });
+  r.translations({
+    keys: { "privacy-ops:nav.downloadAttempts": { en: "Download attempts" } },
+  });
+  r.nav({
+    id: "download-attempts",
+    label: "privacy-ops:nav.downloadAttempts",
+    // qualified screen name: <feature>:screen:<id>
+    screen: "user-data-rights:screen:download-attempt-list",
+    access: { roles: ["SystemAdmin"] },
+    order: 90,
+  });
 });
 ```
 

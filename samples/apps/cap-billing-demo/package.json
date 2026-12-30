@@ -1,17 +1,20 @@
 {
   "name": "@cosmicdrift/kumiko-sample-cap-billing-demo",
-  "description": "Sample-App: tier-engine + cap-counter + Plugin-API in einem laufenden Beispiel. Newsletter-send mit per-Tier-Cap und in-memory mail-Inbox — demonstriert wie eine Kumiko-App tier-bedingtes billing + soft-hit-Notification + hard-block verdrahtet.",
+  "description": "Newsletter sending with a limit per plan: tier, cap counter, warning mail and hard block, with an in-memory mail inbox.",
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "PORT=4290 bun --env-file=../../../.env run kumiko-dev bin/server.ts"
+    "dev": "PORT=4290 bun --preload @cosmicdrift/kumiko-testing/preload/env ../../../node_modules/.bin/kumiko-dev bin/server.ts"
   },
   "dependencies": {
     "@cosmicdrift/kumiko-bundled-features": "workspace:*",
     "@cosmicdrift/kumiko-dev-server": "workspace:*",
     "@cosmicdrift/kumiko-framework": "workspace:*",
     "zod": "^4.6.7",
-    "@cosmicdrift/kumiko-locale-de": "workspace:*"
+    "@cosmicdrift/kumiko-locale-de": "workspace:*",
+    "@cosmicdrift/kumiko-renderer": "workspace:*",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@cosmicdrift/kumiko-testing": "workspace:*"

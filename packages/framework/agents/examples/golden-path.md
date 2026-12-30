@@ -6,7 +6,7 @@ The smallest complete feature: entity, write handler, event, projection, screen 
 
 ## README
 
-# Golden path
+# TypeScript backend feature, end to end
 
 The smallest complete Kumiko feature: one entity, one write handler that emits
 an event, one projection, one screen, and an integration test that writes
@@ -84,12 +84,6 @@ async function readTicket(id: string): Promise<TicketRow> {
 }
 
 describe("golden path: ticket", () => {
-  test("a new ticket starts open", async () => {
-    const id = await openTicket("Printer is on fire");
-
-    expect(await readTicket(id)).toMatchObject({ title: "Printer is on fire", isClosed: false });
-  });
-
   test("closing a ticket emits an event that the projection folds into the read model", async () => {
     const id = await openTicket("Login fails");
 
@@ -202,6 +196,35 @@ describe("golden path: rebuild", () => {
     expect(after.modifiedAt).toBe(before.modifiedAt);
     expect(after.modifiedById).toBe(before.modifiedById);
   });
+});
+```
+
+### src/__tests__/first.integration.test.ts
+
+```ts
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { ticketingFeature } from "../feature";
+
+let stack: TestStack;
+const admin = createTestUser({ roles: ["Admin"] });
+
+beforeAll(async () => {
+  stack = await setupTestStack({ features: [ticketingFeature] });
+});
+afterAll(async () => {
+  await stack.cleanup();
+});
+
+test("a new ticket starts open", async () => {
+  const { id } = await stack.http.writeOk<{ id: string }>(
+    "ticketing:write:ticket:create",
+    { title: "Printer is on fire" },
+    admin,
+  );
+  const ticket = await stack.http.queryOk("ticketing:query:ticket:detail", { id }, admin);
+  expect(ticket).toMatchObject({ title: "Printer is on fire", isClosed: false });
 });
 ```
 

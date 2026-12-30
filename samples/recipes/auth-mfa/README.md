@@ -1,4 +1,4 @@
-# Sample: Auth MFA (TOTP/2FA)
+# TOTP two-factor authentication example
 
 **I want users to be able to enable TOTP-based 2FA, and login to become a two-step challenge once they have.**
 

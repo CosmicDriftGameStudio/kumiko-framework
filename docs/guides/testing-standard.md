@@ -5,14 +5,59 @@ verified: 2026-12-23
 
 # The test standard
 
-Kumiko apps and the framework itself share one test setup, delivered by
-`@cosmicdrift/kumiko-testing` and scaffolded by `kumiko new app`. This guide
-explains what the standard is and why it looks the way it does, so the old
-patterns — `workers: 1` against shared state, a raised timeout, a real test
-that fires because a key happens to be in `.env`, a hand-copied screenshot
-runner — stop coming back out of habit. For diagnosing a red or flaky test,
-see [`test-failures.md`](/en/guides/test-failures/); this guide is the model behind
-those steps.
+Write an integration test that calls your feature over real HTTP against a real Postgres and Redis, using `@cosmicdrift/kumiko-testing`.
+
+```ts illustration source="samples/recipes/golden-path/src/__tests__/first.integration.test.ts"
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
+import { setupTestStack, type TestStack } from "@cosmicdrift/kumiko-testing/stack";
+import { ticketingFeature } from "../feature";
+
+let stack: TestStack;
+const admin = createTestUser({ roles: ["Admin"] });
+
+beforeAll(async () => {
+  stack = await setupTestStack({ features: [ticketingFeature] });
+});
+afterAll(async () => {
+  await stack.cleanup();
+});
+
+test("a new ticket starts open", async () => {
+  const { id } = await stack.http.writeOk<{ id: string }>(
+    "ticketing:write:ticket:create",
+    { title: "Printer is on fire" },
+    admin,
+  );
+  const ticket = await stack.http.queryOk("ticketing:query:ticket:detail", { id }, admin);
+  expect(ticket).toMatchObject({ title: "Printer is on fire", isClosed: false });
+});
+```
+
+`../feature` is the `ticketingFeature` from [`samples/recipes/golden-path`](https://github.com/CosmicDriftGameStudio/kumiko-framework/tree/main/samples/recipes/golden-path). In an app made with `kumiko new app`, save it as `src/features/ticketing/feature.ts` and the test as `src/features/ticketing/__tests__/first.integration.test.ts`; then both run unchanged. Run it:
+
+```bash
+docker compose up -d        # Postgres and Redis
+bun run test:integration    # needs a .env, copied from .env.example
+```
+
+The same folder has a longer test of the feature. `writeOk` and `queryOk` fail the test when the call fails. For a red or flaky test, see [`test-failures.md`](/en/guides/test-failures/).
+
+| I want to… | Section |
+| --- | --- |
+| know which file name runs how | [Four classes](#four-classes-never-mixed) |
+| keep tests short | [Short tests](#short-tests) |
+| seed tenants and users, run in parallel | [Parallel by default](#parallel-by-default) |
+| test a race | [Concurrency](#concurrency) |
+| set env variables, read a stream | [Environment and streams](#environment-and-streams) |
+| start one stack per suite | [One stack per suite](#one-stack-per-suite) |
+| catch broken screens before deploy | [Boot validation](#boot-validation-in-test-stacks) |
+| log in to an app with MFA | [Apps with MFA](#apps-with-mfa) |
+| call a real LLM, mail or payment provider | [Real providers](#real-providers-opt-in-never-by-accident) |
+| deal with a timeout | [Timeouts and retries](#timeouts-and-retries-belong-to-the-template) |
+| take doc screenshots | [Screenshots](#screenshots-one-runner-not-a-local-copy) |
+| move off the old setup | [Coming from the old setup](#coming-from-the-old-setup) |
+| work on the framework itself | [For framework contributors](#for-framework-contributors) |
 
 ## Four classes, never mixed
 
@@ -27,14 +72,12 @@ those steps.
 
 Tests that run `bun install`, a build or a Docker image in a subprocess are build tests. `test:integration` skips them; the app runs them in its own `app-<name>` CI job, which only runs when the affected feature changes or nightly.
 
-Unit tests carry no services and stay fast enough to run on every save.
-Integration tests hit a real Postgres/Redis stack and prove the app's own
-wiring. E2E tests boot the app and prove the browser contract. Mixing them —
-a unit test that reaches for Postgres, an integration test that spins up a
-browser — loses the fast/clear-signal property of the cheaper class and
-slows down the whole suite for no extra coverage. `test:dom` (`*.test.tsx`,
-happy-dom via `preload/dom`) sits next to unit tests for component-level
-rendering that needs a DOM but not a browser.
+Unit tests use no services and are fast enough to run on every save.
+Integration tests use a real Postgres/Redis stack and check the app's wiring.
+E2E tests boot the app and check the browser behaviour. Do not mix them: a unit
+test that reaches for Postgres makes the fast class slow. `test:dom`
+(`*.test.tsx`, happy-dom via `preload/dom`) covers component rendering that
+needs a DOM but no browser.
 
 `kumiko-testing bunfig` generates the bunfig files (preloads, path ignores)
 that keep each class in its own lane. Bun ignores a `[test] timeout` key, so
@@ -52,39 +95,6 @@ silently connecting. An app-specific default (a demo email, a seed value) is
 never added to either map — it stays in the app's own preload extra, kept
 across regenerations by `kumiko-testing bunfig`.
 
-## Real providers: opt-in, never by accident
-
-Tests that call a real external provider (LLM, mail, payment) are named
-`*.real.test.ts` (Bun) or `*.real.spec.ts` (Playwright) and start with
-`requireRealProviders()` from `@cosmicdrift/kumiko-testing/helpers` (Bun)
-or `@cosmicdrift/kumiko-testing/e2e` (Playwright specs and configs, which load
-under Node and must not import the `./helpers` barrel). Three
-reasons they are walled off from the default run:
-
-- **Cost.** A real LLM or payment call has a price; the default suite runs on
-  every save and every PR, a real-provider test should not.
-- **Non-determinism.** An external provider's output isn't fully under the
-  test's control, so it can go red for reasons that have nothing to do with
-  the change under test.
-- **Secret leaks.** Talking to a real provider means a real credential in the
-  process — the default CI run never holds one.
-
-They run only when `KUMIKO_REAL_PROVIDERS=1` is set, through the `test:real` /
-`e2e:real` scripts, and never in CI: `requireRealProviders()` throws the
-moment `CI` is set, regardless of the flag. A provider API key sitting in the
-environment does not enable them on its own — the flag is a separate,
-explicit switch.
-
-To run one on purpose: `bun run e2e:real -- <file>` (or `test:real` for Bun
-tests). To add one, write the shared flow once and wrap it in a thin
-`*.real.spec.ts` that calls `requireRealProviders()`. Neither the wrapper nor
-the shared flow sets a timeout: both scripts take the real-provider budget from
-one constant, `E2E_TIMEOUT_MS.real` (`test:real` passes it as `--timeout` via
-`TEST_TIMEOUT_MS.real`, `defineAppE2eConfig` applies it only when
-`KUMIKO_REAL_PROVIDERS=1` is set). It is 240 s because solon's
-document-onboarding flow, the slowest real-provider run today, needs that
-long; the default suite keeps its own budget.
-
 ## Short tests
 
 A test states what is special about its case: the input, the step, the expected result. Everything else
@@ -98,17 +108,7 @@ comes from a helper. Three habits keep a file short:
 
 Every expectation stays. Two cases become one only when they check the same rule with the same input.
 
-`scripts/guard-test-length.ts` holds pull requests to this. A test file has a budget of code lines, imports,
-comments and blank lines not counted:
-
-| Kind | Setup | Per case |
-|---|---|---|
-| unit (`*.test.ts`) | 20 | 10 |
-| component (`*.test.tsx`) | 30 | 15 |
-| integration (`*.integration.test.ts`) | 60 | 20 |
-
-A new file stays inside its budget. An existing file above it may not grow further. Ten lines more are
-tolerated in both cases. A file with a good reason to be longer says so: `// kumiko-lint-ignore-file test-length <reason>`.
+Framework pull requests also have a [line budget per test file](#for-framework-contributors).
 
 ## Parallel by default
 
@@ -150,11 +150,8 @@ target handler must admit SystemAdmin; data no normal handler produces
 (backdated history, for example) needs a SystemAdmin-only handler for the
 seeder to call.
 
-`defineAppE2eConfig` sizes workers off the CPU count rather than maximizing
-them: on a small (1.5-CPU) CI runner, 1/2/4 workers measured 2.6/2.6/2.7 min,
-so the run is already saturated at one worker and more only adds Chromium
-processes. A project that sets its own
-`workers` throws.
+`defineAppE2eConfig` sizes workers from the CPU count. A project that sets its
+own `workers` throws.
 
 ### Specs that change app-wide state
 
@@ -234,44 +231,6 @@ const frames = await readSseFrames(response, {
 expect(JSON.parse(frames.at(-1)?.data ?? "{}")).toMatchObject({ id });
 ```
 
-## Apps with MFA
-
-Against an app that enforces MFA, the e2e `seedTenant` fixture enrolls the
-seeded admin itself: when the first login answers with a required MFA setup,
-it enrolls a confirmed TOTP factor through the real auth-mfa endpoints.
-`seedTenant({ mfa: "totp" })` forces the enrollment when no policy demands it.
-The base32 secret comes back as `admin.mfaTotpSecret`, and `loginAs`,
-`loginViaApi` and `loginViaUi` answer the MFA challenge with it.
-`tenant.addUser(roles, { mfa: "totp" })` enrolls another user the same way and
-returns the secret on that user. When an account needs MFA and the credentials
-carry no secret, `loginViaApi` throws. This needs `@cosmicdrift/kumiko-testing`
-0.345 or later.
-
-## Parallel runs
-
-Framework integration runs as one `bun test --parallel=4 --no-isolate` call
-over every `*.integration.test.ts` file, built by the same
-`buildIntegrationTestArgs` the CLI uses. The framework's unit step uses the
-same flags; DOM steps stay serial. Perf gates run serially.
-
-`--no-isolate` is required: bun's `--parallel` implies `--isolate`, which
-leaks native memory per test file and can OOM-kill a small CI runner. It is
-safe because the template isolates through data (`seedTenant` per flow, a
-queue prefix per stack), not through OS processes. The `guard-integration-mocks`
-check (part of `kumiko check`) also ratchets `mock.module`, the one way files could leak state into each other.
-
-The CI Postgres runs with `fsync=off`, `synchronous_commit=off` and
-`full_page_writes=off`: `DROP DATABASE` in `stack.cleanup()` forces a
-synchronous checkpoint that queues up under concurrent teardowns.
-
-Result for the framework integration suite: about 460 s serial against 170 to
-215 s with `--parallel=4`.
-
-Under `--parallel`, bun's workers ignore `coveragePathIgnorePatterns` and
-report more executable lines with zero hits, so unit line coverage reads
-lower without any test covering less. `scripts/coverage-badge.ts` filters
-all lcov inputs against `bunfig.ci.toml` itself.
-
 ## One stack per suite
 
 `setupTestStackForSuite(() => ({ features }))` from
@@ -294,6 +253,50 @@ mounted feature that does not resolve throws. Screen and ref-entity checks span
 features and run only with `setupTestStack({ validateBoot: "full" })`. Every app
 should have one boot test that mounts the prod feature composition with
 `validateBoot: "full"`, so a broken screen fails in CI instead of at deploy. `validateBoot` returns the boot warnings it logs (`{ warnings }`, each with `kind`, optional `feature` and `message`); a boot test asserts on that result instead of spying on the console.
+
+## Apps with MFA
+
+Against an app that enforces MFA, the e2e `seedTenant` fixture enrolls the
+seeded admin itself: when the first login answers with a required MFA setup,
+it enrolls a confirmed TOTP factor through the real auth-mfa endpoints.
+`seedTenant({ mfa: "totp" })` forces the enrollment when no policy demands it.
+The base32 secret comes back as `admin.mfaTotpSecret`, and `loginAs`,
+`loginViaApi` and `loginViaUi` answer the MFA challenge with it.
+`tenant.addUser(roles, { mfa: "totp" })` enrolls another user the same way and
+returns the secret on that user. When an account needs MFA and the credentials
+carry no secret, `loginViaApi` throws. This needs `@cosmicdrift/kumiko-testing`
+0.345 or later.
+
+## Real providers: opt-in, never by accident
+
+Tests that call a real external provider (LLM, mail, payment) are named
+`*.real.test.ts` (Bun) or `*.real.spec.ts` (Playwright) and start with
+`requireRealProviders()` from `@cosmicdrift/kumiko-testing/helpers` (Bun)
+or `@cosmicdrift/kumiko-testing/e2e` (Playwright specs and configs, which load
+under Node and must not import the `./helpers` barrel). Three
+reasons they are walled off from the default run:
+
+- **Cost.** A real LLM or payment call has a price; the default suite runs on
+  every save and every PR, a real-provider test should not.
+- **Non-determinism.** An external provider's output isn't fully under the
+  test's control, so it can go red for reasons that have nothing to do with
+  the change under test.
+- **Secret leaks.** Talking to a real provider means a real credential in the
+  process — the default CI run never holds one.
+
+They run only when `KUMIKO_REAL_PROVIDERS=1` is set, through the `test:real` /
+`e2e:real` scripts, and never in CI: `requireRealProviders()` throws the
+moment `CI` is set, regardless of the flag. A provider API key sitting in the
+environment does not enable them on its own — the flag is a separate,
+explicit switch.
+
+To run one on purpose: `bun run e2e:real -- <file>` (or `test:real` for Bun
+tests). To add one, write the shared flow once and wrap it in a thin
+`*.real.spec.ts` that calls `requireRealProviders()`. Neither the wrapper nor
+the shared flow sets a timeout: both scripts take the real-provider budget from
+one constant, `E2E_TIMEOUT_MS.real` (`test:real` passes it as `--timeout` via
+`TEST_TIMEOUT_MS.real`, `defineAppE2eConfig` applies it only when
+`KUMIKO_REAL_PROVIDERS=1` is set). It is 240 s; the default suite keeps its own budget.
 
 ## Timeouts and retries belong to the template
 
@@ -360,3 +363,54 @@ per-spec case, so it stays template-owned everywhere.
 | A copied `playwright.config.ts` / bunfig from another app | `kumiko-testing bunfig` generator + `defineAppE2eConfig`, updated by a version bump |
 | A local `test-setup/dom.preload.ts` copy | `kumiko-testing bunfig --dom`, which preloads `@cosmicdrift/kumiko-testing/preload/dom` |
 | An app-local preload setting `JWT_SECRET` / `KUMIKO_SECRETS_MASTER_KEY_*` | `SCHEMA_ENV_DEFAULTS`, preloaded automatically in every `kumiko-testing bunfig` variant |
+
+## For framework contributors
+
+You do not need this section to test an app.
+
+### Test length budget
+
+`scripts/guard-test-length.ts` holds pull requests to this. A test file has a budget of code lines, imports,
+comments and blank lines not counted:
+
+| Kind | Setup | Per case |
+|---|---|---|
+| unit (`*.test.ts`) | 20 | 10 |
+| component (`*.test.tsx`) | 30 | 15 |
+| integration (`*.integration.test.ts`) | 60 | 20 |
+
+A new file stays inside its budget. An existing file above it may not grow further. Ten lines more are
+tolerated in both cases. A file with a good reason to be longer says so: `// kumiko-lint-ignore-file test-length <reason>`.
+
+### Why the e2e workers follow the CPU count
+
+On a small (1.5-CPU) CI runner, 1, 2 and 4 workers measured 2.6, 2.6 and 2.7 minutes. One worker already saturates the runner; more only add Chromium processes.
+
+### Why the real-provider budget is 240 s
+
+solon's document onboarding flow, the slowest real-provider run at the time, needs that long.
+
+### Parallel runs
+
+Framework integration runs as one `bun test --parallel=4 --no-isolate` call
+over every `*.integration.test.ts` file, built by the same
+`buildIntegrationTestArgs` the CLI uses. The framework's unit step uses the
+same flags; DOM steps stay serial. Perf gates run serially.
+
+`--no-isolate` is required: bun's `--parallel` implies `--isolate`, which
+leaks native memory per test file and can OOM-kill a small CI runner. It is
+safe because the template isolates through data (`seedTenant` per flow, a
+queue prefix per stack), not through OS processes. The `guard-integration-mocks`
+check (part of `kumiko check`) also ratchets `mock.module`, the one way files could leak state into each other.
+
+The CI Postgres runs with `fsync=off`, `synchronous_commit=off` and
+`full_page_writes=off`: `DROP DATABASE` in `stack.cleanup()` forces a
+synchronous checkpoint that queues up under concurrent teardowns.
+
+Result for the framework integration suite: about 460 s serial against 170 to
+215 s with `--parallel=4`.
+
+Under `--parallel`, bun's workers ignore `coveragePathIgnorePatterns` and
+report more executable lines with zero hits, so unit line coverage reads
+lower without any test covering less. `scripts/coverage-badge.ts` filters
+all lcov inputs against `bunfig.ci.toml` itself.

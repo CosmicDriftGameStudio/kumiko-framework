@@ -1,4 +1,4 @@
-# Embedded fields and lists
+# Invoice style line items example
 
 Keep owned, fixed-shape data with its parent entity instead of giving every
 nested value its own aggregate. This recipe covers both a single embedded

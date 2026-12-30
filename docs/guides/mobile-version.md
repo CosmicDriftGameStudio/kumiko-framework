@@ -6,21 +6,68 @@ evidence: "packages/renderer/src/native/capabilities.ts, packages/renderer/src/n
 
 # Kumiko mobile version
 
-A Kumiko app gets a native iPhone, iPad and Android app from the schema it already serves. You do not write a second app: the server describes the screens (`GET /api/schema`), and a generic native shell draws them with the controls of the system. This guide is for the developer who wants to put an existing Kumiko app on a device.
+A Kumiko app gets a native iPhone, iPad and Android app from the schema it already serves, without a second app to write.
+
+- **Can:** lists, forms, settings, dashboards, action forms and row actions, with no app code.
+- **Can:** file and image fields, audio recording and push.
+- **Can:** capture without network and send later, from a hand-built screen.
+- **Cannot:** show your `type: "custom"` screens until you register a native component.
+- **Cannot:** set up a second sign-in factor (web only).
+
+Run the template [`samples/native-shell`](../../samples/native-shell/) against your running server, on an iPhone connected by cable. You need Xcode for iPhone and iPad, or Android Studio for Android:
+
+```bash
+git clone https://github.com/CosmicDriftGameStudio/kumiko-framework
+cd kumiko-framework && bun install
+cd samples/native-shell && bun install
+cp app-tokens.example.json app-tokens.json
+export EXPO_PUBLIC_KUMIKO_SERVER=http://192.168.1.20:4173   # your server's LAN address
+bunx expo run:ios --device
+# Android: bunx expo run:android --device
+```
+
+<img src="/screenshots/native/list/ios.png" alt="Guest list of the show-pony example app on an iPhone" width="240">
+
+| I want to… | Section |
+| --- | --- |
+| know what is drawn natively | [What the shell draws](#what-the-shell-draws) |
+| turn the template into my own app | [From the app to a native app](#from-the-app-to-a-native-app) |
+| make lists and the start page nicer | [What your app declares](#what-your-app-declares) |
+| use my hand-built screens | [Hand-built screens](#hand-built-screens) · [system cells](./mobile-custom-screens.md) |
+| change menu, sign-in or account page | [Shell options](#shell-options) |
+| handle a slow or missing network | [Slow or missing network](#slow-or-missing-network) |
+| keep people signed in, lock the app | [Staying signed in and app lock](#staying-signed-in-and-app-lock) |
+| record data offline | [Capturing without network](#capturing-without-network) |
+| know the platform differences | [iPhone, iPad, Android](#iphone-ipad-android) |
+| find what is missing on the device | [Checking on the device](#checking-on-the-device) · [Checking gaps](#checking-gaps) |
+| add Face ID, network or file storage | [Device pieces in the template](#device-pieces-in-the-template) |
+| check limits before planning | [Known limits](#known-limits) |
 
 ## What the shell draws
 
-The shell signs in against your server, fetches the schema and builds menu and screens from it. It contains no code of your app. These are the schema pieces it covers without app code: lists, forms, settings, dashboards, action forms, row actions, file and image fields, audio recording (a file field that accepts `m4a`, `audio/mp4` or `audio/*`) and push registration.
+The shell signs in against your server, fetches the schema and builds menu and screens from it. It contains no code of your app. A file field that accepts `m4a`, `audio/mp4` or `audio/*` records audio.
 
 The full list of what works natively and what is web only, by what you write in the schema, is `NATIVE_CAPABILITIES` in `packages/renderer/src/native/capabilities.ts`. A test requires a row for every screen type, every field type and every gap the app reports; add other schema options by hand.
 
-Where a native building block is missing, the shell draws a labelled placeholder and reports the gap (see [Checking gaps](#checking-gaps)). Hand-built screens (`type: "custom"`) have no native counterpart unless you register one.
+Where a native building block is missing, the shell draws a labelled placeholder and reports the gap (see [Checking gaps](#checking-gaps)).
 
 ## From the app to a native app
 
-1. **Copy the template.** `samples/native-shell` is the Expo template. It is not a workspace member and has its own `node_modules`. Copy the folder into your app's repository, or keep it next to it. [show-pony](https://github.com/CosmicDriftGameStudio/show-pony) is a complete public example: server, web app and, in `apps/mobile`, the native app built from this template with the published packages. Keep `patches/` and `patchedDependencies` with it: they give the held row its preview card on the iPhone, let the photos of one field be swiped through in the system preview and keep its close button visible, and hang the filter sheet at the filter button on the iPad. Without the `react-native-screens` patch that sheet opens in the middle of the screen; the patch fits exactly the version in its file name, so renew it when you update the package.
+1. **Copy the template.** `samples/native-shell` is the Expo template. It is not a workspace member and has its own `node_modules`.
+   - Copy the folder into your app's repository, or keep it next to it.
+   - Inside the framework checkout, `metro.config.js` takes the `@cosmicdrift/*` packages from that checkout. A copy elsewhere lists them in its own `package.json`.
+   - [show-pony](https://github.com/CosmicDriftGameStudio/show-pony) is a complete public example: server, web app and, in `apps/mobile`, the native app built from this template with the published packages.
+   - Keep `patches/` and `patchedDependencies`. They give the held row its preview card on the iPhone, let the photos of one field be swiped through in the system preview with its close button visible, and hang the filter sheet at the filter button on the iPad.
+   - Without the `react-native-screens` patch that sheet opens in the middle of the screen. A patch fits exactly the version in its file name, so renew it when you update the package.
 2. **Point it at your server.** Set `EXPO_PUBLIC_KUMIKO_SERVER` to the server's base URL. A phone needs the LAN address of the machine instead of `127.0.0.1`; the Android emulator reaches the host as `10.0.2.2`. `EXPO_PUBLIC_KUMIKO_APP_NAME` sets the name above the sign-in title (default: `expo.name` in `app.json`), `EXPO_PUBLIC_KUMIKO_LOCALE` fixes the language (default: the device language).
-3. **Give it your design.** The shell reads `app-tokens.json` (not checked in; start from `app-tokens.example.json`) with the app's colors under `color.light.*` and, optionally, `color.dark.*`. `src/theme-from-tokens.ts` maps those tokens to the framework colors (`bg`, `surface`, `surfaceMuted`, `fg`, `fgMuted`, `primary`, `primaryFg`, `tint`, `tintFg`, `lineStrong`, `lineSoft`). `tint` and `tintFg` are optional and set the accent of main actions; without `tint`, a coloured `primary` is the accent and a neutral one gives way to the platform's system blue. Without a `color.dark` block the theme is light only. `nativeLook` decides how much of the theme reaches iOS: `"system"` (the default) means the system font (SF Pro) and the system colors (grouped grey background `#F2F2F7`, white cells, true black with `#1C1C1E` cells in dark mode, system red, orange and green for statuses), and only the tint (`tint`, else a coloured `primary`) and the radius come from the app, so fonts and background colors of the theme are ignored there. `"brand"` takes fonts, colors, edged cards and main buttons from the theme as before. The navigation bar has no background of its own on iOS, so the scroll-edge effect of iOS 26 applies; Android keeps the theme's colors and fonts either way. If your app already has an `AppTheme`, pass it as `appTheme` instead.
+3. **Give it your design.** The shell reads `app-tokens.json` (not checked in; start from `app-tokens.example.json`) with the app's colors under `color.light.*` and, optionally, `color.dark.*`.
+   - `src/theme-from-tokens.ts` maps those tokens to the framework colors (`bg`, `surface`, `surfaceMuted`, `fg`, `fgMuted`, `primary`, `primaryFg`, `tint`, `tintFg`, `lineStrong`, `lineSoft`).
+   - `tint` and `tintFg` are optional and set the accent of main actions; without `tint`, a coloured `primary` is the accent and a neutral one gives way to the platform's system blue.
+   - Without a `color.dark` block the theme is light only.
+   - `nativeLook` decides how much of the theme reaches iOS: `"system"` (the default) means the system font (SF Pro) and the system colors (grouped grey background `#F2F2F7`, white cells, true black with `#1C1C1E` cells in dark mode, system red, orange and green for statuses), and only the tint (`tint`, else a coloured `primary`) and the radius come from the app, so fonts and background colors of the theme are ignored there.
+   - `"brand"` takes fonts, colors, edged cards and main buttons from the theme as before.
+   - The navigation bar has no background of its own on iOS, so the scroll-edge effect of iOS 26 applies; Android keeps the theme's colors and fonts either way.
+   - If your app already has an `AppTheme`, pass it as `appTheme` instead.
 4. **Provide the symbols.** The renderer cannot depend on `expo-symbols`, so the template's `src/symbol.tsx` turns the neutral icon keys into SF Symbols (`sfSymbolFor`) or Material symbols (`materialSymbolFor`). A key the table does not know draws nothing.
 5. **Wire the device functions.** `device-controls.ts` fills the `NativeSystemControls` interface with Expo modules: secure storage for the session token, document and image picker, share and open file, clipboard, audio recording, push, and the three pieces of the next section. Every entry is optional; the core draws its own fallback for a missing one. With `push` set, the app asks for the notification permission right after sign-in; pass `pushRoles` to `KumikoNativeRoot` when only some roles receive notifications, so the others are not asked. If you do not use Expo, implement the same interface with your own modules.
 6. **Build and run.** The shell needs its own build because Expo Go lacks the native modules of the iPhone binding. `bunx expo run:ios` builds and installs it once; after that `bunx expo start` is enough until a native dependency changes.
@@ -28,13 +75,15 @@ Where a native building block is missing, the shell draws a labelled placeholder
 The root component is small:
 
 ```tsx illustration
+import { KumikoNativeRoot } from "@cosmicdrift/kumiko-renderer/native";
+
 <KumikoNativeRoot
   serverUrl={SERVER_URL}
   appName={APP_NAME}
   appTheme={APP_THEME}
   translations={TRANSLATIONS}
   systemControls={SYSTEM_CONTROLS}
-  customScreens={{ "my-feature:screen:report": ReportScreen }}
+  customScreens={{ report: ReportScreen }}
   onGapLine={logGapLine}
 />
 ```
@@ -58,7 +107,13 @@ The shell works from the schema, so a few declarations make the lists and the st
 | List column or detail field with a React cell | `renderer: { react: { … }, native: { format: "file" } }` or `"image"` | The web keeps its component; the app draws the file row or the picture, a tap opens it |
 | Any action | `typeToConfirm` | iPhone: system prompt with a text field, a wrong word asks again; Android: dialog whose button stays locked until the word matches |
 
-A list column with `hint` or `emphasis` (the card's "to do" sentence) shows its sentence in full, up to two lines, in its own line under the name and above the other details; a column with a tone declared on its hint colors it, and an empty sentence draws no line. Lists also get sections per first letter when sorted ascending by the title column, named filters as a segmented control above the rows (iOS, two or three choices; longer ones go into the filter button) or chips (Android), and a filter and "..." menu in the navigation bar. None of this needs a declaration. As soon as a list has a date range, a number range or a facet with server search, the same filter button opens a sheet with all filters instead of the menu. Dimmed, struck-through and filled rows and cell editors follow the same declarations as on the web.
+Lists and columns also do this:
+
+- A list column with `hint` or `emphasis` (the card's "to do" sentence) shows its sentence in full, up to two lines, in its own line under the name and above the other details; a column with a tone declared on its hint colors it, and an empty sentence draws no line.
+- Lists also get sections per first letter when sorted ascending by the title column, named filters as a segmented control above the rows (iOS, two or three choices; longer ones go into the filter button) or chips (Android), and a filter and "..." menu in the navigation bar.
+- None of this needs a declaration.
+- As soon as a list has a date range, a number range or a facet with server search, the same filter button opens a sheet with all filters instead of the menu.
+- Dimmed, struck-through and filled rows and cell editors follow the same declarations as on the web.
 
 The sample `samples/recipes/list-table-options` shows `optionIcons`, `cardTitle`, `cardBadge` and `intent` in a tested feature; `samples/recipes/screens-nav` shows `home`.
 
@@ -111,13 +166,33 @@ The bundled notes history ships a read-only native section: mount `NativeNotesSe
 - `biometrics`, `network` and `fileStore` (optional, in `NativeSystemControls`): biometric confirmation with the device passcode as fallback, online state with a change listener, and private app storage that survives a restart and stays out of device backups. The binding supplies them; without one the entry is missing and the app has to cope.
 - Two-factor sign-in: the shell asks for the code and offers the recovery code. Setting up the second factor is web only; the shell shows a page with "Set up on the web".
 
-A query (`/api/query`, `/api/query-batch`) the server leaves unanswered for 20 seconds ends as a network error, so the list or detail page shows its error text and "Try again" instead of loading forever. Writes, `/api/batch`, file transfers and the live stream have no time limit: a write may have arrived. When the network is gone and earlier answers are still on screen, lists, detail pages and the start page keep showing them with one quiet line on top, "No connection, as of 8:12", and "Try again"; on the start page that is one line for all tiles, taken from the oldest affected answer, and "Try again" reloads every affected query. Without an earlier answer the error text stays. A start page or dashboard queries nothing while it stays open, so pulling it down reloads all its queries (the figures and the menu counters), and so does coming back to the app from the background; that is what shows the line when the app is opened without network. The menu counters and list totals of the start page keep their last number without network and fall under the same line. A custom panel takes part in the reload by passing its query's `refetch` to `useRegisterRefetch` (exported from `@cosmicdrift/kumiko-renderer/native`). The status card shows the time of the latest answer, also when the figures did not change. A read-only field whose renderer names a React cell for the web and `native: { format: "file" }` draws the file line on the phone, with a tap that opens the preview, because the phone registers no React cells; without a `native` branch it keeps showing the plain value.
+### Slow or missing network
+
+- A query (`/api/query`, `/api/query-batch`) the server leaves unanswered for 20 seconds ends as a network error, so the list or detail page shows its error text and "Try again" instead of loading forever.
+- Writes, `/api/batch`, file transfers and the live stream have no time limit: a write may have arrived.
+- When the network is gone and earlier answers are still on screen, lists, detail pages and the start page keep showing them with one quiet line on top, "No connection, as of 8:12", and "Try again"; on the start page that is one line for all tiles, taken from the oldest affected answer, and "Try again" reloads every affected query.
+- Without an earlier answer the error text stays.
+- A start page or dashboard queries nothing while it stays open, so pulling it down reloads all its queries (the figures and the menu counters), and so does coming back to the app from the background; that is what shows the line when the app is opened without network.
+- The menu counters and list totals of the start page keep their last number without network and fall under the same line.
+- A custom panel takes part in the reload by passing its query's `refetch` to `useRegisterRefetch` (exported from `@cosmicdrift/kumiko-renderer/native`).
+- The status card shows the time of the latest answer, also when the figures did not change.
+- A read-only field whose renderer names a React cell for the web and `native: { format: "file" }` draws the file line on the phone, with a tap that opens the preview, because the phone registers no React cells; without a `native` branch it keeps showing the plain value.
 
 ## Staying signed in and app lock
 
-With `secureStorage` the shell keeps the session across restarts. Right after a sign-in with password, second factor or sign-up it asks the server for a device secret (`POST /api/auth/session/device`) and stores it beside the token, together with the session id and the user. The session token itself lives eight hours; when the stored token has expired at start, or less than an hour is left as the app comes back to the foreground, the shell renews it with the secret (`POST /api/auth/session/renew`). A request, a file upload or the live stream refused while the app is open renews once and tries once more with the new token; parallel refusals share one renewal, and lists keep updating. The new secret is written before the new token. A refused renewal, or a refusal again right after a renewal, ends the session and shows the sign-in; no network or a server error never does, and an upload then fails as not sent so the outbox tries it again. After 30 days the server session ends and the password is needed again. A server without these routes keeps the old behaviour: the token alone, sign-in again when it expires.
+- With `secureStorage` the shell keeps the session across restarts.
+- Right after a sign-in with password, second factor or sign-up it asks the server for a device secret (`POST /api/auth/session/device`) and stores it beside the token, together with the session id and the user.
+- The session token itself lives eight hours; when the stored token has expired at start, or less than an hour is left as the app comes back to the foreground, the shell renews it with the secret (`POST /api/auth/session/renew`).
+- A request, a file upload or the live stream refused while the app is open renews once and tries once more with the new token; parallel refusals share one renewal, and lists keep updating.
+- The new secret is written before the new token.
+- A refused renewal, or a refusal again right after a renewal, ends the session and shows the sign-in; no network or a server error never does, and an upload then fails as not sent so the outbox tries it again.
+- After 30 days the server session ends and the password is needed again.
+- A server without these routes keeps the old behaviour: the token alone, sign-in again when it expires.
 
-At a start without network the app opens from the stored user, and the first answer of the server brings the current roles. Signing out revokes the session on the server, with a renewed token if the current one has expired, and deletes token and secret; without network only the device forgets them, and the server session ends on its own date; each server address keeps its own entries. `onSignedOut` on `KumikoNativeRoot` runs when the person signs out, also from the lock page, never when the server ended the session: the place to delete what the app stored on the device itself. A throw or a rejected promise there is logged and does not stop the sign-out.
+- At a start without network the app opens from the stored user, and the first answer of the server brings the current roles.
+- Signing out revokes the session on the server, with a renewed token if the current one has expired, and deletes token and secret; without network only the device forgets them, and the server session ends on its own date; each server address keeps its own entries.
+- `onSignedOut` on `KumikoNativeRoot` runs when the person signs out, also from the lock page, never when the server ended the session: the place to delete what the app stored on the device itself.
+- A throw or a rejected promise there is logged and does not stop the sign-out.
 
 `appLock: { afterSeconds }` on `KumikoNativeRoot` adds a lock on top, provided the binding supplies `biometrics` and the device has Face ID, fingerprint or a passcode:
 
@@ -134,9 +209,14 @@ On Android the cover comes with the `background` state, which can be after the s
 
 A hand-built screen that records something in a place without reception hands it to the outbox instead of the server. With `fileStore` in the system controls, `useOutbox().enqueue({ kind, payload, files })` copies the files into private app storage, writes the entry last and resolves once it is stored (pass `title`, the start of the entry's text, so the list names it and not just its kind); the user can leave the screen at once. Without `fileStore` it rejects with `OutboxUnavailableError`.
 
-The app supplies one sender per `kind` through `outboxSenders` on `KumikoNativeApp`. The outbox sends one entry at a time, the oldest first, and only those of the signed-in user in the tenant of the session; an entry is never sent to another tenant, even for the same person. It tries again when an entry is added, when the network returns, when the app comes to the foreground and after a sign-in, and while the app stays open and online after 5, 15, 30 and 60 seconds, then every minute. No network, a 5xx and a 429 are retried, never marked failed. Each entry gets one try per round, so an entry the server keeps refusing or a failed one never holds back the younger ones; only a missing connection ends the round early. A sender reports that with `{ retry: true, noNetwork: true }`, which `outboxOutcomeOfError` sets for you.
-
-A request that was cut off (the server hung, the connection dropped, the query timeout ended it) is sent again with the usual waiting times and the list says "No connection to the server"; younger entries are not held back, and an entry cut off five times is listed as not sent ("The server did not answer several times. Please send it again."); only a 4xx answer or a sender that throws something else marks the entry as not sent. On the iPhone the list is a grouped list, and a failed entry swipes to "Send again" and "Delete".
+- The app supplies one sender per `kind` through `outboxSenders` on `KumikoNativeApp`.
+- The outbox sends one entry at a time, the oldest first, and only those of the signed-in user in the tenant of the session; an entry is never sent to another tenant, even for the same person.
+- It tries again when an entry is added, when the network returns, when the app comes to the foreground and after a sign-in, and while the app stays open and online after 5, 15, 30 and 60 seconds, then every minute.
+- No network, a 5xx and a 429 are retried, never marked failed.
+- Each entry gets one try per round, so an entry the server keeps refusing or a failed one never holds back the younger ones; only a missing connection ends the round early.
+- A sender reports that with `{ retry: true, noNetwork: true }`, which `outboxOutcomeOfError` sets for you.
+- A request that was cut off (the server hung, the connection dropped, the query timeout ended it) is sent again with the usual waiting times and the list says "No connection to the server"; younger entries are not held back, and an entry cut off five times is listed as not sent ("The server did not answer several times. Please send it again."); only a 4xx answer or a sender that throws something else marks the entry as not sent.
+- On the iPhone the list is a grouped list, and a failed entry swipes to "Send again" and "Delete".
 
 ```tsx illustration
 import { type OutboxSender, outboxOutcomeOfError } from "@cosmicdrift/kumiko-renderer/native";
@@ -165,7 +245,11 @@ const sendInspection: OutboxSender = async (item, { dispatcher, fileServer, save
 <KumikoNativeApp outboxSenders={{ "inspections.inspection": sendInspection }} {...rest} />;
 ```
 
-Use `item.id` as the record id and as `requestId`. The server keeps a `requestId` for a few minutes only, so a record id the create handler refuses a second time is what keeps an entry that comes back after hours from arriving twice. Pass that id to `outboxOutcomeOfError` as well: the refusal then counts as sent, because the first attempt arrived and only its answer was lost. Call `saveProgress` after each step that must not repeat; it is stored before it resolves and survives a restart. A thrown upload error counts as a retry when the network or server is at fault, other throws mark the entry failed.
+- Use `item.id` as the record id and as `requestId`.
+- The server keeps a `requestId` for a few minutes only, so a record id the create handler refuses a second time is what keeps an entry that comes back after hours from arriving twice.
+- Pass that id to `outboxOutcomeOfError` as well: the refusal then counts as sent, because the first attempt arrived and only its answer was lost.
+- Call `saveProgress` after each step that must not repeat; it is stored before it resolves and survives a restart.
+- A thrown upload error counts as a retry when the network or server is at fault, other throws mark the entry failed.
 
 - While offline a quiet line at the top shows "No connection" and how many entries wait; tapping it lists them with time and state, and failed ones offer "Try again" and "Delete". The list names an entry by translating its `kind`, so add the kind as a translation key.
 - An expired session keeps the entries; they go out after the same user signs in again. Another user, or the same person in another tenant, never sees or sends them. Signing out with entries waiting asks one question with their count and deletes them after a yes; signing out on the lock page asks nothing and keeps them for that person, because whoever holds the phone there has not shown who they are.
@@ -174,7 +258,12 @@ Use `item.id` as the record id and as `requestId`. The server keeps a `requestId
 
 ## iPhone, iPad, Android
 
-All three run the same core; each binds its own system elements through the control contract (`packages/renderer/src/native/control-contract.ts`), and a guard checks that every binding covers the meanings it should. The iPhone binding (`@cosmicdrift/kumiko-renderer/native-ios`) brings the system menu, swipe on rows, haptics, the segmented control and the compact date and time picker. The iPad uses the same binding plus `iosSplitControls`, a system split view with sidebar and detail column; without it the core draws two columns itself. The iPad sidebar needs the `with-split-view.js` config plugin of the template. The Android binding (`@cosmicdrift/kumiko-renderer/native-android`) brings swipe on rows, a Material switch, the Material date and time picker and haptics; the template's `with-material3-theme.js` plugin sets the Material 3 theme these dialogs need. `device-controls.ts` picks the binding by `Platform.OS`.
+- All three run the same core; each binds its own system elements through the control contract (`packages/renderer/src/native/control-contract.ts`), and a guard checks that every binding covers the meanings it should.
+- The iPhone binding (`@cosmicdrift/kumiko-renderer/native-ios`) brings the system menu, swipe on rows, haptics, the segmented control and the compact date and time picker.
+- The iPad uses the same binding plus `iosSplitControls`, a system split view with sidebar and detail column; without it the core draws two columns itself.
+- The iPad sidebar needs the `with-split-view.js` config plugin of the template.
+- The Android binding (`@cosmicdrift/kumiko-renderer/native-android`) brings swipe on rows, a Material switch, the Material date and time picker and haptics; the template's `with-material3-theme.js` plugin sets the Material 3 theme these dialogs need.
+- `device-controls.ts` picks the binding by `Platform.OS`.
 
 ## Checking on the device
 
@@ -210,4 +299,4 @@ The open points that matter when you plan an app:
 - Hand-built screens need your own native component or show the "Open on the web" page; many such pages are a risk in Apple's app review, and the browser asks for a second sign-in.
 - Photo capture and sharing files are verified in unit tests only; audio level on a real device is not measured yet.
 - Slide Over and Split View on the iPad are not measured.
-- Android is bound and was accepted on 2026-12-09; it is checked against the system apps of an emulator.
+- Android is checked against the system apps of an emulator only.

@@ -6,12 +6,12 @@ Beyond CRUD — when your domain refuses to fit a table.
 
 ## README
 
-# Custom handlers
+# Custom write and query handlers example
 
 Replace the default CRUD with handler bodies that carry business rules.
-This recipe ships a `counter` entity with three custom write handlers
-(create, increment with read-modify-write, reset with last-writer-wins)
-plus a custom query that filters the projection.
+This recipe ships a `counter` entity with five write handlers (create, create
+many, increment with read-modify-write, reset with last-writer-wins, archive)
+and several query handlers, among them one that filters the projection.
 
 The point is to show the **boundary**: where the entity executor stops
 doing work for you and where your code has to take over. The framework
@@ -65,9 +65,8 @@ the line.
 
 ## Source
 
-The whole feature lives in `src/feature.ts` (~100 lines). Integration
-tests cover the optimistic-lock case, the skip-lock case, and the
-custom-filter query.
+The whole feature lives in `src/feature.ts`. Integration tests cover the
+optimistic-lock case, the skip-lock case, and the custom-filter query.
 
 ```bash
 bun kumiko test integration samples/custom-handlers
@@ -391,6 +390,7 @@ import {
   defineFeature,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { failNotFound } from "@cosmicdrift/kumiko-framework/errors";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { z } from "zod";
 
 export const counterEntity = createEntity({

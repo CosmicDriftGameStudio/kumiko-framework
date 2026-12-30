@@ -1,4 +1,4 @@
-# Field-level access
+# Field level permissions example
 
 Restrict individual fields by role — separate read and write rules per
 field, no `if` branches in the handler. This recipe ships an `employee`
@@ -19,6 +19,8 @@ never sees a forbidden field on input, never produces one on output.
 - **Write-side enforcement** — a write payload that includes
   `internalNotes` from a non-Admin role fails with
   `field_access_denied` and the offending field path.
+- **A custom write handler**: `set-salary` changes only the salary.
+  Only Admin may call it, and field access still applies to the update.
 - **No handler-level branching** — the same `r.queryHandler` body
   serves all three roles; the framework filters output per call.
 

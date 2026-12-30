@@ -1,4 +1,4 @@
-# Sample: Chat Channels
+# Slack notification example
 
 Shows how a feature posts to a tenant's Slack channel without ever handling the webhook URL.
 

@@ -9,17 +9,33 @@ same framework stack covers two tools without separate codebases.
 the edit/list screen without a login. To exercise auth paths, see
 `samples/apps/ui-walkthrough/`.
 
-## Run
+## Start
+
+You see the form for a new asset, plus a small helpdesk.
+
+From the repo root:
 
 ```bash
-bun kumiko dev                          # Postgres + Redis
-cd samples/apps/marketing-demo && bun dev
-# → http://localhost:4178
+bun install
+docker compose up -d --wait postgres redis
+cd samples/apps/marketing-demo
+bun run dev
 ```
 
-Port 4178 is hardcoded so the sample apps can run in parallel
-(showcase=4175, ui-walkthrough=4173, workspaces=4174,
-publicstatus=4176/77).
+Open <http://localhost:4178>. No login, you land in the app.
+
+Port 15432 or 16379 already taken? Start the containers on other ports and tell the app where they are:
+
+```bash
+KUMIKO_PG_PORT=25432 KUMIKO_REDIS_PORT=26379 docker compose up -d --wait postgres redis
+export TEST_DATABASE_URL=postgresql://kumiko:kumiko@localhost:25432/kumiko_test
+export REDIS_URL=redis://localhost:26379
+```
+
+Things to try first:
+
+- Type a name and save the asset.
+- Open New ticket in the menu and create a ticket.
 
 ## What's inside
 

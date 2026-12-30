@@ -6,7 +6,7 @@ Tenant-scoped Meilisearch. Because ILIKE is not search.
 
 ## README
 
-# Search
+# Tenant scoped full-text search with Meilisearch
 
 Tenant-scoped full-text search (Meilisearch / in-memory adapter).
 

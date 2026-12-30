@@ -6,7 +6,7 @@ Service desk whose tickets an in-app AI agent can search, close on approval, and
 
 ## README
 
-# An in-app AI agent for your own feature (ai-agent)
+# AI agent with human in the loop example
 
 A small service desk whose tickets an AI agent can search and, with a human
 in the loop, close, but never purge. The domain feature stays ordinary
@@ -2304,6 +2304,44 @@ import { serviceDeskServerFeatures } from "./src/mount.ts";
 export default { features: serviceDeskServerFeatures() };
 ```
 
+### src/__tests__/ai-features.integration.test.ts
+
+```ts
+import { expect, test } from "bun:test";
+import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
+import { createComplianceProfilesFeature } from "@cosmicdrift/kumiko-bundled-features/compliance-profiles";
+import { createConfigFeature } from "@cosmicdrift/kumiko-bundled-features/config";
+import { createDataRetentionFeature } from "@cosmicdrift/kumiko-bundled-features/data-retention";
+import { createSecretsFeature } from "@cosmicdrift/kumiko-bundled-features/secrets";
+import { createSessionsFeature } from "@cosmicdrift/kumiko-bundled-features/sessions";
+import { createTenantFeature } from "@cosmicdrift/kumiko-bundled-features/tenant";
+import { createUserFeature } from "@cosmicdrift/kumiko-bundled-features/user";
+import { createUserDataRightsFeature } from "@cosmicdrift/kumiko-bundled-features/user-data-rights";
+import { createUserDataRightsDefaultsFeature } from "@cosmicdrift/kumiko-bundled-features/user-data-rights-defaults";
+import { validateBoot } from "@cosmicdrift/kumiko-framework/engine";
+import { createFilesFeature } from "@cosmicdrift/kumiko-framework/files";
+import { AI_FEATURES } from "../ai-features.ts";
+
+const features = [
+  createConfigFeature(),
+  createTenantFeature(),
+  createSecretsFeature(),
+  createFilesFeature(),
+  createUserFeature(),
+  createAuthFoundationFeature(),
+  createSessionsFeature(),
+  createDataRetentionFeature(),
+  createComplianceProfilesFeature(),
+  createUserDataRightsFeature(),
+  createUserDataRightsDefaultsFeature(),
+  ...AI_FEATURES,
+];
+
+test("the AI list boots next to user-data-rights", () => {
+  expect(() => validateBoot(features)).not.toThrow();
+});
+```
+
 ### src/__tests__/attack-matrix.integration.test.ts
 
 ```ts
@@ -3777,6 +3815,28 @@ describe("upstream faults during an agent turn", () => {
     );
   });
 });
+```
+
+### src/ai-features.ts
+
+```ts
+import { aiAgentUserDataFeature, createAiAgentFeature } from "@cosmicdrift/kumiko-ai-agent";
+import { aiFoundationFeature } from "@cosmicdrift/kumiko-ai-foundation";
+import { aiProviderAnthropicFeature } from "@cosmicdrift/kumiko-ai-provider-anthropic";
+import { aiProviderOpenAICompatFeature } from "@cosmicdrift/kumiko-ai-provider-openai-compat";
+import { createCapCounterFeature } from "@cosmicdrift/kumiko-bundled-features/cap-counter";
+import { promptStoreFeature, promptStoreUserDataFeature } from "@cosmicdrift/kumiko-prompt-store";
+
+export const AI_FEATURES = [
+  createCapCounterFeature(), // counts tokens against the monthly limit
+  aiFoundationFeature,
+  promptStoreFeature,
+  promptStoreUserDataFeature, // export and erasure of personal data
+  aiProviderAnthropicFeature,
+  aiProviderOpenAICompatFeature,
+  createAiAgentFeature(),
+  aiAgentUserDataFeature, // same for the assistant's conversations
+];
 ```
 
 ### src/app/boot.ts

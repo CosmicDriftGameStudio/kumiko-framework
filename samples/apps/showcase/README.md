@@ -9,16 +9,36 @@ and functional sweep during refactoring.
 edit screen without a login. To exercise auth paths, see
 `samples/apps/ui-walkthrough` or `samples/apps/workspaces`.
 
-## Run
+## Start
+
+You see a form with the field types of the renderer.
+
+From the repo root:
 
 ```bash
-bun kumiko dev                  # Postgres + Redis
-cd samples/apps/showcase && bun dev
-# → http://localhost:4175
+bun install
+docker compose up -d --wait postgres redis
+cd samples/apps/showcase
+bun run dev
 ```
 
-Port 4175 is hardcoded so three sample apps can run in parallel
-(ui-walkthrough=4173, workspaces=4174).
+Open <http://localhost:4175>. No login, you land in the app.
+
+Port 15432 or 16379 already taken? Start the containers on other ports and tell the app where they are:
+
+```bash
+KUMIKO_PG_PORT=25432 KUMIKO_REDIS_PORT=26379 docker compose up -d --wait postgres redis
+export TEST_DATABASE_URL=postgresql://kumiko:kumiko@localhost:25432/kumiko_test
+export REDIS_URL=redis://localhost:26379
+```
+
+Things to try first:
+
+- Type a title, turn on Done and watch the notes field appear.
+- Open Items (Pages) to see the list.
+- Open Buttons or Inputs under Primitives.
+
+## Demo asset
 
 **Dialog/Lightbox demo asset:** `public/screenshots/hero-app.png` (from
 `recipes/apex-landing`). Regenerate via `bun run gen:feature-screenshots` at the
@@ -29,13 +49,12 @@ framework root (runs apex-landing screenshots + sync). The dev-server serves
 
 ### Empty state (list primitive)
 
-After mount → list screen with "No entries." (`render-list-empty`).
-Sidebar shows two nav entries ("Items", "New entry"), topbar has
-brand + ThemeToggle.
+The app opens on "New item". Click "Items (Pages)" in the sidebar → list
+screen with "No entries." (`render-list-empty`).
 
 ### Form primitives + conditional visibility
 
-Click "New entry" → entityEdit screen.
+Click "New item" → entityEdit screen.
 
 - **Section "Basics"** with a 2-column layout (`Section` with
   `columns: 2`), automatically single-column on mobile (<640px)
@@ -109,12 +128,6 @@ border, accent) follow.
 
 ## What's NOT in here
 
-- `timestamp` field type (Tier 2.2 pending)
-- `money` field type (Tier 2.3 pending)
-- Searchable Select (Tier 2.1c pending)
-- Multi-Select (Tier 2.1d pending)
-- `embedded` field type (Tier 2.4 pending — low priority)
-- `file/image` field types (Tier 2.5/2.5b pending — resize pipeline + UI)
 - Auth paths (see `samples/apps/ui-walkthrough/`)
 - Workspaces (see `samples/apps/workspaces/`)
 - TenantSwitcher with multiple tenants (see `samples/apps/ui-walkthrough/`)

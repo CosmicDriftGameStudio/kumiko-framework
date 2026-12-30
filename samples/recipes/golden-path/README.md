@@ -1,4 +1,4 @@
-# Golden path
+# TypeScript backend feature, end to end
 
 The smallest complete Kumiko feature: one entity, one write handler that emits
 an event, one projection, one screen, and an integration test that writes

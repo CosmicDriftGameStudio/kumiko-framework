@@ -6,7 +6,7 @@ Server-sent events demo. Goodbye F5.
 
 ## README
 
-# Realtime SSE
+# Server-sent events live updates example
 
 Server-sent events — live updates without F5.
 

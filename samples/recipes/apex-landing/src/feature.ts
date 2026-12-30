@@ -116,10 +116,10 @@ export function buildLandingPage(input: LandingInput): ApexPage {
       // renderApexPage already emits the <script type="application/ld+json">
       // block, this recipe only supplies the data. Two node types share one
       // block via @graph (a single schemaJson can't hold two top-level @type
-      // values). Site-discovery (sitemap.xml/llms.txt) for an app that also
-      // mounts managed-pages/legal-pages is demonstrated separately in
-      // samples/apps/use-all-bundled's createSeoFeature wiring — this recipe
-      // has no server/feature of its own to attach routes to.
+      // values). Site discovery (sitemap.xml, robots.txt, llms.txt) is a
+      // separate feature mount, see seo.ts. This file only renders the page,
+      // it has no server/feature of its own to attach routes to. managed-pages
+      // and legal-pages routes are wired in samples/apps/use-all-bundled.
       schemaJson: {
         "@context": "https://schema.org",
         "@graph": [

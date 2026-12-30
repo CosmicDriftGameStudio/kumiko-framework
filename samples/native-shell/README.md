@@ -1,4 +1,4 @@
-# Native shell
+# Native iOS and Android shell for your server app
 
 A generic native shell: it signs in against a Kumiko server, fetches the schema from `GET /api/schema` and renders the app's screens with the native renderer (`KumikoNativeRoot` from `@cosmicdrift/kumiko-renderer/native`, which also holds the sign-in). It contains no code of the app it shows. Where a native building block is missing it draws a labelled placeholder and reports it: the footer lists the placeholders of the open screen, and a line `KUMIKO_NATIVE_GAPS {"screen":"...","missing":[...]}` goes to the console for a run to collect.
 

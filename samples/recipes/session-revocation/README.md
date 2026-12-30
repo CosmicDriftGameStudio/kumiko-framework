@@ -1,4 +1,4 @@
-# Sample: Session Revocation
+# JWT revocation and logout example
 
 **I want JWTs to be revocable server-side — logout, password change, or admin force-logout should invalidate outstanding tokens before they expire.**
 

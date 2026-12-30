@@ -19,6 +19,8 @@ await runDevApp({
   features: APP_FEATURES,
   port,
   watchDirs: ["./src", "./bin"],
+  clientEntry: "./src/client.tsx",
+  htmlPath: "./public/index.html",
   auth: {
     admin: {
       email: "admin@cap-demo.local",

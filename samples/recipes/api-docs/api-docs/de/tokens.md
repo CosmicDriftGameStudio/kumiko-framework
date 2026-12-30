@@ -5,8 +5,6 @@ description: "Lege einen Token für Helpdesk an, wähle seine Rechte und schlage
 
 Mit einem API-Token kann ein Skript oder ein anderes Programm die API von Helpdesk in deinem Namen aufrufen. Seine Rechte bestimmen, welche Daten er lesen oder ändern darf.
 
-API-Tokens sind in jedem Helpdesk-Tarif enthalten.
-
 ## Token anlegen
 
 1. Öffne Einstellungen › API-Tokens.

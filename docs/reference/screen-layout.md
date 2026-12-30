@@ -6,6 +6,30 @@ evidence: "packages/types/src/screen-timeline.ts; packages/framework/src/engine/
 
 # Screen layout: fixed height, dimensions and declarative layout props
 
+This page lists every option. Find what you need here:
+
+| I want to change… | Sections |
+| --- | --- |
+| a list | [Columns and rows](#list-columns-and-rows) · [Filters and row actions](#list-filters-and-row-actions) · [Named filters and tiles](#named-list-filters-and-dashboard-tiles) · [Expandable rows](#expandable-rows) · [Trash](#trash-view-on-an-entitylist) |
+| a form | [Forms](#forms) · [Action forms](#actionform-and-form-options) · [Option rows](#option-rows-with-disabled-hint-and-aside) · [Radio cards](#radio-cards) |
+| a detail page | [Tabs, steps and sections](#projectiondetail-footer-tabs-steps-and-sections) · [Charts](#detail-chart-section) · [Timeline](#timeline-screen) |
+| buttons and actions | [Drawer](#drawer-row-actions) · [Client actions](#client-action-row-actions) · [Disabled with a reason](#disabled-actions-with-a-reason) · [Type to confirm](#type-to-confirm) |
+| labels, icons, badges and other props | [All declarative props](#declarative-props) |
+| height, sizes and the header | [Height](#fillheight) · [Dimensions](#dimensions) · [Page header](#pageheader-slot) · [Phone width](#phone-width) |
+
+Most options are one line on the screen, for example:
+
+```ts illustration
+r.screen({
+  id: "task-list",
+  type: "entityList",
+  entity: "task",
+  columns: ["title", "status"],
+  fillHeight: false, // the page scrolls instead of the table
+  searchPlaceholder: "tasks:list.search",
+});
+```
+
 ## fillHeight
 
 Declarative screens fill the height of the shell content. The body (table, form sections, tab content) scrolls inside; the toolbar stays on top and the pager or action bar stays pinned at the bottom. A list with 3 rows and one with 300 rows show the pager at the same position.

@@ -178,6 +178,17 @@ export const todosFeature = defineFeature(FEATURE_NAME, (r) => {
     delete: deleteTodos,
   });
 
+  r.translations({
+    keys: { "todos:nav.privacy": { en: "Privacy", de: "Datenschutz" } },
+  });
+  r.nav({
+    id: "privacy",
+    label: "todos:nav.privacy",
+    icon: "lock",
+    screen: "user-data-rights:screen:privacy-center",
+    order: 10,
+  });
+
   // Wire-proof for the read-only GDPR inspector screens: an app opts in by
   // navigating the (otherwise inert) bundled screens. SystemAdmin-gated, so
   // they surface only for platform operators. This nav is the ONLY wiring an

@@ -31,9 +31,18 @@ column whose value isn't yet on every event in the stream, the replay-insert
 fails outright (see "Scope limit" below) — that's not a maintenance-window
 problem, it's a broken rebuild.
 
-Splitting the change across two releases removes both risks. Small or empty
-projection, no rolling-deploy traffic to worry about? The `DROP+CREATE` +
-rebuild the generator already does is simpler — skip this guide.
+Splitting the change across two releases removes the broken rebuild, and
+release N has no empty table at all, because it only adds a nullable column.
+Release N+1 still recreates the table, so lists are empty until its rebuild
+finishes. Plan that release for a quiet hour, or leave the column nullable and
+skip N+1.
+
+For a small or empty projection without rolling-deploy traffic, the
+`DROP+CREATE` + rebuild the generator already does is simpler. Skip this guide.
+
+### Where the rebuild runs
+
+In production the deploy step runs `schema apply` through your app's `bin/kumiko.ts`, which knows your features, so it rebuilds the tables right there. `bunx kumiko-schema apply` on your machine does not know them: it applies the SQL and only queues the rebuild, so the table stays empty. Run the queued rebuild locally with `bun bin/kumiko.ts schema apply`.
 
 ## Managed projections are not a relational table
 
@@ -91,8 +100,8 @@ generator still emits `DROP+CREATE` for this step — `managedChangeRequiresRecr
 doesn't know about your two-release split, only about the single diff it's
 looking at. What's different is that the replay now succeeds cleanly: every
 event in the stream carries the field, so there's no NOT-NULL violation
-mid-replay, and the shadow-swap mechanism keeps the cutover to a short
-`ACCESS EXCLUSIVE` fence instead of a long lock.
+mid-replay. The table is still empty between `DROP+CREATE` and the end of the
+rebuild, as described under "When this applies".
 
 `kumiko-schema generate` refuses a single diff that drops and adds columns on an entity table while the entity's `eventVersion` is not higher than in the last `snapshot.json`: a rebuild skips payload keys that are no longer fields, so a rename without an `eventMigrations` step would lose every historical value. Do the rename in one release by raising `eventVersion` with a step that maps the old field to the new one, or split it as above. An unrelated drop and add go into two migrations. A pure drop is accepted, because the values stay in the events.
 

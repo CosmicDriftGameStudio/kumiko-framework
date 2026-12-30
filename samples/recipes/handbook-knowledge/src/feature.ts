@@ -1,4 +1,5 @@
 import { createHandbookKnowledgeFeature } from "@cosmicdrift/kumiko-bundled-features/handbook-knowledge";
+import { HelpdeskScreens } from "@cosmicdrift/kumiko-bundled-features/helpdesk";
 
 // In an app this object is the output of `kumiko handbuch knowledge <config> --out <file>`.
 const handbook = {
@@ -36,12 +37,13 @@ const handbook = {
   },
 };
 
+// #region mount
 export const handbookKnowledgeFeature = createHandbookKnowledgeFeature({
-  pages: handbook,
-  access: { roles: ["User"] },
-  publicPath: "/handbuch",
-  // i18n keys the app translates; the guides screen shows them as search chips.
-  exampleSearches: ["handbook.example.add-tenant"],
-  // Guides get a report button that opens this screen with the guide as `page`.
-  reportScreen: "helpdesk:screen:report",
+  pages: handbook, // the JSON from `kumiko handbuch knowledge`
+  access: { roles: ["User"] }, // gates the AI tools
+  readerAccess: { roles: ["User", "Reader"] }, // gates catalog, page HTML and the guides screen
+  publicPath: "/handbuch", // links of the public handbook
+  exampleSearches: ["handbook.example.add-tenant"], // i18n keys, you write the texts
+  reportScreen: HelpdeskScreens.report, // enables the report buttons
 });
+// #endregion mount

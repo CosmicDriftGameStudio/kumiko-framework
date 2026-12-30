@@ -51,23 +51,40 @@ A job context carries subsets: `events.append`, `dispatch.write`, `query`, `writ
 without aliases; `kumiko-upgrade --apply` rewrites them, see
 [Upgrading to 0.392](upgrading-to-0-392.md).
 
-```ts illustration
-handler: async (event, ctx) => {
-  const streamVersion = await ctx.events.streamVersion(event.payload.id); // before reading state
-  const invoice = await ctx.db.fetchOne(invoiceTable, { id: event.payload.id });
-  if (!invoice) throw new NotFoundError("invoice");
-  // expectedVersion: 0 instead when the invoice is created in this same handler
-  await ctx.events.append({
-    type: "invoice:sent",
-    aggregateId: invoice.id,
-    aggregateType: "invoice",
-    payload: {},
-    expectedVersion: streamVersion,
-  });
-  ctx.lifecycle.afterCommit?.(() => ctx.obs.log.info("invoice sent", { id: invoice.id }));
-  return { isSuccess: true, data: { id: invoice.id } };
-},
+```ts illustration source="samples/recipes/state-machine/src/handlers/transitions.ts#mark-paid"
+const invoiceMarkPaid = defineWriteHandler({
+  name: "invoice:mark-paid",
+  schema: z.object({ id: z.uuid() }),
+  access: { roles: ["Accounting"] },
+  handler: async (event, ctx) => {
+    // Read the stream version BEFORE the state: the append below only lands if nobody appended
+    // since this read, so the decision stays valid.
+    const streamVersion = await ctx.events.streamVersion(event.payload.id);
+    const state = await loadInvoiceState(ctx, event.payload.id);
+    if (!state) return failNotFound(ENTITY_NAME, event.payload.id);
+
+    guardTransition(INVOICE_TRANSITIONS, state.status as InvoiceStatus, "paid");
+
+    if (state.amount === 0) {
+      return failUnprocessable("cannot_pay_zero_amount");
+    }
+
+    await emitEvent(ctx, events.markedPaid, {
+      aggregateId: event.payload.id,
+      aggregateType: ENTITY_NAME,
+      payload: {},
+      expectedVersion: streamVersion,
+    });
+    ctx.lifecycle.afterCommit?.(async () =>
+      ctx.obs.log?.info("invoice paid", { id: event.payload.id }),
+    );
+
+    return successResult(event.payload.id, "paid", state.status);
+  },
+});
 ```
+
+Read the stream version before the state. For a stream that the same handler creates, pass `expectedVersion: 0`.
 
 Helpers that need part of the context take that part, not the whole context.
 Framework subpaths export only names that some consumer imports (since

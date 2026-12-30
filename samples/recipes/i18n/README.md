@@ -1,4 +1,4 @@
-# i18n
+# i18n translations per feature example
 
 Feature-scoped translations — 'Hallo' and 'Hello' in the same app.
 

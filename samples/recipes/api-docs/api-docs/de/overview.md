@@ -7,11 +7,10 @@ Jeder Aufruf ist ein POST mit JSON-Body. `type` nennt den Aufruf, `payload` enth
 
 ## Das brauchst du
 
-1. API-Tokens sind in jedem Helpdesk-Tarif enthalten.
-2. Der Token funktioniert nicht mehr, wenn du dein Passwort änderst oder das Konto verlässt. Für ein Programm, das dauerhaft läuft, lege ihn mit einem eigenen Benutzer an.
-3. Dein Token braucht diese Rechte: Tickets (Lesen).
-4. Lege unter Einstellungen › API-Tokens mit **Neuen Token erstellen** einen Token an. Die Schritte und die Rechte stehen unter Token, Fehler und Listen.
-5. Ersetze in den Beispielen `https://ticketing.example.com` durch die Adresse deiner Installation und `$API_TOKEN` durch deinen Token.
+1. Der Token funktioniert nicht mehr, wenn du dein Passwort änderst oder das Konto verlässt. Für ein Programm, das dauerhaft läuft, lege ihn mit einem eigenen Benutzer an.
+2. Dein Token braucht diese Rechte: Tickets (Lesen).
+3. Lege unter Einstellungen › API-Tokens mit **Neuen Token erstellen** einen Token an. Die Schritte und die Rechte stehen unter Token, Fehler und Listen.
+4. Ersetze in den Beispielen `https://ticketing.example.com` durch die Adresse deiner Installation und `$API_TOKEN` durch deinen Token.
 
 ## Dein erster Aufruf
 

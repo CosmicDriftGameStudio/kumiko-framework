@@ -1,4 +1,4 @@
-# An in-app AI agent for your own feature (ai-agent)
+# AI agent with human in the loop example
 
 A small service desk whose tickets an AI agent can search and, with a human
 in the loop, close, but never purge. The domain feature stays ordinary

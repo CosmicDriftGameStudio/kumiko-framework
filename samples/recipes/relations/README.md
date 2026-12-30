@@ -1,4 +1,4 @@
-# Relations
+# Entity relations: belongsTo, hasMany, cascade
 
 Parent-child relations with cascade / restrict.
 

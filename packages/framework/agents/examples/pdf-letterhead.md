@@ -6,7 +6,7 @@ A PDF letterhead as a layout with its own appearance and company-data footer, a 
 
 ## README
 
-# PDF Letterhead
+# PDF letterhead and letter layout example
 
 A PDF layout with its own look, a letter with an address frame, and the transfer of the layout to templates.
 

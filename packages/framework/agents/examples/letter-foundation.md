@@ -6,7 +6,7 @@ Letter consumer pattern: an app write-handler creates a letter with sendLetter, 
 
 ## README
 
-# Sample: Letter Foundation
+# Send letters by post from an app example
 
 Send letters by post from an app. `letter-foundation` owns approval, pricing, handover to the provider, polling and the monthly budget. The app only calls `sendLetter` from its own write handler.
 
@@ -228,6 +228,15 @@ describe("letter-foundation sample", () => {
     expect((await detailOf(first.letterId)).status).toBe(LETTER_STATE.awaitingApproval);
   });
 
+  test("letter options come from the selected provider", async () => {
+    const options = await stack.http.writeOk<{ shippingModes: string[] }>(
+      "statements:write:letter-options",
+      {},
+      CLERK,
+    );
+    expect(options.shippingModes).toContain("standard");
+  });
+
   test("the key follows the recipient id, not the address", async () => {
     const payload = await statementPayload();
     const other = { ...payload, recipientId: "recipient-2", fileRefId: await seedPdf() };
@@ -288,12 +297,46 @@ describe("letter-foundation sample", () => {
 });
 ```
 
+### src/__tests__/mount.test.ts
+
+```ts
+import { expect, test } from "bun:test";
+import { createCapCounterFeature } from "@cosmicdrift/kumiko-bundled-features/cap-counter";
+import { createComplianceProfilesFeature } from "@cosmicdrift/kumiko-bundled-features/compliance-profiles";
+import { createConfigFeature } from "@cosmicdrift/kumiko-bundled-features/config";
+import { createSecretsFeature } from "@cosmicdrift/kumiko-bundled-features/secrets";
+import { createTenantFeature } from "@cosmicdrift/kumiko-bundled-features/tenant";
+import { createTenantLifecycleFeature } from "@cosmicdrift/kumiko-bundled-features/tenant-lifecycle";
+import { createRegistry, validateBoot } from "@cosmicdrift/kumiko-framework/engine";
+import { createFilesFeature } from "@cosmicdrift/kumiko-framework/files";
+import { letterFeatures } from "../mount.ts";
+
+test("the mounted letter features boot and offer the simulator and LetterXpress", () => {
+  const features = [
+    createConfigFeature(),
+    createTenantFeature(),
+    createComplianceProfilesFeature(),
+    createTenantLifecycleFeature(),
+    createFilesFeature(),
+    createCapCounterFeature(),
+    createSecretsFeature(),
+    ...letterFeatures,
+  ];
+  validateBoot(features, { env: { FILE_STORAGE_PROVIDER: "inmemory" } });
+  const providers = createRegistry(features)
+    .getExtensionUsages("letterProvider")
+    .map((usage) => usage.entityName);
+  expect(providers.sort()).toEqual(["inmemory", "letterxpress"]);
+});
+```
+
 ### src/feature.ts
 
 ```ts
 import {
   LETTER_FORM_REQUIREMENTS,
   LetterAddressSchema,
+  selectLetterProviderOrFailure,
   sendLetter,
 } from "@cosmicdrift/kumiko-bundled-features/letter-foundation";
 import { defineFeature, type FeatureDefinition } from "@cosmicdrift/kumiko-framework/engine";
@@ -312,6 +355,21 @@ export function createStatementsFeature(): FeatureDefinition {
   return defineFeature("statements", (r) => {
     r.describe("Sample app feature: sends a statement PDF as a letter through letter-foundation.");
     r.requires({ features: ["letter-foundation"] });
+
+    r.writeHandler({
+      name: "letter-options",
+      schema: z.object({}),
+      access: { roles: ["TenantAdmin"] },
+      handler: async (_event, ctx) => {
+        // #region capabilities
+        const selected = await selectLetterProviderOrFailure(ctx);
+        if (!selected.isSuccess) return selected;
+        const { capabilities } = selected.data.plugin;
+        // capabilities.shippingModes, capabilities.envelopes, capabilities.maxSheets
+        // #endregion capabilities
+        return { isSuccess: true, data: capabilities };
+      },
+    });
 
     r.writeHandler({
       name: "send-statement-letter",
@@ -343,4 +401,18 @@ export function createStatementsFeature(): FeatureDefinition {
     });
   });
 }
+```
+
+### src/mount.ts
+
+```ts
+import { createLetterFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/letter-foundation";
+import { createLetterProviderInMemoryFeature } from "@cosmicdrift/kumiko-bundled-features/letter-provider-inmemory";
+import { createLetterProviderLetterXpressFeature } from "@cosmicdrift/kumiko-bundled-features/letter-provider-letterxpress";
+
+export const letterFeatures = [
+  createLetterFoundationFeature(),
+  createLetterProviderInMemoryFeature(), // the simulator
+  createLetterProviderLetterXpressFeature(), // production
+];
 ```

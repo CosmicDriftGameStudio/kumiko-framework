@@ -1,10 +1,10 @@
 {
   "name": "@cosmicdrift/kumiko-sample-config-demo",
-  "description": "Demo-App: Config-Seeding + ConfigSourceBadge im ConfigEdit-Formular",
+  "description": "Demo app: config seeding and the config source badge in the config edit form.",
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "PORT=4172 bun --env-file=../../../.env run kumiko-dev src/app/server.ts",
+    "dev": "PORT=4172 bun --preload @cosmicdrift/kumiko-testing/preload/env ../../../node_modules/.bin/kumiko-dev src/app/server.ts",
     "build": "bun kumiko-build",
     "screenshots": "bun x playwright test --config=playwright.config.ts"
   },
