@@ -58,7 +58,6 @@ const stack = setupTestStackForSuite(() => ({
     createLedgerFeature(),
     createFoldersFeature({ parents: ["account"] }),
   ],
-  jobs: { consumerLane: "worker" },
 }));
 
 /** The admin of a tenant with an entry, a schedule and a bank account in a folder. */

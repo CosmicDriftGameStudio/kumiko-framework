@@ -21,7 +21,7 @@ import {
   RendererError,
   selectRendererPlugin,
 } from "../renderer-foundation/index.ts";
-import { FALLBACK_LOCALE } from "../template-resolver/index.ts";
+import { FALLBACK_LOCALE } from "../template-resolver/contract.ts";
 import type { EmailAttachmentRef, RenderedPdfAttachmentRef } from "./attachment-ref.ts";
 import { DELIVERY_CHANNEL_EXTENSION, DELIVERY_PLATFORM_MAIL_EXTENSION } from "./constants.ts";
 import { currentNotificationType } from "./notification-type-aliases.ts";

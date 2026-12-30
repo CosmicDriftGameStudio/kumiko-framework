@@ -152,7 +152,6 @@ const stack = setupTestStackForSuite(() => ({
     createTenantLifecycleFeature(),
     dealerLinkFeature,
   ],
-  jobs: { consumerLane: "worker" },
 }));
 beforeAll(() => unsafePushTables(stack.db, { readSampleImportedDealers: importedDealersTable }));
 const subjectKeys = subjectKeysForEachTest();
