@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { createPersonalAccessTokensFeature } from "@cosmicdrift/kumiko-bundled-features/personal-access-tokens";
 import { UserDataRightsScreens } from "@cosmicdrift/kumiko-bundled-features/user-data-rights";
 import { composeFeatures } from "@cosmicdrift/kumiko-dev-server";
 import { validateBoot } from "@cosmicdrift/kumiko-framework/engine";
@@ -13,16 +12,10 @@ import { APP_FEATURES } from "../run-config";
 // no import or coupling, only the screen QN).
 //
 // composeFeatures({ includeBundled: true }) mirrors runDevApp's auto-mount of
-// config/user/tenant/auth. auth-foundation in APP_FEATURES needs a
-// tokenVerifier provider: PAT, mirroring publicstatus/money-horse.
+// config/user/tenant/auth.
 
 describe("user-data-rights-demo inspector nav wire-proof", () => {
-  const composed = composeFeatures(
-    [...APP_FEATURES, createPersonalAccessTokensFeature({ scopes: {} })],
-    {
-      includeBundled: true,
-    },
-  );
+  const composed = composeFeatures(APP_FEATURES, { includeBundled: true });
 
   test("the app boot-validates with the inspector navs wired", () => {
     expect(() => validateBoot(composed)).not.toThrow();

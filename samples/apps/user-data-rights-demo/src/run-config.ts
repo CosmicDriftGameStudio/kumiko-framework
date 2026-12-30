@@ -1,6 +1,7 @@
 // Single source of truth fuer die Feature-Komposition der Demo-App.
 //
 // **Was hier gemountet wird:**
+//   - auth-foundation/sessions  Sign-out of a user through the sessions API
 //   - data-retention            Retention-Policies (delete-after etc.)
 //   - compliance-profiles       Region-Profile (eu-dsgvo etc.)
 //   - file-foundation/files     File-Refs + Provider-Plugin-Host

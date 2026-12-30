@@ -74,7 +74,8 @@ To try deletion without waiting for the grace period, set the user's
 └──────────────────────────────────────────────────────────────┘
 ┌──────────────────────────────────────────────────────────────┐
 │ src/run-config.ts                                            │
-│   APP_FEATURES = [data-retention, compliance-profiles,       │
+│   APP_FEATURES = [auth-foundation, sessions,                 │
+│                   data-retention, compliance-profiles,       │
 │                   files-foundation, file-provider-inmemory,  │
 │                   files, user-data-rights,                   │
 │                   user-data-rights-defaults, todos]          │

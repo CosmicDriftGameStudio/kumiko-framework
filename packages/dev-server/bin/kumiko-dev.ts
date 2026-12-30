@@ -113,7 +113,8 @@ const spawnServer = (startedBy: "wrapper" | "edit"): void => {
       respawnOnNextEdit(lastChange);
       process.stderr.write(
         `[kumiko-dev] server exited with code ${code} after an edit. Fix the error above; ` +
-          `it starts again when a file in ${editRoots().join(" or ")} is saved.\n`,
+          `it starts again when a file in ${editRoots().join(" or ")} is saved. ` +
+          "After a fix anywhere else, restart it yourself.\n",
       );
       return;
     }

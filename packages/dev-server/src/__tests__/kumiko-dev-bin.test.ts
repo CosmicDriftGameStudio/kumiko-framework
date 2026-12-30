@@ -19,6 +19,14 @@ function kumikoDev(bunFlags: readonly string[] = [], serverArgs: readonly string
   return Bun.spawn(command, { cwd: dir, stdout: "pipe", stderr: "pipe" });
 }
 
+async function untilWaitingForASave(stderr: ReadableStream<Uint8Array>): Promise<void> {
+  let errors = "";
+  for await (const chunk of stderr) {
+    errors += new TextDecoder().decode(chunk);
+    if (errors.includes("when a file in src is saved")) return;
+  }
+}
+
 test("the server process gets the preload and its own arguments", async () => {
   writeFileSync(join(dir, "preload.ts"), "globalThis.preloaded = true;");
   writeFileSync(server, "console.log(globalThis.preloaded, ...process.argv.slice(2));");
@@ -58,6 +66,7 @@ test("a folder the crashing server creates and removes is no edit", async () => 
     `require("node:fs").writeFileSync(import.meta.path, ${JSON.stringify(crash)}); process.exit(75);`,
   );
   const run = kumikoDev();
+  await untilWaitingForASave(run.stderr);
   // Several polls long: a wrong restart would print "started" again.
   await Bun.sleep(1500);
   run.kill("SIGKILL");
@@ -70,11 +79,7 @@ test("a server broken by an edit starts again once the file is fixed", async () 
   const breaksItself = `require("node:fs").writeFileSync(import.meta.path, "a typo"); process.exit(75);`;
   writeFileSync(server, breaksItself);
   const run = kumikoDev();
-  let errors = "";
-  for await (const chunk of run.stderr) {
-    errors += new TextDecoder().decode(chunk);
-    if (errors.includes("when a file in src is saved")) break;
-  }
+  await untilWaitingForASave(run.stderr);
   writeFileSync(server, 'console.log("fixed");');
   expect(await new Response(run.stdout).text()).toEndWith("starting again…\nfixed\n");
 });

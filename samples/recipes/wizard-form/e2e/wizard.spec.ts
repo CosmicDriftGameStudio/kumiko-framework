@@ -82,6 +82,8 @@ test.describe("wizard-form — step navigation, validation, draft resume", () =>
       "Step 3 of 3 · Review",
     );
     await expect(page.getByTestId("listing-review")).toBeVisible();
+    await expect(page.getByTestId("listing-review")).toContainText("Furniture");
+    await expect(page.getByTestId("listing-review")).toContainText("Used");
     await expect(page.getByTestId("render-edit-submit")).toBeVisible();
     await expect(page.getByTestId("render-edit-wizard-next")).toHaveCount(0);
     // Back to Pricing, back to Basics.
