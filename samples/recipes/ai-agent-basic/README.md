@@ -18,7 +18,7 @@ Open `src/screens.ts`, find `columns: ["subject", "status"]` in the ticket list 
 | What the assistant may do | `src/feature.ts`, `src/handlers/`, `src/tenant-permissions.ts` |
 | What the approval card says | `resolveToolCallNotes` in `src/mount.ts` |
 
-In a codespace the server writes its log to `/tmp/service-desk.log`; `tail -f /tmp/service-desk.log` in the terminal follows it.
+In a codespace the server writes its log to `/tmp/service-desk.log`; `tail -f /tmp/service-desk.log` in the terminal follows it. If the page stays away after a save, the log names the error; fix it, save again and the server comes back.
 
 This is a development server with a throwaway database. How an app is built, deployed and checked in production is shown in the [production guide](https://docs.kumiko.rocks/en/guides/prod-bootstrap/).
 
