@@ -23,7 +23,7 @@ test("the server process gets the preload and its own arguments", async () => {
   writeFileSync(join(dir, "preload.ts"), "globalThis.preloaded = true;");
   writeFileSync(server, "console.log(globalThis.preloaded, ...process.argv.slice(2));");
   const run = kumikoDev(["--preload", "./preload.ts"], ["--port", "1"]);
-  expect(await run.stdout.text()).toBe("true --port 1\n");
+  expect(await new Response(run.stdout).text()).toBe("true --port 1\n");
 });
 
 test("a server that never came up exits with its code", async () => {
@@ -42,5 +42,5 @@ test("a server broken by an edit starts again once the file is fixed", async () 
     if (errors.includes("when a file in src is saved")) break;
   }
   writeFileSync(server, 'console.log("fixed");');
-  expect(await run.stdout.text()).toEndWith("starting again…\nfixed\n");
+  expect(await new Response(run.stdout).text()).toEndWith("starting again…\nfixed\n");
 });
