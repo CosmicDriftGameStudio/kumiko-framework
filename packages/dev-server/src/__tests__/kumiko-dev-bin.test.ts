@@ -56,7 +56,7 @@ process.exit(75);
       let errors = "";
       for await (const chunk of proc.stderr) {
         errors += decoder.decode(chunk, { stream: true });
-        if (errors.includes("fix the error above and save")) break;
+        if (errors.includes("when a file in src is saved")) break;
       }
       writeFileSync(server, 'console.log("fixed");\n');
 

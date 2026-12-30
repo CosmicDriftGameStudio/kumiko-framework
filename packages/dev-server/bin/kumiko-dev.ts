@@ -53,7 +53,7 @@ let crashTracker = newCrashTracker();
 // the next save fixes. A server that never came up still exits, so CI does not hang.
 let restartedOnEdit = false;
 
-function respawnOnNextEdit(): void {
+function respawnOnNextEdit(): readonly string[] {
   const entryRoot = normalize(entry).split(sep)[0] ?? "src";
   const dirs = [...new Set([entryRoot, "src"])].filter((dir) => existsSync(dir));
   const watchers: FSWatcher[] = [];
@@ -68,6 +68,7 @@ function respawnOnNextEdit(): void {
     spawnServer();
   };
   for (const dir of dirs) watchers.push(watch(dir, { recursive: true }, respawn));
+  return dirs;
 }
 
 const spawnServer = (): void => {
@@ -99,10 +100,10 @@ const spawnServer = (): void => {
     const now = Date.now();
     const allowed = crashTracker.noteCrash(now);
     if (!allowed && restartedOnEdit) {
-      respawnOnNextEdit();
+      const watchedDirs = respawnOnNextEdit();
       process.stderr.write(
-        `[kumiko-dev] ${MAX_CRASHES} crashes in ${CRASH_WINDOW_MS / 1000}s — fix the error above and save, ` +
-          "the server then starts again.\n",
+        `[kumiko-dev] ${MAX_CRASHES} crashes in ${CRASH_WINDOW_MS / 1000}s — fix the error above; ` +
+          `the server starts again when a file in ${watchedDirs.join(" or ")} is saved.\n`,
       );
       return;
     }
