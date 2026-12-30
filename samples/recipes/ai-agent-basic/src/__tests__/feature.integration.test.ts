@@ -236,6 +236,11 @@ describe("service desk + ai-agent — search, approve, execute", () => {
 
     const proposalTurn = secondTurns.find((t) => t.payload.kind === "proposal");
     expect(payloadOf(proposalTurn, "proposal")?.calls[0]?.handlerQn).toBe(TICKET_CLOSE_QN);
+    // The approver must see which ticket it is, not only "Close ticket".
+    expect(payloadOf(proposalTurn, "proposal")?.calls[0]).toMatchObject({
+      title: expect.stringMatching(/^Close \S+/),
+      stepDetail: "Printer on floor 3 is jammed",
+    });
     // Approval mode means proposing is not doing — nothing changed yet.
     expect(await ticketStatus(user, ticketId)).toBe("open");
 

@@ -42,7 +42,8 @@ import type { FeatureDefinition } from "@cosmicdrift/kumiko-framework/engine";
 import { createFilesFeature } from "@cosmicdrift/kumiko-framework/files";
 import { localeDe } from "@cosmicdrift/kumiko-locale-de";
 import { promptStoreFeature } from "@cosmicdrift/kumiko-prompt-store";
-import { FEATURE_NAME, TICKET_REPLY_QN } from "./constants.ts";
+import { z } from "zod";
+import { FEATURE_NAME, TICKET_CLOSE_QN, TICKET_PURGE_QN, TICKET_REPLY_QN } from "./constants.ts";
 import { demoMockProviderFeature } from "./demo-mock-provider.ts";
 import { serviceDeskFeature } from "./feature.ts";
 import { ticketReplyActionSchema } from "./handlers/ticket-reply.write.ts";
@@ -78,6 +79,13 @@ const MAIL_STEP_TITLE = {
   de: "Kunden per E-Mail antworten",
 } as const;
 
+// Without these the card reads "Close ticket" and the approver has to guess which one.
+const STATUS_STEP_TITLES: Readonly<Record<string, { readonly en: string; readonly de: string }>> = {
+  [TICKET_CLOSE_QN]: { en: "Close", de: "Schließen:" },
+  [TICKET_PURGE_QN]: { en: "Purge", de: "Endgültig löschen:" },
+};
+const ticketStepInputSchema = z.object({ id: z.uuid() });
+
 export const SERVICE_DESK_MAIL_TRANSPORT = createInMemoryTransport();
 
 // Tests and e2e pass the scriptable mock from `kumiko-ai-foundation/testing`.
@@ -112,13 +120,25 @@ export function serviceDeskServerFeatures(
     createAiAgentFeature({
       editEnabled: true,
       resolveToolCallNotes: async (ctx, user, call) => {
+        // The card is read by the approver; reply.data.locale only picks the language of the mail.
+        const cardLocale = user.locale?.startsWith("de") ? "de" : "en";
+        const statusStepTitle = STATUS_STEP_TITLES[call.handlerQn];
+        if (statusStepTitle !== undefined) {
+          const step = ticketStepInputSchema.safeParse(call.input);
+          if (!step.success) return undefined;
+          const [ticket] = await ctx.db.selectMany(ticketTable, { id: step.data.id }, { limit: 1 });
+          if (!ticket) return undefined;
+          return {
+            // The card drops a title over 80 and a detail over 160 characters.
+            title: `${statusStepTitle[cardLocale]} ${ticket["number"]}`.slice(0, 80),
+            stepDetail: String(ticket["subject"]).slice(0, 160),
+          };
+        }
         if (call.handlerQn !== TICKET_REPLY_QN) return undefined;
         const reply = ticketReplyActionSchema.safeParse(call.input);
         if (!reply.success) return undefined;
         const [ticket] = await ctx.db.selectMany(ticketTable, { id: reply.data.id }, { limit: 1 });
         if (!ticket) return undefined;
-        // The card is read by the approver; reply.data.locale only picks the language of the mail.
-        const cardLocale = user.locale?.startsWith("de") ? "de" : "en";
         return {
           title: MAIL_STEP_TITLE[cardLocale],
           preview: {

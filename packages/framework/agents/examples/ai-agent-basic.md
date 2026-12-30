@@ -15,6 +15,23 @@ Sign in as `admin@service-desk.test` / `service-desk-demo`, open a ticket, open 
 You need a GitHub account; the codespace uses your own free quota. No AI key and no local install.\
 It stops by itself after 30 minutes without use. Delete it when you are done: [github.com/codespaces](https://github.com/codespaces), **...** next to the codespace, **Delete**.
 
+### Change something
+
+Open `src/screens.ts`, find `columns: ["subject", "status"]` in the ticket list and add `"number"`. Save: after a few seconds the page reloads. Sign in again and the list has a third column. Each save restarts the server with fresh demo data, so tickets and an AI provider you added are gone.
+
+| You want to change | File |
+| --- | --- |
+| Columns and form fields | `src/screens.ts` |
+| The fields of a ticket | `src/entities.ts` |
+| What the assistant may do | `src/feature.ts`, `src/handlers/`, `src/tenant-permissions.ts` |
+| What the approval card says | `resolveToolCallNotes` in `src/mount.ts` |
+
+In a codespace the server writes its log to `/tmp/service-desk.log`; `tail -f /tmp/service-desk.log` in the terminal follows it.
+
+This is a development server with a throwaway database. How an app is built, deployed and checked in production is shown in the [production guide](https://docs.kumiko.rocks/en/guides/prod-bootstrap/).
+
+## The app
+
 A small service desk whose tickets an AI agent can search and, with a human
 in the loop, close, but never purge. The domain feature stays ordinary
 Kumiko; what makes it agent-usable is that each handler says what it does and
@@ -139,7 +156,7 @@ Without it there is no limit.
 ## Approving a proposal
 
 Every write the agent proposes lands on a card titled "What will happen". Each
-step shows the handler title and a "Details" toggle with the input; "Apply"
+step shows the handler title and, where the input holds more than ids, a toggle with the values; "Apply"
 runs the plan, "Change something" sends it back to the agent, and "Run without
 asking from now on" stores an `always` rule where the handler allows one. The
 card describes consequences, never a risk level.
@@ -150,8 +167,8 @@ the proposed call and may return:
 
 - `title`: an i18n key or literal of up to 80 characters. It replaces the
   handler title on the plan step, the confirmation card, the checklist and the
-  lists of open and failed steps, so "Close ticket" can read "Close T-1041:
-  Printer on floor 3".
+  lists of open and failed steps, so "Close ticket" can read "Close T-1042"
+  as in this sample.
 - `consequence`: `kinds` from `public`, `costs` and `irreversible` plus a
   `text` of up to 300 characters that the user reads. A call with a
   consequence gets its own confirmation card, is never approved automatically
@@ -3096,6 +3113,11 @@ describe("service desk + ai-agent — search, approve, execute", () => {
 
     const proposalTurn = secondTurns.find((t) => t.payload.kind === "proposal");
     expect(payloadOf(proposalTurn, "proposal")?.calls[0]?.handlerQn).toBe(TICKET_CLOSE_QN);
+    // The approver must see which ticket it is, not only "Close ticket".
+    expect(payloadOf(proposalTurn, "proposal")?.calls[0]).toMatchObject({
+      title: expect.stringMatching(/^Close \S+/),
+      stepDetail: "Printer on floor 3 is jammed",
+    });
     // Approval mode means proposing is not doing — nothing changed yet.
     expect(await ticketStatus(user, ticketId)).toBe("open");
 
@@ -3791,6 +3813,7 @@ describe("upstream faults during an agent turn", () => {
 ```ts
 // @runtime dev
 
+import { createAuditFeature } from "@cosmicdrift/kumiko-bundled-features/audit";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { createDeliveryTestContext } from "@cosmicdrift/kumiko-bundled-features/delivery";
 import { createJobsFeature } from "@cosmicdrift/kumiko-bundled-features/jobs";
@@ -3805,6 +3828,28 @@ import {
   SERVICE_DESK_TENANT_ID,
 } from "./constants.ts";
 import { seedServiceDesk } from "./seed.ts";
+
+// Screens the mounted features bring along and this small demo leaves out of its menu.
+const HIDDEN_NAV_ENTRIES: ReadonlySet<string> = new Set([
+  "tenant:nav:members",
+  "cap-counter:nav:cap-list",
+  "ai-foundation:nav:platform-standard-models",
+  "ai-foundation:nav:platform",
+  "ai-foundation:nav:ai-calls",
+  "ai-pipeline:nav:goldens",
+  "ai-agent:nav:my-permissions",
+  "ai-agent:nav:permissions",
+  "delivery:nav:delivery-log",
+  "delivery:nav:delivery-blocked",
+  "delivery:nav:delivery-holds",
+  "document-designer:nav:platform-templates",
+  "jobs:nav:job-runs",
+  "jobs:nav:event-consumers",
+  "sessions:nav:session-list",
+  "audit:nav:token-access",
+  "audit:nav:audit-log",
+  "audit:nav:audit-log-all-tenants",
+]);
 
 export type ServiceDeskBootOptions = {
   readonly mockProviderFeature?: FeatureDefinition;
@@ -3825,6 +3870,8 @@ export async function bootServiceDesk({
         (feature) => feature.name !== "config" && feature.name !== "tenant",
       ),
       createJobsFeature(),
+      // Records every privileged access of the framework; without it each one is a warning in the log.
+      createAuditFeature(),
       createAuthFoundationFeature(),
       createSessionsFeature(),
       ...extraFeatures,
@@ -3836,6 +3883,7 @@ export async function bootServiceDesk({
     extraContext: (deps) => createDeliveryTestContext(deps),
     appOverrides: { "ai-foundation:config:text-connection": "mock" },
     extraRoutes,
+    validateBootOptions: { navAllowlistExempt: HIDDEN_NAV_ENTRIES },
     auth: {
       admin: {
         email: SERVICE_DESK_ADMIN_EMAIL,
@@ -4206,7 +4254,7 @@ function scriptedCall(request: ChatRequest): ChatResponse | undefined {
 
 const fixedAnswer = createMockProvider({
   defaultResponse: {
-    text: 'This demo runs on a mock model, so no real LLM call was made. To try an approval, open a ticket and send "Close this ticket". Mount ai-provider-anthropic or ai-provider-openai-compat for real LLM calls.',
+    text: 'This demo runs on a mock model, so no real LLM call was made. To try an approval, open a ticket and send "Close this ticket". For real answers, add your API key under "AI providers" in the menu.',
     toolCalls: [],
     usage: { inputTokens: 0, outputTokens: 0 },
     stopReason: "end_turn",
@@ -4761,7 +4809,8 @@ import type { FeatureDefinition } from "@cosmicdrift/kumiko-framework/engine";
 import { createFilesFeature } from "@cosmicdrift/kumiko-framework/files";
 import { localeDe } from "@cosmicdrift/kumiko-locale-de";
 import { promptStoreFeature } from "@cosmicdrift/kumiko-prompt-store";
-import { FEATURE_NAME, TICKET_REPLY_QN } from "./constants.ts";
+import { z } from "zod";
+import { FEATURE_NAME, TICKET_CLOSE_QN, TICKET_PURGE_QN, TICKET_REPLY_QN } from "./constants.ts";
 import { demoMockProviderFeature } from "./demo-mock-provider.ts";
 import { serviceDeskFeature } from "./feature.ts";
 import { ticketReplyActionSchema } from "./handlers/ticket-reply.write.ts";
@@ -4797,6 +4846,13 @@ const MAIL_STEP_TITLE = {
   de: "Kunden per E-Mail antworten",
 } as const;
 
+// Without these the card reads "Close ticket" and the approver has to guess which one.
+const STATUS_STEP_TITLES: Readonly<Record<string, { readonly en: string; readonly de: string }>> = {
+  [TICKET_CLOSE_QN]: { en: "Close", de: "Schließen:" },
+  [TICKET_PURGE_QN]: { en: "Purge", de: "Endgültig löschen:" },
+};
+const ticketStepInputSchema = z.object({ id: z.uuid() });
+
 export const SERVICE_DESK_MAIL_TRANSPORT = createInMemoryTransport();
 
 // Tests and e2e pass the scriptable mock from `kumiko-ai-foundation/testing`.
@@ -4831,13 +4887,25 @@ export function serviceDeskServerFeatures(
     createAiAgentFeature({
       editEnabled: true,
       resolveToolCallNotes: async (ctx, user, call) => {
+        // The card is read by the approver; reply.data.locale only picks the language of the mail.
+        const cardLocale = user.locale?.startsWith("de") ? "de" : "en";
+        const statusStepTitle = STATUS_STEP_TITLES[call.handlerQn];
+        if (statusStepTitle !== undefined) {
+          const step = ticketStepInputSchema.safeParse(call.input);
+          if (!step.success) return undefined;
+          const [ticket] = await ctx.db.selectMany(ticketTable, { id: step.data.id }, { limit: 1 });
+          if (!ticket) return undefined;
+          return {
+            // The card drops a title over 80 and a detail over 160 characters.
+            title: `${statusStepTitle[cardLocale]} ${ticket["number"]}`.slice(0, 80),
+            stepDetail: String(ticket["subject"]).slice(0, 160),
+          };
+        }
         if (call.handlerQn !== TICKET_REPLY_QN) return undefined;
         const reply = ticketReplyActionSchema.safeParse(call.input);
         if (!reply.success) return undefined;
         const [ticket] = await ctx.db.selectMany(ticketTable, { id: reply.data.id }, { limit: 1 });
         if (!ticket) return undefined;
-        // The card is read by the approver; reply.data.locale only picks the language of the mail.
-        const cardLocale = user.locale?.startsWith("de") ? "de" : "en";
         return {
           title: MAIL_STEP_TITLE[cardLocale],
           preview: {
