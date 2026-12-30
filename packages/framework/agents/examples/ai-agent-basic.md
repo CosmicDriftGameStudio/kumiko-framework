@@ -8,6 +8,13 @@ Service desk whose tickets an in-app AI agent can search, close on approval, and
 
 # An in-app AI agent for your own feature (ai-agent)
 
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/CosmicDriftGameStudio/kumiko-framework?devcontainer_path=.devcontainer%2Fai-agent-basic%2Fdevcontainer.json&quickstart=1)
+
+Click the badge, then **Create codespace**; the app opens in a new browser tab (allow the pop-up, or use the **Ports** tab).\
+Sign in as `admin@service-desk.test` / `service-desk-demo`, open a ticket, open the assistant and send "Close this ticket".\
+You need a GitHub account; the codespace uses your own free quota. No AI key and no local install.\
+Delete it when you are done: [github.com/codespaces](https://github.com/codespaces), **...** next to the codespace, **Delete**.
+
 A small service desk whose tickets an AI agent can search and, with a human
 in the loop, close, but never purge. The domain feature stays ordinary
 Kumiko; what makes it agent-usable is that each handler says what it does and
