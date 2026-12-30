@@ -39,10 +39,8 @@ if (entry === undefined || entry === "") {
 // Pass the remaining args (e.g. --port 4175) through to the server.
 const passthroughArgs = process.argv.slice(3);
 
-// Bun's own path is in process.argv[0] — we use it so
-// `bun --env-file=...` flags from the caller aren't lost. We
-// do NOT pass through all Bun flags (complicated with shell escaping);
-// dev-scripts in samples set env vars directly in the invocation when needed.
+// The server is a new process and reloads the env files, so flags such as --preload
+// or --env-file must reach it too, not only this wrapper.
 const bunPath = process.argv[0] ?? "bun";
 
 const crashTracker = createCrashTracker({
@@ -51,7 +49,7 @@ const crashTracker = createCrashTracker({
 });
 
 const spawnServer = (): void => {
-  const child = spawn(bunPath, ["run", entry, ...passthroughArgs], {
+  const child = spawn(bunPath, [...process.execArgv, entry, ...passthroughArgs], {
     stdio: "inherit",
     // Error responses carry cause details only under an explicit development/test NODE_ENV,
     // so a local dev run without one would hide them.
