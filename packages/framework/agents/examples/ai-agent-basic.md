@@ -19,12 +19,12 @@ It stops by itself after 30 minutes without use. Delete it when you are done: [g
 
 Open `src/screens.ts`, find `columns: ["subject", "status"]` in the ticket list and add `"number"`. Save: after a few seconds the page reloads. Sign in again and the list has a third column. Each save restarts the server with fresh demo data, so tickets and an AI provider you added are gone.
 
-| You want to change | File |
-| --- | --- |
-| Columns and form fields | `src/screens.ts` |
-| The fields of a ticket | `src/entities.ts` |
-| What the assistant may do | `src/feature.ts`, `src/handlers/`, `src/tenant-permissions.ts` |
-| What the approval card says | `resolveToolCallNotes` in `src/mount.ts` |
+| You want to change          | File                                                           |
+| --------------------------- | -------------------------------------------------------------- |
+| Columns and form fields     | `src/screens.ts`                                               |
+| The fields of a ticket      | `src/entities.ts`                                              |
+| What the assistant may do   | `src/feature.ts`, `src/handlers/`, `src/tenant-permissions.ts` |
+| What the approval card says | `resolveToolCallNotes` in `src/mount.ts`                       |
 
 In a codespace the server writes its log to `/tmp/service-desk.log`; `tail -f /tmp/service-desk.log` in the terminal follows it. If the page stays away after a save, the log names the error; fix it, save again and the server comes back.
 
