@@ -46,6 +46,25 @@ test("a fix saved while the broken server is still starting is not missed", asyn
   expect(await run.exited).toBe(0);
 });
 
+test("a folder the crashing server creates and removes is no edit", async () => {
+  const crash = `
+    const { mkdirSync, rmSync } = require("node:fs");
+    mkdirSync("src/probe");
+    rmSync("src/probe", { recursive: true });
+    console.log("started");
+    process.exit(1);`;
+  writeFileSync(
+    server,
+    `require("node:fs").writeFileSync(import.meta.path, ${JSON.stringify(crash)}); process.exit(75);`,
+  );
+  const run = kumikoDev();
+  // Several polls long: a wrong restart would print "started" again.
+  await Bun.sleep(1500);
+  run.kill("SIGKILL");
+  const output = await new Response(run.stdout).text();
+  expect(output.match(/^started$/gm)).toHaveLength(1);
+});
+
 test("a server broken by an edit starts again once the file is fixed", async () => {
   // Exit 75 is what the dev server raises when a watched file changed.
   const breaksItself = `require("node:fs").writeFileSync(import.meta.path, "a typo"); process.exit(75);`;

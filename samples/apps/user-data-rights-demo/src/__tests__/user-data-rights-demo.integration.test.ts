@@ -14,9 +14,7 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createAuthEmailPasswordFeature } from "@cosmicdrift/kumiko-bundled-features/auth-email-password";
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import { createConfigFeature } from "@cosmicdrift/kumiko-bundled-features/config";
-import { createSessionsFeature } from "@cosmicdrift/kumiko-bundled-features/sessions";
 import {
   createTenantFeature,
   tenantMembershipsTable,
@@ -62,8 +60,6 @@ beforeAll(async () => {
       createConfigFeature(),
       createUserFeature(),
       createTenantFeature(),
-      createAuthFoundationFeature(),
-      createSessionsFeature(),
       createAuthEmailPasswordFeature({}),
       ...APP_FEATURES,
     ],

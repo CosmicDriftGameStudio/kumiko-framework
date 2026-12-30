@@ -6,8 +6,6 @@
 //
 // Vorbedingungen (siehe README): Postgres + Redis via `bun kumiko dev`.
 
-import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
-import { createSessionsFeature } from "@cosmicdrift/kumiko-bundled-features/sessions";
 import { runDevApp } from "@cosmicdrift/kumiko-dev-server";
 import type { TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { APP_FEATURES } from "../src/run-config";
@@ -16,8 +14,7 @@ const DEMO_TENANT_ID = "00000000-0000-4000-8000-000000000021" as TenantId;
 const port = Number.parseInt(process.env["PORT"] ?? "4291", 10);
 
 await runDevApp({
-  // user-data-rights signs users out through the sessions API.
-  features: [...APP_FEATURES, createAuthFoundationFeature(), createSessionsFeature()],
+  features: APP_FEATURES,
   port,
   watchDirs: ["./src", "./bin"],
   clientEntry: "./src/client.tsx",

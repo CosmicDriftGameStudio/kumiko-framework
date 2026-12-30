@@ -90,6 +90,7 @@
     "auth-foundation": {
       "samples": [
         "apps-ui-walkthrough",
+        "apps-user-data-rights-demo",
         "recipes-apex-surface-auth",
         "recipes-auth-foundation-providers",
         "recipes-mcp-sign-in",
@@ -619,6 +620,7 @@
     "sessions": {
       "samples": [
         "apps-ui-walkthrough",
+        "apps-user-data-rights-demo",
         "recipes-apex-surface-auth",
         "recipes-session-revocation",
         "recipes-user-profile"

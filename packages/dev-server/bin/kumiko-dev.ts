@@ -61,8 +61,13 @@ function newestChange(roots: readonly string[]): number {
       ? readdirSync(root, { recursive: true, encoding: "utf8" }).map((name) => join(root, name))
       : []),
   ]);
-  // A file may vanish between listing and stat, e.g. an editor's swap file.
-  return Math.max(...paths.map((path) => statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? 0));
+  const savedAt = paths.map((path) => {
+    // A file may vanish between listing and stat, e.g. an editor's swap file.
+    const stat = statSync(path, { throwIfNoEntry: false });
+    // Folders do not count: the dev server itself creates and removes a probe folder at boot.
+    return stat?.isFile() ? stat.mtimeMs : 0;
+  });
+  return Math.max(0, ...savedAt);
 }
 
 // Compares file times instead of using fs.watch: a watcher needs a moment to start, and a

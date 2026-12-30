@@ -22,11 +22,14 @@ samples/recipes/connector-satellite/
 ├── README.md
 └── src/
     ├── feature.ts                              # the feature and its routes
-    └── __tests__/satellite.integration.test.ts # pair, confirm, upload twice
+    ├── server.ts                               # the same setup as a production start
+    └── __tests__/
+        ├── satellite.integration.test.ts       # pair, confirm, upload twice
+        └── server.integration.test.ts          # the server boots with these features
 ```
 
 ## Run tests
 
 ```bash
-bun test --config=bunfig.integration.toml samples/recipes/connector-satellite/src/__tests__/satellite.integration.test.ts
+bun test --config=bunfig.integration.toml --timeout=15000 samples/recipes/connector-satellite
 ```
