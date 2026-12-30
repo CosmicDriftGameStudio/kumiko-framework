@@ -49,6 +49,11 @@ const bunPath = process.argv[0] ?? "bun";
 
 const crashTracker = createCrashTracker({ maxCrashes: MAX_CRASHES, windowMs: CRASH_WINDOW_MS });
 
+function editRoots(): readonly string[] {
+  const entryRoot = normalize(entry).split(sep)[0] ?? "src";
+  return [...new Set([entryRoot, "src"])].filter((root) => existsSync(root));
+}
+
 function newestChange(roots: readonly string[]): number {
   const paths = roots.flatMap((root) => [
     root,
@@ -62,21 +67,19 @@ function newestChange(roots: readonly string[]): number {
 
 // Compares file times instead of using fs.watch: a watcher needs a moment to start, and a
 // save in that moment was lost.
-function respawnOnNextEdit(): readonly string[] {
-  const entryRoot = normalize(entry).split(sep)[0] ?? "src";
-  const roots = [...new Set([entryRoot, "src"])].filter((root) => existsSync(root));
-  const lastChange = newestChange(roots);
+function respawnOnNextEdit(lastChange: number): void {
   const poll = setInterval(() => {
-    if (newestChange(roots) === lastChange) return;
+    if (newestChange(editRoots()) === lastChange) return;
     clearInterval(poll);
     process.stdout.write("[kumiko-dev] file changed, starting again…\n");
     spawnServer("edit");
   }, EDIT_POLL_MS);
-  return roots;
 }
 
 const spawnServer = (startedBy: "wrapper" | "edit"): void => {
   const startedAt = Date.now();
+  // Taken before the start: a fix saved while the broken server is still coming up counts too.
+  const lastChange = newestChange(editRoots());
   const child = spawn(bunPath, [...process.execArgv, entry, ...passthroughArgs], {
     stdio: "inherit",
     // Error responses carry cause details only under an explicit development/test NODE_ENV,
@@ -102,10 +105,10 @@ const spawnServer = (startedBy: "wrapper" | "edit"): void => {
     const now = Date.now();
     // A server that never came up still exits below, so CI does not hang.
     if (startedBy === "edit" && now - startedAt < CRASH_WINDOW_MS) {
-      const watchedRoots = respawnOnNextEdit();
+      respawnOnNextEdit(lastChange);
       process.stderr.write(
         `[kumiko-dev] server exited with code ${code} after an edit. Fix the error above; ` +
-          `it starts again when a file in ${watchedRoots.join(" or ")} is saved.\n`,
+          `it starts again when a file in ${editRoots().join(" or ")} is saved.\n`,
       );
       return;
     }

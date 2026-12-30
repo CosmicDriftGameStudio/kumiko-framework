@@ -61,13 +61,7 @@ right role.
 Needs the Postgres from the repo root's `docker-compose.yml` (`docker compose up -d`); `TEST_DATABASE_URL` defaults to `postgresql://kumiko:kumiko@localhost:15432/kumiko_test`.
 
 ```bash
-bun kumiko test integration samples/field-access
-```
-
-Or from the recipe directory:
-
-```bash
-bun test src/__tests__/feature.integration.test.ts
+bun kumiko test integration samples/recipes/field-access
 ```
 
 Covers all three roles reading and writing, including the expected

@@ -17,8 +17,13 @@ const cleanEnv = Object.fromEntries(
 );
 
 async function fetchOk(url: string): Promise<string | undefined> {
-  const response = await fetch(url).catch(() => undefined);
-  return response?.ok ? await response.text() : undefined;
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(START_LIMIT_MS) });
+    return response.ok ? await response.text() : undefined;
+  } catch {
+    // Not up yet, or it accepted the connection and never answered.
+    return undefined;
+  }
 }
 
 async function startApp(app: string): Promise<string | undefined> {
@@ -40,13 +45,14 @@ async function startApp(app: string): Promise<string | undefined> {
     new Response(server.stdout).text(),
     new Response(server.stderr).text(),
   ]);
+  const hasExited = (): boolean => server.exitCode !== null || server.signalCode !== null;
   const stop = (): void => {
-    if (server.exitCode === null) process.kill(-server.pid, "SIGTERM");
+    if (!hasExited()) process.kill(-server.pid, "SIGTERM");
   };
 
   const deadline = Date.now() + START_LIMIT_MS;
   let problem: string | undefined = `no page at ${origin} within ${START_LIMIT_MS / 1000}s`;
-  while (Date.now() < deadline && server.exitCode === null) {
+  while (Date.now() < deadline && !hasExited()) {
     const html = await fetchOk(origin);
     if (html !== undefined) {
       const script = html.match(/<script[^>]+src="(\/[^"]+)"/)?.[1];
@@ -57,7 +63,7 @@ async function startApp(app: string): Promise<string | undefined> {
     }
     await Bun.sleep(200);
   }
-  if (server.exitCode !== null) problem = `exited with code ${server.exitCode}`;
+  if (hasExited()) problem = `exited with ${server.signalCode ?? `code ${server.exitCode}`}`;
   stop();
   await server.exited;
   return problem && `${problem}\n${(await output).join("\n").slice(-2000)}`;

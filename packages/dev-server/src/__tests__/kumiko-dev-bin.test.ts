@@ -31,6 +31,21 @@ test("a server that never came up exits with its code", async () => {
   expect(await kumikoDev().exited).toBe(3);
 });
 
+test("a fix saved while the broken server is still starting is not missed", async () => {
+  const slowlyBroken = "await Bun.sleep(400); process.exit(1);";
+  writeFileSync(
+    server,
+    `require("node:fs").writeFileSync(import.meta.path, ${JSON.stringify(`console.log("up");${slowlyBroken}`)}); process.exit(75);`,
+  );
+  const run = kumikoDev();
+  let output = "";
+  for await (const chunk of run.stdout) {
+    output += new TextDecoder().decode(chunk);
+    if (output.includes("up")) writeFileSync(server, "process.exit(0);");
+  }
+  expect(await run.exited).toBe(0);
+});
+
 test("a server broken by an edit starts again once the file is fixed", async () => {
   // Exit 75 is what the dev server raises when a watched file changed.
   const breaksItself = `require("node:fs").writeFileSync(import.meta.path, "a typo"); process.exit(75);`;

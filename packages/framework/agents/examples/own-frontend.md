@@ -175,7 +175,7 @@ import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { z } from "zod";
 
 // In memory to keep the sample about the client; a real app stores an entity.
-const notes: { owner: string; text: string }[] = [];
+const notes: { tenantId: string; owner: string; text: string }[] = [];
 
 export const notesFeature = defineFeature("notes", (r) => {
   r.writeHandler({
@@ -183,7 +183,11 @@ export const notesFeature = defineFeature("notes", (r) => {
     schema: z.object({ text: z.string().min(1) }),
     access: { roles: ["User"] },
     handler: async (event) => {
-      notes.push({ owner: event.user.id, text: event.payload.text });
+      notes.push({
+        tenantId: event.user.tenantId,
+        owner: event.user.id,
+        text: event.payload.text,
+      });
       return { isSuccess: true, data: { text: event.payload.text } };
     },
   });
@@ -191,7 +195,8 @@ export const notesFeature = defineFeature("notes", (r) => {
     name: "note:list",
     schema: z.object({}),
     access: { roles: ["User"] },
-    handler: async (query) => notes.filter((note) => note.owner === query.user.id),
+    handler: async (query) =>
+      notes.filter((note) => note.tenantId === query.user.tenantId && note.owner === query.user.id),
   });
 });
 ```
