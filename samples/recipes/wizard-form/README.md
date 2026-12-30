@@ -40,8 +40,8 @@ the user left off.
 listing     — the entity being created through the wizard
 form-draft  — bundled feature backing draft: true (mounted, never called
               directly by this feature — RenderEdit wires it client-side)
-config      — form-draft requires this for its retention-days setting;
-              mount createConfigFeature() alongside form-draft
+config      — optional; mount createConfigFeature() only to change the
+              30-day draft retention
 ```
 
 ## Flow

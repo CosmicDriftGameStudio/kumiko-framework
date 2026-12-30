@@ -324,6 +324,7 @@ const editorWrite = { access: { roles: ["Admin", "Editor"] } } as const;
 export const articlesFeature = defineFeature("blog", (r) => {
   const article = r.entity(articleEntity);
 
+  // #region default-handlers
   const articleCreate = r.writeHandler(
     defineEntityCreateHandler("article", articleEntity, editorWrite),
   );
@@ -331,6 +332,7 @@ export const articlesFeature = defineFeature("blog", (r) => {
     defineEntityUpdateHandler("article", articleEntity, editorWrite),
   );
   r.writeHandler(defineEntityDeleteHandler("article", articleEntity, editorWrite));
+  // #endregion default-handlers
 
   // --- scheduleAfterRollback: give back a reservation made outside the transaction when it does
   // not commit. The callback must be idempotent: a failed COMMIT also triggers it.
@@ -349,6 +351,7 @@ export const articlesFeature = defineFeature("blog", (r) => {
     },
   });
 
+  // #region validation-hooks
   // --- Validation hook on create: reject banned words + length ---
   r.hook({
     type: "validation",
@@ -378,6 +381,7 @@ export const articlesFeature = defineFeature("blog", (r) => {
       return null;
     },
   });
+  // #endregion validation-hooks
 
   // --- preSave hook on create and update: a published article needs content.
   // The rule reads the effective value (change over stored row) because an update may send

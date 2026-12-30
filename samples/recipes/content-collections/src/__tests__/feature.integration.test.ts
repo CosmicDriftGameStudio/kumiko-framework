@@ -13,11 +13,7 @@ const reply = { slug: "thanks", locale: "en", title: "Thanks", content: "<p>Than
 describe("content collection", () => {
   test("an editor saves an entry and finds it in the list", async () => {
     await stack.http.writeOk(SAVE, reply, editor);
-    const { blocks } = await stack.http.queryOk<{ blocks: { title: string }[] }>(
-      LIST,
-      {},
-      editor,
-    );
+    const { blocks } = await stack.http.queryOk<{ blocks: { title: string }[] }>(LIST, {}, editor);
     expect(blocks.map((block) => block.title)).toEqual(["Thanks"]);
   });
 

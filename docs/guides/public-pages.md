@@ -22,10 +22,7 @@ The app declares its brand once as data. The Tailwind plugin turns it into CSS
 variables that beat the framework's palette.
 
 ```ts illustration source="samples/recipes/public-pages/src/theme.ts#theme"
-import {
-  createThemePlugin,
-  defineAppTheme,
-} from "@cosmicdrift/kumiko-renderer/web/theme-plugin";
+import { createThemePlugin, defineAppTheme } from "@cosmicdrift/kumiko-renderer/web/theme-plugin";
 
 export const theme = defineAppTheme({
   colors: {

@@ -2,12 +2,7 @@ import {
   createScalewayMailFeedbackRoutes,
   type ScalewayMailFeedbackRouteOptions,
 } from "@cosmicdrift/kumiko-bundled-features/mail-feedback-scaleway";
-import {
-  defineFeature,
-  QnTypes,
-  qn,
-  templateVariable,
-} from "@cosmicdrift/kumiko-framework/engine";
+import { defineFeature, QnTypes, qn, templateVariable } from "@cosmicdrift/kumiko-framework/engine";
 import { z } from "zod";
 
 export const MAIL_TOPIC_ARN = "arn:scw:sns:fr-par:<project>:<topic>";

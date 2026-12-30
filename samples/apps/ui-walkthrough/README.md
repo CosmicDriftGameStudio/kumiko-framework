@@ -1,5 +1,7 @@
 # UI Walkthrough
 
+A task list with the full app frame: sign-in, language, light and dark theme, and switching between tenants.
+
 Full-stack demo of the Kumiko renderer: `DefaultAppShell` +
 `LanguageSwitcher` + `ThemeToggle` + `emailPasswordClient` +
 `TenantSwitcher` + tasks CRUD. Boots via `runDevApp` from
@@ -19,7 +21,7 @@ cd samples/apps/ui-walkthrough
 bun run dev
 ```
 
-Open <http://localhost:4173>. Sign in as `admin@kumiko.dev` with password `kumiko-admin`.
+Open [http://localhost:4173](http://localhost:4173). Sign in as `admin@kumiko.dev` with password `kumiko-admin`.
 
 Port 15432 or 16379 already taken? Start the containers on other ports and tell the app where they are:
 

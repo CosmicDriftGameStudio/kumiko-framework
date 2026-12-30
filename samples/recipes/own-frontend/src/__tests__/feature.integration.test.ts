@@ -69,11 +69,13 @@ function browser() {
   const send = async (path: string, init: RequestInit) => {
     const headers = new Headers(init.headers);
     headers.set("Cookie", cookies());
-    const response = await stack.app.request(path, { ...init, headers });
+    const response = await stack.app.request(`/api/${path}`, { ...init, headers });
     for (const cookie of response.headers.getSetCookie()) {
       const [pair = ""] = cookie.split(";");
       const split = pair.indexOf("=");
-      jar.set(pair.slice(0, split), pair.slice(split + 1));
+      const name = pair.slice(0, split);
+      if (/max-age=0/i.test(cookie)) jar.delete(name);
+      else jar.set(name, pair.slice(split + 1));
     }
     return response;
   };
@@ -95,6 +97,8 @@ describe("own frontend client", () => {
     const { send, cookies } = browser();
     await createKumikoClient(send, cookies).login(EMAIL, PASSWORD);
     const withoutToken = createKumikoClient(send, () => "");
-    await expect(withoutToken.write("notes:write:note:add", { text: "nope" })).rejects.toThrow("403");
+    await expect(withoutToken.write("notes:write:note:add", { text: "nope" })).rejects.toThrow(
+      "403",
+    );
   });
 });

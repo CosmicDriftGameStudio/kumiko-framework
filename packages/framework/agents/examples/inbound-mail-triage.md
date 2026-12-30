@@ -259,7 +259,7 @@ describe("inbound-mail triage sample", () => {
 ### src/__tests__/worker.integration.test.ts
 
 ```ts
-import { afterAll, beforeAll, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -349,7 +349,9 @@ test("worker.ts boots as it stands and starts the mail supervisor", async () => 
   });
   try {
     // The heartbeat starts only after wireComponents, so the supervisor's first poll has passed.
-    await waitFor(async () => void (await stat(heartbeat)), { delays: Array(80).fill(100) });
+    await waitFor(async () => expect((await stat(heartbeat)).isFile()).toBe(true), {
+      delays: Array(80).fill(100),
+    });
   } finally {
     worker.kill();
     await worker.exited;

@@ -1,5 +1,7 @@
 # Workspaces
 
+One app for admins, dispatchers and drivers: each role gets its own menu and screens.
+
 Demo of `WorkspaceShell` — the alternative to `DefaultAppShell` for
 multi-persona apps. A user sees different "workspaces" depending on
 their role (admin / dispatch / driver), each with its own sidebar nav.
@@ -24,7 +26,7 @@ cd samples/apps/workspaces
 bun run dev
 ```
 
-Open <http://localhost:4174>. Sign in as `admin@kumiko.dev` with password `kumiko-admin`.
+Open [http://localhost:4174](http://localhost:4174). Sign in as `admin@kumiko.dev` with password `kumiko-admin`.
 
 Port 15432 or 16379 already taken? Start the containers on other ports and tell the app where they are:
 

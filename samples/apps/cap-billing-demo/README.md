@@ -1,5 +1,7 @@
 # Cap-Billing Demo
 
+A newsletter app where each plan has a sending limit: a warning mail comes first, then sending stops.
+
 Sample app showing how a Kumiko app wires **tier-engine** + **cap-counter** + **mail-foundation plugin API** together to enforce per-tenant caps on newsletter sends — including a soft-hit notification and a hard block.
 
 The sample doubles as **living documentation** for the pattern: read the code top-to-bottom and you've understood the cap engine.
@@ -17,7 +19,7 @@ cd samples/apps/cap-billing-demo
 bun run dev
 ```
 
-Open <http://localhost:4290>. Sign in as `admin@cap-demo.local` with password `changeme`.
+Open [http://localhost:4290](http://localhost:4290). Sign in as `admin@cap-demo.local` with password `changeme`.
 
 Port 15432 or 16379 already taken? Start the containers on other ports and tell the app where they are:
 

@@ -16,6 +16,10 @@ logic is yours.
 - **`r.writeHandler({ name, schema, handler, access })`** — the inline
   form, useful when the handler body is short and stays close to its
   registration.
+- **A business rule that rejects**: `increment` on an archived counter
+  returns `failUnprocessable("counter_archived")`, so the caller gets HTTP 422
+  with `error.code` `unprocessable` and `error.details.reason`
+  `counter_archived`, and nothing is written.
 - **Read-modify-write with optimistic locking** — `increment` reads the
   current count, computes the new one, and updates with the version it
   read. Two concurrent increments cannot both succeed.
@@ -61,5 +65,5 @@ The whole feature lives in `src/feature.ts`. Integration tests cover the
 optimistic-lock case, the skip-lock case, and the custom-filter query.
 
 ```bash
-bun kumiko test integration samples/custom-handlers
+bun kumiko test integration samples/recipes/custom-handlers
 ```

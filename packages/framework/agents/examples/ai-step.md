@@ -29,7 +29,10 @@ import {
   getMockProvider,
 } from "@cosmicdrift/kumiko-ai-foundation/testing";
 import { aiStepPolicyRevisionEntity } from "@cosmicdrift/kumiko-ai-pipeline";
-import { configValuesTable, createConfigFeature } from "@cosmicdrift/kumiko-bundled-features/config";
+import {
+  configValuesTable,
+  createConfigFeature,
+} from "@cosmicdrift/kumiko-bundled-features/config";
 import {
   createSecretsFeature,
   tenantSecretsTable,

@@ -1,5 +1,7 @@
 # Config Demo
 
+Settings with defaults: the platform sets a value, a tenant or a user overrides it, and the form shows where each value comes from.
+
 Sample app for the bundled config feature: config keys in all three
 scopes (system, tenant, user), seeded values, and the self-populating
 settings hub whose edit forms show a source badge per field, so you can
@@ -22,7 +24,7 @@ cd samples/apps/config-demo
 bun run dev
 ```
 
-Open <http://localhost:4172>. No login, you land in the app.
+Open [http://localhost:4172](http://localhost:4172). No login, you land in the app.
 
 Port 15432 or 16379 already taken? Start the containers on other ports and tell the app where they are:
 

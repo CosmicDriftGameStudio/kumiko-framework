@@ -91,10 +91,7 @@ describe("production bootstrap recipe", () => {
   test("creates the tenant and invites both admins once", async () => {
     const first = await bootstrap();
     expect(first?.tenants).toMatchObject([{ outcome: "created" }]);
-    expect(sent.map((mail) => mail.to).sort()).toEqual([
-      "office@acme.example",
-      "ops@example.com",
-    ]);
+    expect(sent.map((mail) => mail.to).sort()).toEqual(["office@acme.example", "ops@example.com"]);
 
     const second = await bootstrap();
     expect(second?.tenants).toMatchObject([{ outcome: "exists" }]);

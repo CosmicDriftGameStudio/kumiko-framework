@@ -21,7 +21,7 @@ describe("every sample app can be started from its README", () => {
 
     expect(port).toBeDefined();
     expect(readme).toContain(`cd samples/apps/${app}\nbun run dev\n`);
-    expect(readme).toContain(`<http://localhost:${port}>`);
+    expect(readme).toContain(`[http://localhost:${port}](http://localhost:${port})`);
     expect(readme).not.toMatch(SETTINGS_FILE_REFERENCE);
     expect(scripts["dev"]).not.toMatch(SETTINGS_FILE_REFERENCE);
   });

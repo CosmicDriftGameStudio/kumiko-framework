@@ -43,15 +43,17 @@ bun run test:integration    # needs a .env, copied from .env.example
 
 The same folder has a longer test of the feature. `writeOk` and `queryOk` fail the test when the call fails. For a red or flaky test, see [`test-failures.md`](/en/guides/test-failures/).
 
+To test an app, start with [Four classes](#four-classes-never-mixed), [Short tests](#short-tests) and [One stack per suite](#one-stack-per-suite). Read the other sections when you need them. Only work on Kumiko itself needs [For framework contributors](#for-framework-contributors).
+
 | I want to… | Section |
 | --- | --- |
 | know which file name runs how | [Four classes](#four-classes-never-mixed) |
 | keep tests short | [Short tests](#short-tests) |
+| start one stack per suite | [One stack per suite](#one-stack-per-suite) |
+| catch broken screens before deploy | [Boot validation](#boot-validation-in-test-stacks) |
 | seed tenants and users, run in parallel | [Parallel by default](#parallel-by-default) |
 | test a race | [Concurrency](#concurrency) |
 | set env variables, read a stream | [Environment and streams](#environment-and-streams) |
-| start one stack per suite | [One stack per suite](#one-stack-per-suite) |
-| catch broken screens before deploy | [Boot validation](#boot-validation-in-test-stacks) |
 | log in to an app with MFA | [Apps with MFA](#apps-with-mfa) |
 | call a real LLM, mail or payment provider | [Real providers](#real-providers-opt-in-never-by-accident) |
 | deal with a timeout | [Timeouts and retries](#timeouts-and-retries-belong-to-the-template) |
@@ -108,7 +110,28 @@ comes from a helper. Three habits keep a file short:
 
 Every expectation stays. Two cases become one only when they check the same rule with the same input.
 
-Framework pull requests also have a [line budget per test file](#for-framework-contributors).
+## One stack per suite
+
+`setupTestStackForSuite(() => ({ features }))` from
+`@cosmicdrift/kumiko-testing/helpers` starts the stack before the first test of
+the file or describe block and cleans it up after the last one. The returned
+object is filled by a `beforeAll`: read it in tests and in hooks registered
+after the call. Use `setupTestStack` directly when a test restarts the stack or
+the teardown does more than `stack.cleanup()`.
+
+The stack creates every table a mounted feature registers. Push a table by hand
+only when no mounted feature owns it; a manual push of a registered table does
+nothing and hides a missing `r.entity` or `r.storeTable`.
+
+## Boot validation in test stacks
+
+`setupTestStack` checks nav, workspace and tree-action references of the mounted
+features, the same checks the prod boot runs. A reference into a feature that is
+not mounted is skipped, because tests usually mount a subset; a reference into a
+mounted feature that does not resolve throws. Screen and ref-entity checks span
+features and run only with `setupTestStack({ validateBoot: "full" })`. Every app
+should have one boot test that mounts the prod feature composition with
+`validateBoot: "full"`, so a broken screen fails in CI instead of at deploy. `validateBoot` returns the boot warnings it logs (`{ warnings }`, each with `kind`, optional `feature` and `message`); a boot test asserts on that result instead of spying on the console.
 
 ## Parallel by default
 
@@ -230,29 +253,6 @@ const frames = await readSseFrames(response, {
 });
 expect(JSON.parse(frames.at(-1)?.data ?? "{}")).toMatchObject({ id });
 ```
-
-## One stack per suite
-
-`setupTestStackForSuite(() => ({ features }))` from
-`@cosmicdrift/kumiko-testing/helpers` starts the stack before the first test of
-the file or describe block and cleans it up after the last one. The returned
-object is filled by a `beforeAll`: read it in tests and in hooks registered
-after the call. Use `setupTestStack` directly when a test restarts the stack or
-the teardown does more than `stack.cleanup()`.
-
-The stack creates every table a mounted feature registers. Push a table by hand
-only when no mounted feature owns it; a manual push of a registered table does
-nothing and hides a missing `r.entity` or `r.storeTable`.
-
-## Boot validation in test stacks
-
-`setupTestStack` checks nav, workspace and tree-action references of the mounted
-features, the same checks the prod boot runs. A reference into a feature that is
-not mounted is skipped, because tests usually mount a subset; a reference into a
-mounted feature that does not resolve throws. Screen and ref-entity checks span
-features and run only with `setupTestStack({ validateBoot: "full" })`. Every app
-should have one boot test that mounts the prod feature composition with
-`validateBoot: "full"`, so a broken screen fails in CI instead of at deploy. `validateBoot` returns the boot warnings it logs (`{ warnings }`, each with `kind`, optional `feature` and `message`); a boot test asserts on that result instead of spying on the console.
 
 ## Apps with MFA
 

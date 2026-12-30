@@ -1,68 +1,83 @@
 ---
 status: reference
-verified: 2026-11-28
+verified: 2026-12-30
 evidence: "packages/bundled-features/src/subscription-paddle/feature.ts, constants.ts, plan-switch-methods.ts; packages/server-runtime/src/boot-options/billing-option.ts; packages/bundled-features/src/billing-foundation/types.ts, events.ts, one-off-checkout-gate.ts, plan-catalog.ts; packages/bundled-features/src/cap-overview/types.ts, handlers/caps-usage.query.ts; samples/apps/use-all-bundled/e2e-billing-docs/billing-docs.screenshots.spec.ts; packages/renderer/src/web/widgets/plan-card.tsx; packages/bundled-features/src/billing-foundation/web/billing-plans-panel.tsx"
 ---
 
 # Billing: plans, Paddle, one-off packs and the plan switch
 
-Map each price of your payment provider to a plan. Checkout, webhooks and the plan cards follow from that:
-
-```ts illustration source="samples/recipes/compose-stacks/src/app.ts"
-import { createConfigFeature } from "@cosmicdrift/kumiko-bundled-features/config";
-import { createSecretsFeature } from "@cosmicdrift/kumiko-bundled-features/secrets";
-import { createTenantFeature } from "@cosmicdrift/kumiko-bundled-features/tenant";
-import { createUserFeature } from "@cosmicdrift/kumiko-bundled-features/user";
-import {
-  composeAuthStack,
-  composeGdprStack,
-  composeSaasStack,
-  composeSecurityStack,
-} from "@cosmicdrift/kumiko-dev-server/compose-stacks";
-import type { RunProdAppOptions } from "@cosmicdrift/kumiko-server-runtime";
-
-export const PRO_PRICE_ID = "price_pro_monthly";
-
-export function appFeatures(): RunProdAppOptions["features"] {
-  return [
-    createConfigFeature(),
-    createSecretsFeature(),
-    createUserFeature(),
-    createTenantFeature(),
-    ...composeAuthStack(),
-    ...composeSecurityStack(),
-    ...composeGdprStack({ tenantLifecycle: true }),
-    ...composeSaasStack({
-      billing: "stripe",
-      tiers: {
-        defaultTier: "free",
-        tierMap: {
-          free: { features: [], caps: { seats: 1 } },
-          pro: { features: [], caps: { seats: 25 } },
-        },
-      },
-    }),
-  ];
-}
-
-type StackBootOptions = Pick<RunProdAppOptions, "kmsMode" | "billing">;
-
-export function bootOptions(): StackBootOptions {
-  return {
-    kmsMode: "required",
-    billing: { stripe: { priceToTier: { [PRO_PRICE_ID]: "pro" } }, defaultTier: "free" },
-  };
-}
-```
-
-Pass both to the server: `await runProdApp({ features: appFeatures(), ...bootOptions() });`. `price_pro_monthly` stands for your price id from Stripe.
-
 ![Plan cards Free, Starter at 9 euros and Pro at 19 euros per month, each with the note plus VAT, and an Enterprise contact card](/screenshots/billing/plan-cards-price-note.png)
 
-The `billing` option takes Stripe or Paddle; Mollie is mounted as a feature with `createSubscriptionMollieFeature`. Until you switch `billingLive` on, no checkout starts, so you can deploy before you sell.
+Two files and four lines add subscriptions with Stripe to an app from the [Quickstart](/en/quickstart/quickstart/). This is the first file, `src/billing.ts`. It maps your Stripe price to a plan and describes the plan cards:
+
+```ts illustration source="samples/recipes/compose-stacks/src/billing.ts#billing"
+import { aiAgentTenantDataFeature } from "@cosmicdrift/kumiko-ai-agent";
+import { aiFoundationTenantDataFeature } from "@cosmicdrift/kumiko-ai-foundation";
+import { aiProviderOpenAICompatTenantDataFeature } from "@cosmicdrift/kumiko-ai-provider-openai-compat";
+import { createFilesTenantDataFeature } from "@cosmicdrift/kumiko-bundled-features/files-tenant-data";
+import { createTenantLifecycleFeature } from "@cosmicdrift/kumiko-bundled-features/tenant-lifecycle";
+import { createTierResolver } from "@cosmicdrift/kumiko-bundled-features/tier-engine";
+import { composeSaasStack } from "@cosmicdrift/kumiko-dev-server/compose-stacks";
+import { promptStoreTenantDataFeature } from "@cosmicdrift/kumiko-prompt-store";
+import type { RunProdAppOptions } from "@cosmicdrift/kumiko-server-runtime";
+
+const TIER_CAPS = { free: { seats: 1 }, pro: { seats: 25 } };
+type Tier = keyof typeof TIER_CAPS;
+
+// Reads the plan that a purchase stored.
+const { resolveTier } = createTierResolver<Tier, { seats: number }>({
+  capsForTier: (tier) => TIER_CAPS[tier],
+  isTierName: (value): value is Tier => value in TIER_CAPS,
+  defaultTier: "free",
+});
+
+export const billingFeatures = [
+  ...composeSaasStack({
+    billing: "stripe",
+    tiers: {
+      defaultTier: "free",
+      tierMap: {
+        free: { features: [], caps: TIER_CAPS.free },
+        pro: { features: [], caps: TIER_CAPS.pro },
+      },
+    },
+    billingFoundation: {
+      baseUrl: "http://localhost:4173", // in production the public address of your app
+      catalog: {
+        plans: ["pro"],
+        tierLabelKey: (tier) => `plan.${tier}.label`,
+        benefits: (tier) => [{ labelKey: `plan.${tier}.benefit.core` }],
+        resolveCurrentTier: (db) => resolveTier(db),
+        viewRoles: ["TenantAdmin"],
+        successPath: "/billing-plans",
+        cancelPath: "/billing-plans",
+      },
+    },
+  }),
+  // Billing needs tenant-lifecycle, which deletes the data of a closed tenant.
+  createTenantLifecycleFeature(),
+  // They tell it how to delete the data of features a new app already has.
+  aiFoundationTenantDataFeature,
+  aiAgentTenantDataFeature,
+  aiProviderOpenAICompatTenantDataFeature,
+  promptStoreTenantDataFeature,
+  createFilesTenantDataFeature(),
+];
+
+export const billing: RunProdAppOptions["billing"] = {
+  stripe: { priceToTier: { price_pro_monthly: "pro" } }, // your price id from Stripe
+  defaultTier: "free",
+};
+```
+
+The rest of the setup is in [Add it to your app](#add-it-to-your-app). Then [try a purchase on your machine](#test-locally).
+
+The `billing` option takes Stripe or Paddle; Mollie is mounted as a feature with `createSubscriptionMollieFeature`.
 
 | I want to… | Section |
 | --- | --- |
+| set it up | [Add it to your app](#add-it-to-your-app) |
+| try a purchase on your machine | [Test locally](#test-locally) |
 | choose a payment provider | [Providers](#providers-and-what-they-support) |
 | let Paddle handle invoices and VAT | [Paddle](#paddle) |
 | show prices and a contact card | [Plan cards](#plan-cards) |
@@ -70,6 +85,109 @@ The `billing` option takes Stripe or Paddle; Mollie is mounted as a feature with
 | charge per seat or unit | [Quantity positions](#quantity-positions-stripe) |
 | sell credits once | [One-off packs](#one-off-packs) |
 | sell to consumers in the EU | [Billing consumer protection](billing-consumer-protection.md) |
+
+## Add it to your app
+
+1. **Menu entry and texts.** Save this as `src/features/plans/feature.ts`. It links to the plans screen that comes with billing:
+
+   ```ts illustration source="samples/recipes/compose-stacks/src/plans-feature.ts#plans-feature"
+   import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
+
+   export const plansFeature = defineFeature("plans", (r) => {
+     r.requires({ features: ["billing-foundation"] });
+     r.nav({
+       id: "plans",
+       label: "plans:nav.plans",
+       screen: "billing-foundation:screen:billing-plans",
+       access: { roles: ["TenantAdmin"] },
+     });
+     r.translations({
+       keys: {
+         "plans:nav.plans": { en: "Plans" },
+         "plan.free.label": { en: "Free" },
+         "plan.free.benefit.core": { en: "1 seat" },
+         "plan.pro.label": { en: "Pro" },
+         "plan.pro.benefit.core": { en: "25 seats" },
+       },
+     });
+   });
+   ```
+
+2. **Features.** Add both to `APP_FEATURES` in `src/run-config.ts`:
+
+   ```ts illustration
+   import { billingFeatures } from "./billing";
+   import { plansFeature } from "./features/plans/feature";
+
+   export const APP_FEATURES = [
+     // keep the features that are already listed here
+     ...billingFeatures,
+     plansFeature,
+   ] as const;
+   ```
+
+3. **Server.** Pass `billing` in `bin/server.ts` (used by `bun dev`) and in `bin/main.ts` (production). It adds Stripe and its webhook route. For the test on your machine, the login also needs the role `SystemAdmin`, because only that role sees the Stripe settings:
+
+   ```ts illustration
+   import { billing } from "../src/billing";
+
+   await runDevApp({
+     // keep your existing options here
+     billing,
+     auth: {
+       admin: {
+         // keep email, password, displayName and memberships
+         globalRoles: ["SystemAdmin"],
+       },
+     },
+   });
+   ```
+
+   The role is set when the account is first created. If you started the app before, reset the local database with `docker compose down -v`, then `docker compose up -d --wait`. This deletes your local data.
+4. **Web client.** Add `billingFoundationClient()` from `@cosmicdrift/kumiko-bundled-features/billing-foundation/web` to `clientFeatures` in `src/client.tsx`.
+
+If your app uses workspaces, `successPath` and `cancelPath` are `/<workspace>/billing-plans`.
+
+## Test locally
+
+You need a Stripe account in test mode and the [Stripe CLI](https://docs.stripe.com/stripe-cli).
+
+1. Create a product with one active recurring price in Stripe test mode. Put its id in place of `price_pro_monthly`. A plan with no active price, or more than one, shows no price and cannot be bought.
+2. Forward Stripe's webhooks to your app:
+
+   ```bash
+   stripe listen --forward-to localhost:4173/webhooks/subscription/stripe
+   ```
+
+3. In a second terminal, start the app with your test key and the `whsec_...` secret that `stripe listen` prints:
+
+   ```bash
+   STRIPE_API_KEY=sk_test_... STRIPE_WEBHOOK_SECRET=whsec_... bun dev
+   ```
+
+4. Sign in with the account that `bun dev` prints. Open **Stripe** in the menu under **Platform**, set **Live billing** to **On** and save. It is off by default and also needed with test keys. Leave the two key fields empty: saved values win over the variables from step 3.
+5. Open **Plans** and choose Pro. Pay with Stripe's test card `4242 4242 4242 4242`, any future expiry date and any CVC.
+
+It worked when the plans screen shows Pro as your current plan. The webhook sets the plan, so reload the page if it still shows the old one. `stripe listen` shows each forwarded event and the answer of your app.
+
+If it does not work:
+
+| What you see | What to do |
+| --- | --- |
+| No **Stripe** in the menu | The account has no `SystemAdmin` role. Reset the local database, see step 3 of [Add it to your app](#add-it-to-your-app). |
+| "Booking and switching plans is not possible right now." | **Live billing** is off. |
+| Pro has no price or cannot be bought | The id in `priceToTier` does not belong to one active recurring price of this Stripe account. |
+| `stripe listen` shows 401 | The `whsec_...` secret is not the one that this `stripe listen` printed. |
+
+## Go live with Stripe
+
+- Set `baseUrl` in `src/billing.ts` to the public address of your app.
+- Billing brings its own tables. `bun dev` creates them by itself. For production, run `bunx kumiko-schema generate add-billing`, commit the migration and [apply it with the new image](/en/platform/update-production-install/#update-a-solo-install).
+- In the Stripe dashboard, add the webhook endpoint `https://<your-host>/webhooks/subscription/stripe`.
+- A `SystemAdmin` enters the API key (`sk_...` or `rk_...`) and the webhook signing secret (`whsec_...`) in the Stripe settings of the running app. Both are stored encrypted. `STRIPE_API_KEY` and `STRIPE_WEBHOOK_SECRET` in the environment work as a fallback.
+- Turn **Live billing** on when you want to sell. You can deploy before that.
+
+[Plans and Stripe checkout](/en/show-pony/15-plans-and-stripe/) shows billing in a complete app.
 
 ## Providers and what they support
 
@@ -85,8 +203,6 @@ What each plugin hands to `billing-foundation`, read from the plugin objects in 
 | Quantity positions (`quantityPriceIds`) | yes | - | - |
 | Live price lookup and subscription sync | yes | - | yes |
 | Merchant of record | - | - | yes, Paddle issues invoice and VAT |
-
-Only the Paddle mount is shown in full; Stripe and Mollie mount through `createSubscriptionStripeFeature` and `createSubscriptionMollieFeature`.
 
 ## Paddle
 
@@ -110,7 +226,7 @@ await runProdApp({
 |---|---|
 | API key, webhook secret, client token | system config keys backed by the secrets store; `PADDLE_API_KEY`, `PADDLE_WEBHOOK_SECRET` and `PADDLE_CLIENT_TOKEN` are bridge fallbacks |
 | `environment` | `sandbox` or `live`; Paddle serves them from different API hosts |
-| `billingLive` | master switch; without it a checkout fails with `feature_disabled` |
+| `billingLive` | **Live billing**, the master switch; without it a checkout fails with `feature_disabled` |
 | Webhook URL | `/webhooks/subscription/paddle` |
 | Default Payment Link (Paddle dashboard) | `<APP_BASE_URL>/billing/paddle-checkout`; the feature serves this page itself |
 
@@ -126,6 +242,7 @@ createBillingFoundationFeature({
   catalog: {
     successPath: "/billing?checkout=success",
     cancelPath: "/billing",
+    // plans, tierLabelKey, ... as in `src/billing.ts` above
     priceNoteKey: "billing-app:plan.price-note", // { en: "plus VAT", de: "zzgl. USt." }
     contact: enterpriseContactCard,
   },
@@ -142,7 +259,7 @@ A plan the tenant cannot take yet carries `blockedReasons`, a list of ready-made
 createBillingFoundationFeature({
   baseUrl,
   catalog: {
-    /* ... */
+    // plans, tierLabelKey, ... as in `src/billing.ts` above
     fit: defineBillingPlanFit({
       capsForTier: (tier) => TIER_CAPS[tier],
       stockCaps: [APP_STOCK_CAP, SEAT_STOCK_CAP], // the StockCapSpec objects createStockCapGuard uses

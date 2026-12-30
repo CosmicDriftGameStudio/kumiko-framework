@@ -14,7 +14,7 @@ export const appEnvSchema = z.object({
 export const resolveAppKeys = (
   env: Record<string, string | undefined>,
   options?: Pick<Parameters<typeof resolvePlatformKeks>[1], "fetch" | "log">,
-) =>
+): ReturnType<typeof resolvePlatformKeks> =>
   resolvePlatformKeks(env, {
     ...options,
     logPrefix: "[my-app]",

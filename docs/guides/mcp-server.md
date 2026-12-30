@@ -31,6 +31,24 @@ export const mcpFeatures = [
 ];
 ```
 
+A pattern has the form `<feature>:query:<entity>:<action>`. `orders:query:order:*` lets the token call every query of the entity `order` in the feature `orders`, such as `list` and `detail`. Only a `*` at the end is a wildcard.
+
+**Writing.** Out of the box a client can only read. The only writes it can get are suggestions that a person still approves in your app. Such a handler declares `agent: { risk: "low", effect: "proposal" }`, and you allow it by name in two places:
+
+```ts illustration
+createPersonalAccessTokensFeature({
+  scopes: {
+    orders: {
+      label: "Orders",
+      read: ["orders:query:order:*"],
+      write: ["orders:write:order:suggest-discount"],
+    },
+  },
+  kinds: ["mcp", "api"],
+});
+createMcpServerFeature({ writeAllowlist: ["orders:write:order:suggest-discount"] });
+```
+
 The token screen "My tokens" has no menu entry of its own. Place it from one of your app's features:
 
 ```ts illustration

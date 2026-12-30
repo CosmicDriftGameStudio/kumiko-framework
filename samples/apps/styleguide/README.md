@@ -1,5 +1,7 @@
 # Styleguide
 
+The UI building blocks at a glance: colors, spacing, buttons, cards, inputs and charts.
+
 A visual catalog of the Kumiko UI: foundations (colors, radius, elevation, spacing), basic building blocks (buttons, cards, inputs) and the **widget kit** (StatCard, SectionCard, StatusBadge, charts, ModeSwitch and more). The browser tests of the widgets run on it, so a widget change shows here at once whether it still works everywhere.
 
 ## Start
@@ -15,7 +17,7 @@ cd samples/apps/styleguide
 bun run dev
 ```
 
-Open <http://localhost:4180>. No login, you land in the app.
+Open [http://localhost:4180](http://localhost:4180). No login, you land in the app.
 
 Port 15432 or 16379 already taken? Start the containers on other ports and tell the app where they are:
 

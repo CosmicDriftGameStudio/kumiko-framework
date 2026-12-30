@@ -1,6 +1,6 @@
 ---
 status: reference
-verified: 2026-11-17
+verified: 2026-12-30
 ---
 
 # Expand/Contract for managed-projection changes
@@ -18,18 +18,14 @@ type change. The generated migration `DROP+CREATE`s the table and queues a
 rebuild — the generator itself now warns on this in the generated SQL,
 naming the trigger(s) and pointing here.
 
-That rebuild is **not free of risk today**: the shadow-schema swap
-(kumiko-framework#401) and live-tail catch-up (kumiko-framework#404) only
-protect the rebuild itself, not the time before it. On the migration path the
-`DROP+CREATE` commits first and the table is filled only afterwards by the
-rebuild in the same `schema apply`, so every reader (including still-running
-old-version pods mid rolling-deploy) sees an empty table, empty lists and 404s
-on details, for the whole rebuild duration (minutes to hours on large streams).
-It is therefore **not** zero-downtime, and an old pod also cannot read a shape
-it doesn't know about. And if the change is a `NOT NULL`
-column whose value isn't yet on every event in the stream, the replay-insert
-fails outright (see "Scope limit" below) — that's not a maintenance-window
-problem, it's a broken rebuild.
+That rebuild is **not free of risk**. The `DROP+CREATE` commits first and the
+table is filled only afterwards by the rebuild in the same `schema apply`. Until
+then every reader, including still running old pods, sees an empty table: empty
+lists and 404s on details, for as long as the rebuild takes (it grows with the
+number of events). So it is **not** zero downtime, and an old pod also cannot
+read a shape it does not know. And if the change is a `NOT NULL` column whose
+value is not on every event in the stream, the replay insert fails (see "Scope
+limit" below). That is a broken rebuild, not a maintenance window problem.
 
 Splitting the change across two releases removes the broken rebuild, and
 release N has no empty table at all, because it only adds a nullable column.
@@ -56,51 +52,121 @@ terms, not in table terms.
 
 ## The pattern
 
+The example renames `title` to `subject` on a `ticket` entity.
+
 ### Release N — Expand
 
-1. Add the column to the entity schema as **nullable**, no default required.
-   This is in-place-safe (`ADD COLUMN`, no recreate, no rebuild).
-2. Update the write path (executor / handler) so every new `create`/`update`
-   emits the field going forward.
-3. Give the historical events the field too, so a rebuild reconstructs it
-   for every row — pick one:
-   - **Upcaster**: register a migration on the event's schema version that
-     derives/defaults the field for older stored payloads. Replay then
-     produces the value for every row, old and new, without touching
-     application data. For `<entity>.created/updated/...` events, set
-     `eventVersion: 2` plus `eventMigrations: [{ fromVersion: 1, toVersion: 2,
-     transform }]` on `r.entity`; the transform receives a row-shaped field
-     record (possibly partial) and is applied to `changes` and `previous` too.
-     `pii` and `encrypted` fields reach the transform as the stored ciphertext
-     envelope, which is bound to the field name: keep them under the same key
-     and never rename them or derive new values from them. A renamed or
-     computed value cannot be decrypted afterwards, and the failure only
-     shows on rebuild or aggregate load with real data. Renaming a
-     `pii`/`encrypted` field needs a real `update()` backfill instead.
-   - **Backfill via real writes**: if the value can't be derived from what's
-     already on the event, issue actual `update()` calls for existing rows
-     so the field lands via a real `<entity>.updated` event — never write
-     the column directly.
-4. Trigger a rebuild (`enqueueProjectionRebuild("<projection>")`,
-   kumiko-framework#362) to confirm the shadow build now populates the
-   column for the full stream. This already runs online via the shadow-swap
-   mechanism — no separate maintenance step.
+Add `subject` as **nullable** next to `title`. This is in place (`ADD COLUMN`, no
+recreate, no rebuild). Raise `eventVersion` and add a step that copies the old
+value, so a rebuild fills `subject` for old events too. A `preSave` hook copies
+it on every new create and update:
+
+```ts illustration
+import {
+  createEntity,
+  createTextField,
+  defineEntityCreateHandler,
+  defineEntityUpdateHandler,
+  defineFeature,
+} from "@cosmicdrift/kumiko-framework/engine";
+
+const ticketEntity = createEntity({
+  name: "ticket",
+  eventVersion: 2,
+  eventMigrations: [
+    {
+      fromVersion: 1,
+      toVersion: 2,
+      transform: (fields) =>
+        fields["title"] === undefined ? fields : { ...fields, subject: fields["title"] },
+    },
+  ],
+  fields: {
+    title: createTextField({ required: true, personal: false, reason: "is_business_data" }),
+    subject: createTextField({ personal: false, reason: "is_business_data" }),
+  },
+});
+
+const write = { access: { roles: ["Admin"] } } as const;
+
+export const ticketsFeature = defineFeature("tickets", (r) => {
+  r.entity(ticketEntity);
+  const create = r.writeHandler(defineEntityCreateHandler("ticket", ticketEntity, write));
+  const update = r.writeHandler(defineEntityUpdateHandler("ticket", ticketEntity, write));
+
+  r.hook({
+    type: "preSave",
+    target: [create, update],
+    handler: async (changes) =>
+      "title" in changes ? { ...changes, subject: changes["title"] } : changes,
+  });
+});
+```
+
+The step also runs on the `changes` and `previous` parts of update events, so it
+leaves the object alone when `title` is not in it. Screens keep using `title` in
+this release. Generate and apply the migration as usual.
+
+`pii` and `encrypted` fields cannot be copied like this, see below. If a value
+cannot be derived from the event, write it with real `update()` calls. Never write
+the column directly.
 
 ### Verify before N+1
 
-Confirm every live row's event stream carries the field — e.g. query the
-projection for `NULL`s after the rebuild, or check upcaster coverage against
-the event version range in the stream. Don't flip to `NOT NULL` on a
-guess.
+When every instance runs release N, rebuild the projection. Rows from before the
+release get `subject` this way. The rebuild fills a second table and swaps it in,
+so lists stay filled. The projection of an entity table is named
+`<feature>:projection:<entity>-entity`. Run this in the app directory with the
+app's environment and `DATABASE_URL`:
+
+```bash
+bun kumiko project rebuild tickets:projection:ticket-entity
+```
+
+In a running app with the `jobs` feature, a `SystemAdmin` can instead call the
+write handler `jobs:write:trigger`:
+
+```json
+{ "jobName": "jobs:job:projection-rebuild", "payload": { "projection": "tickets:projection:ticket-entity" } }
+```
+
+From your own server code, `enqueueProjectionRebuild(name, { db, registry, jobRunner })`
+from `@cosmicdrift/kumiko-framework/migrations` does the same. It starts that job
+when `jobs` is mounted and you pass `jobRunner`, and rebuilds right away
+otherwise.
+
+Then query the table for `NULL` in `subject`. Do not continue while there are
+any.
 
 ### Release N+1 — Contract
 
-Set the column `NOT NULL` (and drop the old column on a rename). The
-generator still emits `DROP+CREATE` for this step — `managedChangeRequiresRecreate`
-doesn't know about your two-release split, only about the single diff it's
-looking at. What's different is that the replay now succeeds cleanly: every
-event in the stream carries the field, so there's no NOT-NULL violation
-mid-replay. The table is still empty between `DROP+CREATE` and the end of the
+Remove `title` and the hook, make `subject` required, and use `subject` in your
+handlers and screens. Keep `eventVersion` and the step: old events still hold
+`title`.
+
+```ts illustration
+import { createEntity, createTextField } from "@cosmicdrift/kumiko-framework/engine";
+
+const ticketEntity = createEntity({
+  name: "ticket",
+  eventVersion: 2,
+  eventMigrations: [
+    {
+      fromVersion: 1,
+      toVersion: 2,
+      transform: (fields) =>
+        fields["title"] === undefined ? fields : { ...fields, subject: fields["title"] },
+    },
+  ],
+  fields: {
+    subject: createTextField({ required: true, personal: false, reason: "is_business_data" }),
+  },
+});
+```
+
+The generator emits `DROP+CREATE` for this step. It only looks at this one diff,
+not at your two releases. The replay succeeds, because every event now yields
+`subject`. The table is still empty between `DROP+CREATE` and the end of the
 rebuild, as described under "When this applies".
 
 `kumiko-schema generate` refuses a single diff that drops and adds columns on an entity table while the entity's `eventVersion` is not higher than in the last `snapshot.json`: a rebuild skips payload keys that are no longer fields, so a rename without an `eventMigrations` step would lose every historical value. Do the rename in one release by raising `eventVersion` with a step that maps the old field to the new one, or split it as above. An unrelated drop and add go into two migrations. A pure drop is accepted, because the values stay in the events.

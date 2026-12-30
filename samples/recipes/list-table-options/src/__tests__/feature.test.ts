@@ -9,6 +9,7 @@ import { withBootValidatorFixture } from "@cosmicdrift/kumiko-testing/helpers";
 import * as z from "zod";
 import { openAccess } from "../access";
 import { createTaskBoardFeature, taskEntity } from "../feature";
+import { projectsFeature } from "../minimal-list";
 
 // The boot validator is the net for blocks the type system never sees (JS, generated features).
 function featureWithBlock(block: object) {
@@ -34,6 +35,13 @@ describe("list-table-options recipe", () => {
       grouping: { field: "status", collapsedWhen: "done", userChoice: true, fields: ["priority"] },
       totals: [{ field: "estimateHours", kind: "sum" }],
     });
+  });
+
+  // Raw validator with the options of a scaffolded app: the fixture would fill in what a reader of the guide misses.
+  test("the minimal list shown in the guide boots in a scaffolded app", () => {
+    expect(() =>
+      validateBootRaw([projectsFeature], { requireFieldValueTranslations: true }),
+    ).not.toThrow();
   });
 
   test("the bulk actions resolve to the delete row action and the status form", () => {

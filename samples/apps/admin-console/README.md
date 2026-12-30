@@ -1,5 +1,7 @@
 # Admin Console
 
+An admin area with two sides: tenant admins manage their own organization, platform admins see all tenants.
+
 Sample app for the bundled admin shell: one Kumiko instance with a
 tenant-admin and a platform workspace, both built from owner-feature
 screens, and role gating that decides which workspace a signed-in user
@@ -36,7 +38,7 @@ cd samples/apps/admin-console
 bun run dev
 ```
 
-Open <http://localhost:4177>. Sign in as `sysadmin@admin-console.local` with password `sysadmin-console`.
+Open [http://localhost:4177](http://localhost:4177). Sign in as `sysadmin@admin-console.local` with password `sysadmin-console`.
 
 Port 15432 or 16379 already taken? Start the containers on other ports and tell the app where they are:
 

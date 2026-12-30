@@ -19,6 +19,8 @@ const pinnedToShell =
 const shellOrigin = path.join(projectRoot, "index.ts");
 
 config.resolver.resolveRequest = (context, moduleName, platform) => {
+  // The PDF viewer of the web renderer never runs on a phone, and Hermes cannot compile pdfjs-dist.
+  if (moduleName.startsWith("pdfjs-dist")) return { type: "empty" };
   const pinned = pinnedToShell.test(moduleName);
   return context.resolveRequest(
     pinned ? { ...context, originModulePath: shellOrigin } : context,

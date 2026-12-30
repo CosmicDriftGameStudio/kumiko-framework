@@ -55,7 +55,10 @@ import { createUserFeature } from "@cosmicdrift/kumiko-bundled-features/user";
 import { seedUser } from "@cosmicdrift/kumiko-bundled-features/user/seeding";
 import { configureBlindIndexKey } from "@cosmicdrift/kumiko-framework/crypto";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { MAIL_TOPIC_ARN, mailFeedbackRoutes, shopFeature } from "../feature";
 
 const TENANT = testTenantId(1);
@@ -64,7 +67,8 @@ const transport = createInMemoryTransport();
 
 // Stands in for Scaleway: an own root certificate and a signing certificate issued by it.
 const pkiDir = mkdtempSync(join(tmpdir(), "mail-feedback-sample-"));
-const openssl = (...args: string[]) => execFileSync("openssl", args, { cwd: pkiDir, stdio: "pipe" });
+const openssl = (...args: string[]) =>
+  execFileSync("openssl", args, { cwd: pkiDir, stdio: "pipe" });
 const pem = (file: string) => readFileSync(join(pkiDir, file), "utf8");
 writeFileSync(
   join(pkiDir, "ca.cnf"),
@@ -174,12 +178,7 @@ import {
   createScalewayMailFeedbackRoutes,
   type ScalewayMailFeedbackRouteOptions,
 } from "@cosmicdrift/kumiko-bundled-features/mail-feedback-scaleway";
-import {
-  defineFeature,
-  QnTypes,
-  qn,
-  templateVariable,
-} from "@cosmicdrift/kumiko-framework/engine";
+import { defineFeature, QnTypes, qn, templateVariable } from "@cosmicdrift/kumiko-framework/engine";
 import { z } from "zod";
 
 export const MAIL_TOPIC_ARN = "arn:scw:sns:fr-par:<project>:<topic>";

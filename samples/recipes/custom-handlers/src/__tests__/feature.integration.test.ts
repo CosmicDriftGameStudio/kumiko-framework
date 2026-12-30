@@ -1,6 +1,7 @@
 // Custom Handlers Sample — Integration Test
 // Proves: custom business logic in handlers, payload transformation, custom queries
 
+// #region test-setup
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { SaveContext, SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
@@ -36,6 +37,7 @@ async function createCounterId(name: string) {
 function increment(id: SaveContext["id"], amount: number, by: SessionUser = user) {
   return stack.http.writeOk<SaveContext>("counters:write:counter:increment", { id, amount }, by);
 }
+// #endregion test-setup
 
 function queryActive(minCount: number, by: SessionUser) {
   return stack.http.queryOk<{
@@ -45,6 +47,7 @@ function queryActive(minCount: number, by: SessionUser) {
   }>("counters:query:counter:active", { minCount }, by);
 }
 
+// #region test-increment
 describe("custom write handler: increment", () => {
   test("increment adds to existing count", async () => {
     const created = await createCounter("page-views");
@@ -56,6 +59,31 @@ describe("custom write handler: increment", () => {
     expect(incremented.data["lastIncrementedBy"]).toBe(`user:${user.id}`);
   });
 
+  test("an archived counter rejects the increment and keeps its count", async () => {
+    const id = await createCounterId("closed");
+    await stack.http.writeOk("counters:write:counter:archive", { id }, admin);
+
+    const error = await stack.http.writeErr(
+      "counters:write:counter:increment",
+      { id, amount: 1 },
+      user,
+    );
+
+    expect(error.code).toBe("unprocessable");
+    expect(error.httpStatus).toBe(422);
+    expect(error.details).toMatchObject({ reason: "counter_archived" });
+
+    const counter = await stack.http.queryOk<Record<string, unknown>>(
+      "counters:query:counter:detail",
+      { id },
+      admin,
+    );
+    expect(counter["count"]).toBe(0);
+  });
+});
+// #endregion test-increment
+
+describe("custom write handler: increment edge cases", () => {
   test("multiple increments accumulate", async () => {
     const created = await createCounter("clicks");
 

@@ -1,5 +1,7 @@
 # use-all-bundled
 
+One app with almost every bundled feature switched on, to look up how a feature is mounted.
+
 Canonical smoke-sample. Mounts every bundled-feature so framework-CI catches feature-coverage gaps that real apps (which mount only what they use) silently miss.
 
 ## Start
@@ -15,7 +17,7 @@ cd samples/apps/use-all-bundled
 bun run dev
 ```
 
-Open <http://localhost:4186>. Sign in as `admin@kumiko.dev` with password `kumiko-admin`.
+Open [http://localhost:4186](http://localhost:4186). Sign in as `admin@kumiko.dev` with password `kumiko-admin`.
 
 Port 15432 or 16379 already taken? Start the containers on other ports and tell the app where they are:
 
@@ -33,9 +35,9 @@ Things to try first:
 
 ## Why
 
-Sprint 9.8 found 12 framework bugs in a Studio deployment that all could have
-been caught earlier: 27 of 30 bundled features had zero integration coverage
-from any real app. This sample is the gate.
+Real apps mount only the features they use. A wiring bug in any other bundled
+feature would stay hidden until someone mounts it. This sample mounts them
+together, so CI finds such a bug first.
 
 ## CI-Gate
 

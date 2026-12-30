@@ -1,6 +1,8 @@
 # Marketing Demo
 
-Sample app that produces marketing screenshots for
+Two small internal tools in one app, without sign-in: an asset tracker and a helpdesk.
+
+It also produces the screenshots for
 [kumiko.rocks](https://kumiko.rocks). Two small internal tools (asset tracker
 and ticketing) on a single Kumiko instance — a DACH-persona proof that the
 same framework stack covers two tools without separate codebases.
@@ -22,7 +24,7 @@ cd samples/apps/marketing-demo
 bun run dev
 ```
 
-Open <http://localhost:4178>. No login, you land in the app.
+Open [http://localhost:4178](http://localhost:4178). No login, you land in the app.
 
 Port 15432 or 16379 already taken? Start the containers on other ports and tell the app where they are:
 

@@ -1,3 +1,4 @@
+// #region review-section
 import type { ExtensionSectionProps } from "@cosmicdrift/kumiko-renderer";
 import { DetailList } from "@cosmicdrift/kumiko-renderer/web";
 import type { ReactNode } from "react";
@@ -19,3 +20,4 @@ export function ListingReviewSection({ values }: ExtensionSectionProps): ReactNo
     />
   );
 }
+// #endregion review-section

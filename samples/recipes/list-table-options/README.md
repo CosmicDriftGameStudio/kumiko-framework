@@ -89,6 +89,7 @@ the Reset button come with every list; everything else is opt-in through the
 ## Source
 
 Feature entry point: `src/feature.ts`; the task entity lives in `src/schema/task-entity.ts`.
+`src/minimal-list.ts` is a short, complete list with table options and a bulk delete, to copy as a start.
 
 ## Tests
 

@@ -34,7 +34,10 @@ bun test samples/recipes/large-files-and-streams
 
 ```ts
 import { expect, test } from "bun:test";
-import { createFilesFeature, createInMemoryFileProvider } from "@cosmicdrift/kumiko-framework/files";
+import {
+  createFilesFeature,
+  createInMemoryFileProvider,
+} from "@cosmicdrift/kumiko-framework/files";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { documentExportFeature } from "../feature";

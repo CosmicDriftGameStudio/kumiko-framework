@@ -7,6 +7,7 @@
 // mounting this recipe gets RenderEdit's fallback placeholder instead of
 // the real review step.
 
+// #region client
 import type { ClientFeatureDefinition } from "@cosmicdrift/kumiko-renderer/web";
 import { ListingReviewSection } from "./listing-review-section";
 
@@ -14,3 +15,4 @@ export const listingsClient: ClientFeatureDefinition = {
   name: "listings",
   extensionSectionComponents: { ListingReviewSection },
 };
+// #endregion client

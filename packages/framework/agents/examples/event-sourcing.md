@@ -8,9 +8,8 @@ Production-pattern ES sample: r.defineEvent (versioned + migrations) + ctx.event
 
 # Event sourcing projections in TypeScript
 
-Production-pattern sample showing every Sprint-E Marten-gold-standard
-API in one feature. Serves as a reference for all the ES building
-blocks Kumiko provides.
+Production-pattern sample that shows the event sourcing building blocks
+of Kumiko in one feature. Use it as a reference.
 
 ## What the sample shows
 

@@ -111,6 +111,7 @@ export function serviceDeskServerFeatures(
       dryRunAccess: { roles: ["TenantAdmin", "SystemAdmin"] },
     }),
     serviceDeskAiFeature,
+    // #region assistant
     // Default mode is `approval`: the model may propose a write, a human
     // approves it. `editEnabled` (plus the ai-agent-edit addon) is what
     // would let an `always` rule dispatch a write unattended.
@@ -150,6 +151,7 @@ export function serviceDeskServerFeatures(
       },
     }),
     createAiAgentEditFeature(),
+    // #endregion assistant
     // Camera and file attachments; demo storage is the in-memory provider (selected via the
     // file-foundation:config:provider key).
     createFileFoundationFeature(),

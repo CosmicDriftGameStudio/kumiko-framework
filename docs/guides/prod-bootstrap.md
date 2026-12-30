@@ -54,9 +54,14 @@ the API process. Otherwise the job writes rows the API cannot decrypt.
 
 ## Running it
 
-Run it as a one-off Kubernetes Job with the API's image, env and secrets. Use
-the command `bun dist-server/bootstrap.js`. The process exits on its own and
-logs one line per tenant and per invitation, with the email masked.
+Run it once with the API's image, env and secrets. In the image that the
+scaffolded `deploy/Dockerfile` builds, the file is `/app/bootstrap.js`. The
+process exits on its own and logs one line per tenant and per invitation, with
+the email masked.
+
+- On a [Solo](/en/platform/deploy-solo/) server:
+  `docker compose run --rm app bun /app/bootstrap.js`
+- On Kubernetes: a one-off Job with the command `bun /app/bootstrap.js`.
 
 1. Apply the migrations first. The job refuses to run on schema drift, like the
    worker does.
@@ -65,7 +70,7 @@ logs one line per tenant and per invitation, with the email masked.
    set for the dry run too, because the job refuses to start without an invite
    flow.
 3. Run the job, then check that the invitation mails arrived.
-4. Delete the job, or keep the manifest for the next run.
+4. On Kubernetes, delete the job or keep the manifest for the next run.
 
 ## Running it again
 

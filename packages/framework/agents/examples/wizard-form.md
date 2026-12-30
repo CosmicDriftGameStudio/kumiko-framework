@@ -48,8 +48,8 @@ the user left off.
 listing     — the entity being created through the wizard
 form-draft  — bundled feature backing draft: true (mounted, never called
               directly by this feature — RenderEdit wires it client-side)
-config      — form-draft requires this for its retention-days setting;
-              mount createConfigFeature() alongside form-draft
+config      — optional; mount createConfigFeature() only to change the
+              30-day draft retention
 ```
 
 ## Flow
@@ -690,7 +690,7 @@ test.describe("wizard-form — 375px mobile chrome", () => {
     await gotoWizard(page);
     await assertCssIsLive(page);
     await page.getByTestId("field-title").locator("input").fill("Vintage desk lamp");
-    await selectCombobox(page, "category", "furniture");
+    await selectCombobox(page, "category", "Furniture");
     await page.getByTestId("render-edit-wizard-next").click();
     await expect(page.getByTestId("render-edit-wizard-step-label")).toHaveText(
       "Step 2 of 3 · Pricing",
@@ -711,7 +711,7 @@ test.describe("wizard-form — 375px mobile chrome", () => {
 
     const titleInput = page.getByTestId("field-title").locator("input");
     await titleInput.fill("Vintage desk lamp");
-    await selectCombobox(page, "category", "furniture");
+    await selectCombobox(page, "category", "Furniture");
     await titleInput.focus();
 
     // Simulates a virtual keyboard covering roughly the bottom half of an
@@ -754,7 +754,11 @@ test.describe("wizard-form — 375px mobile chrome", () => {
 // useMemo), so this spec matches on the `listing-wizard:new:` prefix
 // rather than a single literal key.
 
-import { expect, boundaryGuardedTest as test } from "@cosmicdrift/kumiko-testing/e2e";
+import {
+  captureScreenshot,
+  expect,
+  boundaryGuardedTest as test,
+} from "@cosmicdrift/kumiko-testing/e2e";
 import type { Page } from "@playwright/test";
 import { expectSelectedOption, selectCombobox } from "./_helpers/select-combobox";
 import { CREATED_LISTINGS_KEY, draftStorageKey } from "./fixtures/mock-dispatcher";
@@ -794,9 +798,9 @@ test.describe("wizard-form — step navigation, validation, draft resume", () =>
     );
     await expect(page.getByTestId("render-edit-wizard-back")).toHaveCount(0);
     await page.getByTestId("field-title").locator("input").fill("Vintage desk lamp");
-    await selectCombobox(page, "category", "furniture");
+    await selectCombobox(page, "category", "Furniture");
     await expect(page.getByTestId("field-title").locator("input")).toHaveValue("Vintage desk lamp");
-    await expectSelectedOption(page, "category", "furniture");
+    await expectSelectedOption(page, "category", "Furniture");
     await page.getByTestId("render-edit-wizard-next").click();
 
     // Step 2 — Pricing
@@ -809,9 +813,9 @@ test.describe("wizard-form — step navigation, validation, draft resume", () =>
     // toBeHidden() checks computed CSS visibility, not just DOM attributes.
     await expect(page.getByTestId("field-title")).toBeHidden();
     await page.getByTestId("field-price").locator("input").fill("42");
-    await selectCombobox(page, "condition", "used");
+    await selectCombobox(page, "condition", "Used");
     await expect(page.getByTestId("field-price").locator("input")).toHaveValue("42");
-    await expectSelectedOption(page, "condition", "used");
+    await expectSelectedOption(page, "condition", "Used");
     await page.getByTestId("render-edit-wizard-next").click();
 
     // Step 3 — Review
@@ -841,13 +845,16 @@ test.describe("wizard-form — step navigation, validation, draft resume", () =>
     await expect(page.getByTestId("render-edit-wizard-step-label")).toBeHidden();
 
     await page.getByTestId("field-title").locator("input").fill("Vintage desk lamp");
-    await selectCombobox(page, "category", "furniture");
+    await selectCombobox(page, "category", "Furniture");
     await page.getByTestId("render-edit-wizard-next").click();
 
     await expect(page.getByTestId("render-edit-wizard-steps-step-1")).toHaveAttribute(
       "aria-current",
       "step",
     );
+    await page.getByTestId("field-price").locator("input").fill("42");
+    await selectCombobox(page, "condition", "Used");
+    await captureScreenshot(page, "listing-wizard/en/default-light/desktop", { fit: "content" });
   });
 
   test("the step rail keeps its own 36px row height inside the wizard's padded chrome and follows the step", async ({
@@ -873,7 +880,7 @@ test.describe("wizard-form — step navigation, validation, draft resume", () =>
     expect((await step1.boundingBox())?.height).toBeGreaterThanOrEqual(36);
 
     await page.getByTestId("field-title").locator("input").fill("Vintage desk lamp");
-    await selectCombobox(page, "category", "furniture");
+    await selectCombobox(page, "category", "Furniture");
     await page.getByTestId("render-edit-wizard-next").click();
 
     await expect(step1).toHaveAttribute("aria-current", "step");
@@ -891,7 +898,7 @@ test.describe("wizard-form — step navigation, validation, draft resume", () =>
     );
 
     await page.getByTestId("field-title").locator("input").fill("Vintage desk lamp");
-    await selectCombobox(page, "category", "furniture");
+    await selectCombobox(page, "category", "Furniture");
     await page.getByTestId("render-edit-wizard-next").click();
 
     await expect(page.getByTestId("render-edit-wizard-steps-subtitle-0")).toHaveText(
@@ -909,7 +916,7 @@ test.describe("wizard-form — step navigation, validation, draft resume", () =>
     await expect(upNext).toContainText("Price and condition");
 
     await page.getByTestId("field-title").locator("input").fill("Vintage desk lamp");
-    await selectCombobox(page, "category", "furniture");
+    await selectCombobox(page, "category", "Furniture");
     await page.getByTestId("render-edit-wizard-next").click();
     await expect(upNext).toContainText("Review");
     await page.getByTestId("field-price").locator("input").fill("42");
@@ -923,7 +930,7 @@ test.describe("wizard-form — step navigation, validation, draft resume", () =>
   }) => {
     await gotoWizard(page);
     await page.getByTestId("field-title").locator("input").fill("Quick save lamp");
-    await selectCombobox(page, "category", "furniture");
+    await selectCombobox(page, "category", "Furniture");
 
     await page.getByTestId("render-edit-wizard-save-close").click();
 
@@ -944,7 +951,7 @@ test.describe("wizard-form — step navigation, validation, draft resume", () =>
   test("submitDisabledWhen disables Finish while the category is vehicles", async ({ page }) => {
     await gotoWizard(page);
     await page.getByTestId("field-title").locator("input").fill("Old bicycle");
-    await selectCombobox(page, "category", "vehicles");
+    await selectCombobox(page, "category", "Vehicles");
     await page.getByTestId("render-edit-wizard-next").click();
     await page.getByTestId("field-price").locator("input").fill("150");
     await page.getByTestId("render-edit-wizard-next").click();
@@ -953,7 +960,7 @@ test.describe("wizard-form — step navigation, validation, draft resume", () =>
 
     await page.getByTestId("render-edit-wizard-back").click();
     await page.getByTestId("render-edit-wizard-back").click();
-    await selectCombobox(page, "category", "furniture");
+    await selectCombobox(page, "category", "Furniture");
     await page.getByTestId("render-edit-wizard-next").click();
     await page.getByTestId("render-edit-wizard-next").click();
 
@@ -964,7 +971,7 @@ test.describe("wizard-form — step navigation, validation, draft resume", () =>
     await gotoWizard(page);
     // Fill category (also required) so the block is attributable to title
     // alone, not "any required field in the step is empty".
-    await selectCombobox(page, "category", "electronics");
+    await selectCombobox(page, "category", "Electronics");
 
     await page.getByTestId("render-edit-wizard-next").click();
 
@@ -983,7 +990,7 @@ test.describe("wizard-form — step navigation, validation, draft resume", () =>
   }) => {
     await gotoWizard(page);
     await page.getByTestId("field-title").locator("input").fill("Vintage desk lamp");
-    await selectCombobox(page, "category", "furniture");
+    await selectCombobox(page, "category", "Furniture");
     await page.getByTestId("render-edit-wizard-next").click();
     await expect(page.getByTestId("render-edit-wizard-step-label")).toHaveText(
       "Step 2 of 3 · Pricing",
@@ -991,7 +998,7 @@ test.describe("wizard-form — step navigation, validation, draft resume", () =>
 
     // A required number field without a default starts empty.
     await expect(page.getByTestId("field-price").locator("input")).toHaveValue("");
-    await selectCombobox(page, "condition", "new");
+    await selectCombobox(page, "condition", "New");
     await page.getByTestId("render-edit-wizard-next").click();
 
     // Still on step 2 — Review (step 3) stays mounted-but-hidden, same as
@@ -1006,7 +1013,7 @@ test.describe("wizard-form — step navigation, validation, draft resume", () =>
   test("values survive navigating back to a previous step", async ({ page }) => {
     await gotoWizard(page);
     await page.getByTestId("field-title").locator("input").fill("Old bicycle");
-    await selectCombobox(page, "category", "vehicles");
+    await selectCombobox(page, "category", "Vehicles");
     await page.getByTestId("render-edit-wizard-next").click();
     await expect(page.getByTestId("render-edit-wizard-step-label")).toHaveText(
       "Step 2 of 3 · Pricing",
@@ -1023,7 +1030,7 @@ test.describe("wizard-form — step navigation, validation, draft resume", () =>
   test("a reload mid-wizard resumes at the same step with the same values", async ({ page }) => {
     await gotoWizard(page);
     await page.getByTestId("field-title").locator("input").fill("Draft desk lamp");
-    await selectCombobox(page, "category", "furniture");
+    await selectCombobox(page, "category", "Furniture");
     await page.getByTestId("render-edit-wizard-next").click();
     // saveDraft() is fire-and-forget (`void dispatcher.write(...)` in
     // render-edit.tsx) — wait for the step to actually change before
@@ -1047,14 +1054,14 @@ test.describe("wizard-form — step navigation, validation, draft resume", () =>
   }) => {
     await gotoWizard(page);
     await page.getByTestId("field-title").locator("input").fill("Submit test lamp");
-    await selectCombobox(page, "category", "furniture");
+    await selectCombobox(page, "category", "Furniture");
     await page.getByTestId("render-edit-wizard-next").click();
     await expect(page.getByTestId("render-edit-wizard-step-label")).toHaveText(
       "Step 2 of 3 · Pricing",
     );
 
     await page.getByTestId("field-price").locator("input").fill("99");
-    await selectCombobox(page, "condition", "new");
+    await selectCombobox(page, "condition", "New");
     await page.getByTestId("render-edit-wizard-next").click();
     await expect(page.getByTestId("render-edit-wizard-step-label")).toHaveText(
       "Step 3 of 3 · Review",
@@ -1243,6 +1250,7 @@ describe("wizard draft resume", () => {
 ### src/entities/listing.ts
 
 ```ts
+// #region listing-entity
 import {
   createEntity,
   createNumberField,
@@ -1271,6 +1279,7 @@ export const listingEntity = createEntity({
     }),
   },
 });
+// #endregion listing-entity
 ```
 
 ### src/feature.ts
@@ -1282,16 +1291,17 @@ export const listingEntity = createEntity({
 // live values through ExtensionSectionProps.values instead of its own
 // fetch, and draft: true resuming an in-progress wizard via the bundled
 // form-draft feature — the actual save/get/discard wiring is automatic
-// client-side, this feature only turns the two flags on. form-draft itself
-// requires the bundled "config" feature (its retention-days setting), so
-// any app mounting this recipe must mount that too.
+// client-side, this feature only turns the two flags on. The app mounts
+// form-draft next to it. The bundled "config" feature is optional: with it
+// the days a draft is kept become a setting.
 
+// #region listings-feature
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { listingEntity } from "./entities/listing";
 
 export { listingEntity } from "./entities/listing";
 
-const editorWrite = { access: { roles: ["Admin", "User"] } } as const;
+const editorWrite = { access: { roles: ["TenantAdmin", "Admin", "User"] } } as const;
 const openRead = {
   access: {
     openToAll: {
@@ -1334,7 +1344,26 @@ export const listingsFeature = defineFeature("listings", (r) => {
     },
     access: editorWrite.access,
   });
+  r.nav({ id: "new-listing", label: "listings:nav.new", screen: "listings:screen:listing-wizard" });
+  r.translations({
+    keys: {
+      "listings:nav.new": { en: "New listing" },
+      "screen:listing-wizard.title": { en: "Edit listing" },
+      "screen:listing-wizard.create.title": { en: "New listing" },
+      "listings:entity:listing:field:title": { en: "Title" },
+      "listings:entity:listing:field:category": { en: "Category" },
+      "listings:entity:listing:field:category:option:electronics": { en: "Electronics" },
+      "listings:entity:listing:field:category:option:furniture": { en: "Furniture" },
+      "listings:entity:listing:field:category:option:vehicles": { en: "Vehicles" },
+      "listings:entity:listing:field:category:option:other": { en: "Other" },
+      "listings:entity:listing:field:price": { en: "Price" },
+      "listings:entity:listing:field:condition": { en: "Condition" },
+      "listings:entity:listing:field:condition:option:new": { en: "New" },
+      "listings:entity:listing:field:condition:option:used": { en: "Used" },
+    },
+  });
 });
+// #endregion listings-feature
 ```
 
 ### src/web/index.ts
@@ -1349,6 +1378,7 @@ export const listingsFeature = defineFeature("listings", (r) => {
 // mounting this recipe gets RenderEdit's fallback placeholder instead of
 // the real review step.
 
+// #region client
 import type { ClientFeatureDefinition } from "@cosmicdrift/kumiko-renderer/web";
 import { ListingReviewSection } from "./listing-review-section";
 
@@ -1356,11 +1386,13 @@ export const listingsClient: ClientFeatureDefinition = {
   name: "listings",
   extensionSectionComponents: { ListingReviewSection },
 };
+// #endregion client
 ```
 
 ### src/web/listing-review-section.tsx
 
 ```tsx
+// #region review-section
 import type { ExtensionSectionProps } from "@cosmicdrift/kumiko-renderer";
 import { DetailList } from "@cosmicdrift/kumiko-renderer/web";
 import type { ReactNode } from "react";
@@ -1382,4 +1414,5 @@ export function ListingReviewSection({ values }: ExtensionSectionProps): ReactNo
     />
   );
 }
+// #endregion review-section
 ```

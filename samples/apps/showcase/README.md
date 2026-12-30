@@ -1,5 +1,7 @@
 # Showcase
 
+Every form field type and layout on one set of screens, to click through and compare.
+
 Kitchen-sink demo of the Kumiko renderer surface — every field type
 that DefaultInput renders, every relevant layout path, every primitive
 state reachable through normal click paths. Useful for a quick visual
@@ -22,7 +24,7 @@ cd samples/apps/showcase
 bun run dev
 ```
 
-Open <http://localhost:4175>. No login, you land in the app.
+Open [http://localhost:4175](http://localhost:4175). No login, you land in the app.
 
 Port 15432 or 16379 already taken? Start the containers on other ports and tell the app where they are:
 

@@ -8,24 +8,33 @@ Feature appends a typed domain event via ctx.events.append; a r.multiStreamProje
 
 # Domain events between features example
 
-A handler emits a typed domain event onto the aggregate stream, and an
-async MultiStreamProjection reacts. Since Sprint E this is the
-Marten-gold-standard path for cross-feature reactions — the old
-`ctx.emit` + `r.postEvent` branch was removed in E.2.
+One feature writes an order and publishes a domain event. A second feature
+reacts to it without importing any code of the first.
+
+| File                                   | Feature          | Does                                         |
+| -------------------------------------- | ---------------- | -------------------------------------------- |
+| [`src/feature.ts`](src/feature.ts)     | `pubsubOrders`   | saves the order and publishes `order-placed` |
+| [`src/reactions.ts`](src/reactions.ts) | `orderReactions` | consumes the event: projections and a job    |
+
+The reacting feature declares `r.requires({ features: ["pubsubOrders"] })` and
+subscribes to the event by its full name,
+`pubsub-orders:event:order-placed`. Because it does not import the event
+definition, it states the payload fields it needs in its own zod schema and
+parses the payload with it. TypeScript does not check the two against each
+other, the integration test does.
 
 ## What the sample shows
 
-Three building blocks:
+Four building blocks:
 
-- **`r.defineEvent("name", zodSchema)`** declares the name and payload.
-  The qualified name (e.g. `pubsub-orders:event:order-placed`) comes
-  back as `.name` — pass it directly to `ctx.events.append`. Events that
-  aren't registered are rejected by `ctx.events.append` at the emit site.
+- **`r.defineEvent("name", zodSchema, { piiFields })`** declares the name
+  and payload. It returns the event definition with the qualified name
+  (`pubsub-orders:event:order-placed`) as `.name`.
 
-- **`ctx.events.append({ aggregateId, aggregateType, type, payload })`**
-  appends the event onto the aggregate stream within the same TX.
-  Version lineage is continued automatically — no synthetic
-  `"pubsub"` stream anymore, the event truly lives on the aggregate.
+- **`emitEvent(ctx, orderPlaced, { aggregateId, aggregateType, payload, expectedVersion })`**
+  appends the event to the aggregate's stream in the same transaction as the
+  write and checks the payload type at compile time. `ctx.events.append` is
+  the untyped form; pass `orderPlaced.name` as its `type`.
 
 - **`r.multiStreamProjection({ name, apply })`** declares a consumer.
   The event dispatcher walks the `events` table via cursor and
@@ -34,8 +43,9 @@ Three building blocks:
   external system). With `table`, the apply materializes a persistent
   read model.
 
-- **`r.job(name, { trigger: { on: event.name, catchUp: true } }, run)`**
-  runs a job per stored event. With `catchUp` the job owns its own
+- **`r.job({ name, trigger: { on, catchUp: true }, handler })`**
+  runs a job per stored event. Another feature passes the full event name
+  as `on`. With `catchUp` the job owns its own
   consumer cursor (`job:<jobQn>`) that starts at the beginning of the
   event store, so a job added to a running app also processes the
   events from before its deploy. Each event enqueues at most one run.
@@ -47,34 +57,27 @@ Three building blocks:
 HTTP → writeHandler
          ↓ TX begin
          orderExecutor.create(...)     ← business row + auto-event (pubsubOrder.created, v1)
-         ctx.events.append({...})        ← domain event (pubsub-orders:event:order-placed, v2)
+         emitEvent(ctx, orderPlaced)     ← domain event (pubsub-orders:event:order-placed, v2)
          ↓ TX commit
          (async, post-commit)
          event-dispatcher runOnce
          ↓ per-consumer cursor advance
-         MSP apply → capture side effect
+         orderReactions: MSP apply → capture side effect
 ```
-
-## Migration note
-
-`r.postEvent` was removed in Sprint E.2. `ctx.events.append` +
-`r.multiStreamProjection` is the unified Marten API for CRUD events,
-domain events, and cross-feature reactions.
 
 ## Test
 
 The integration test pins three guarantees:
 
 1. **TX atomicity** — after commit the event row sits in the `events`
-   table on the aggregate stream (not on a synthetic `"pubsub"`
-   stream).
+   table on the aggregate stream.
 2. **MSP delivery** — `runOnce()` delivers the event to the handler
    with the correct `tenantId` + payload.
 3. **Rollback safety** — when the write fails, neither the business
    row nor the event row nor the MSP side effect exists.
 
 ```bash
-bun kumiko test integration samples/cross-feature-events
+bun kumiko test integration samples/recipes/cross-feature-events
 ```
 
 4. **Catch-up job** — `catch-up-job.integration.test.ts` places orders
@@ -96,11 +99,12 @@ import {
   userOfNewTenant,
   waitFor,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { invoicedOrderIds, pubsubOrderFeature } from "../feature";
+import { pubsubOrderFeature } from "../feature";
+import { invoicedOrderIds, orderReactionsFeature } from "../reactions";
 
 const customer = userOfNewTenant(["Customer"]);
 const stack = setupTestStackForSuite(() => ({
-  features: [pubsubOrderFeature],
+  features: [pubsubOrderFeature, orderReactionsFeature],
   jobs: { consumerLane: "worker", queueNamePrefix: `cross-feature-events-${generateId()}` },
 }));
 
@@ -154,20 +158,26 @@ import {
   setupTestStackForSuite,
   userOfNewTenant,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { capturedEvents, OPERATOR_TENANT_ID, pubsubOrderFeature } from "../feature";
+import { pubsubOrderFeature } from "../feature";
+import {
+  capturedEvents,
+  OPERATOR_TENANT_ID,
+  ORDER_PLACED,
+  orderReactionsFeature,
+} from "../reactions";
 
 const PLACE_ORDER = "pubsub-orders:write:order:place";
-const ORDER_PLACED = "pubsub-orders:event:order-placed";
-const PROGRESS = "pubsub-orders:query:operator:progress";
-const OPERATOR_PROJECTION = "pubsub-orders:projection:operator-order-counts";
+const PROGRESS = "order-reactions:query:operator:progress";
+const OPERATOR_PROJECTION = "order-reactions:projection:operator-order-counts";
 
 const customerA = userOfNewTenant(["Customer", "Admin"]);
 const customerB = userOfNewTenant(["Customer", "Admin"]);
 const operator = createTestUser({ roles: ["Admin"], tenantId: OPERATOR_TENANT_ID });
 const auditEvents: EscapeHatchUseEvent[] = [];
 
+// #region test-setup
 const stack = setupTestStackForSuite(() => ({
-  features: [pubsubOrderFeature],
+  features: [pubsubOrderFeature, orderReactionsFeature],
   extraContext: {
     _escapeHatchAuditSink: async (event: EscapeHatchUseEvent) => {
       auditEvents.push(event);
@@ -191,10 +201,12 @@ async function placeOrders(user: SessionUser, ...customers: string[]): Promise<s
 // The dispatcher is built but not started in tests: runOnce drains without a timer.
 const deliverEvents = () => stack.eventDispatcher?.runOnce();
 const orderPlacedEvents = () => selectMany(stack.db, eventsTable, { type: ORDER_PLACED });
+// #endregion test-setup
 
 describe("cross-feature reactions via ctx.events.append + r.multiStreamProjection", () => {
+  // #region test-reaction
   test("write commits → event on aggregate stream → MSP handler receives it", async () => {
-    const [orderId] = await placeOrders(customerA, "Alice");
+    const [orderId = ""] = await placeOrders(customerA, "Alice");
     const { tenantId } = customerA;
     const payload = { id: orderId, customer: "Alice", product: "Widget" };
 
@@ -213,6 +225,7 @@ describe("cross-feature reactions via ctx.events.append + r.multiStreamProjectio
     await deliverEvents();
     expect(capturedEvents).toEqual([{ type: ORDER_PLACED, payload, tenantId }]);
   });
+  // #endregion test-reaction
 
   test("a refused write leaves no event and the MSP is not invoked", async () => {
     await stack.http.writeErr(PLACE_ORDER, { customer: "" }, customerA);
@@ -237,7 +250,7 @@ describe("r.multiStreamProjection with crossTenant", () => {
 
   async function tenantsOfOrdersSeenBy(user: SessionUser): Promise<string[]> {
     const { rows } = await stack.http.queryOk<{ rows: { sourceTenantId: string }[] }>(
-      "pubsub-orders:query:operator:counts",
+      "order-reactions:query:operator:counts",
       {},
       user,
     );
@@ -333,48 +346,20 @@ describe("r.multiStreamProjection with crossTenant", () => {
 ### src/feature.ts
 
 ```ts
-// Cross-Feature Reactions Sample (Marten gold-standard path)
+// Cross-Feature Reactions Sample
 //
-// Demonstrates the Sprint-E pattern for reacting to events across features:
-// a writeHandler emits a DOMAIN event via `ctx.events.append(...)` onto the
-// aggregate's own stream, and a `r.multiStreamProjection` picks it up
-// asynchronously through the event-dispatcher.
-//
-// Three moving pieces:
-//
-//   1. `r.defineEvent("short-name", zodSchema)` declares the event shape.
-//      Returns a def whose `.name` is the fully-qualified event name —
-//      pass that straight to `ctx.events.append` so there's no string to
-//      hand-type (and no way to emit an unregistered event: appendEvent
-//      rejects at the emit site).
-//
-//   2. `ctx.events.append({ aggregateId, aggregateType, type, payload })`
-//      writes the event onto the aggregate's own stream inside the same
-//      transaction as the business write. Commit both or roll back both —
-//      no lost events, no orphan events. The event carries real
-//      aggregate/version lineage (Marten-aligned).
-//
-//   3. `r.multiStreamProjection({ name, apply })` declares an async
-//      consumer. The event-dispatcher walks the events-table via a
-//      persistent cursor and invokes the matching apply() handler
-//      at-least-once in events.id order.
-//
-// With `table` omitted the MSP is a pure side-effect consumer —
-// send notifications, post webhooks, sync external systems. The tx
-// argument is still live for the apply() if you need it.
+// The publishing feature. A write handler appends a domain event to the order's own stream, in the
+// same transaction as the order. reactions.ts holds the feature that reacts to it.
 
-import { selectMany, table, upsertByPk, uuid } from "@cosmicdrift/kumiko-framework/db";
+// #region setup
 import {
   createEntity,
   createEntityExecutor,
   createTextField,
   defineFeature,
   emitEvent,
-  typedPayload,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { z } from "zod";
-
-// --- Entity ---
 
 export const orderEntity = createEntity({
   name: "pubsub-order",
@@ -385,63 +370,30 @@ export const orderEntity = createEntity({
   },
 });
 
-// --- Operator read model ---
-//
-// One row per order, held by the operator tenant: the rows carry the operator's tenant_id, so a session
-// of any other tenant sees none of them. Counting per order (instead of +1 per event) keeps a rebuild
-// correct: a replay reads moved events under their new tenant. Live, the row keeps its old source tenant
-// after a handover; an entity that is transferable needs an apply for system:aggregate.transferred too.
-
-export const OPERATOR_TENANT_ID = "00000000-0000-4000-8000-0000000000f0";
-
-export const operatorOrderCountsTable = table("read_sample_pubsub_operator_counts", {
-  orderId: uuid("order_id").primaryKey(),
-  sourceTenantId: uuid("source_tenant_id").notNull(),
-  tenantId: uuid("tenant_id").notNull(),
-});
-
-// --- Subscriber capture (for the integration test) ---
-//
-// Real consumers would write to a downstream store or call an external
-// service. Here we capture in-memory so the test can assert the roundtrip.
-// Exported so the test can import + reset between cases.
-
-export type CapturedEvent = {
-  readonly type: string;
-  readonly payload: { readonly id: unknown; readonly customer: string };
-  readonly tenantId: string;
-};
-export const capturedEvents: CapturedEvent[] = [];
-export const invoicedOrderIds: string[] = [];
-
-// --- Feature ---
+const { executor: orderExecutor } = createEntityExecutor(orderEntity);
+// #endregion setup
 
 export const pubsubOrderFeature = defineFeature("pubsubOrders", (r) => {
   r.entity(orderEntity);
 
-  // Define the event shape once. The returned `.name` is the qualified
-  // name ("pubsub-orders:event:order-placed") — pass it to ctx.events.append.
+  // #region define-event
   const orderPlaced = r.defineEvent(
     "order-placed",
     z.object({ id: z.string(), customer: z.string(), product: z.string() }),
-    { piiFields: "none" },
+    // The order itself is the subject, as on the entity: erasing the order's key also blanks the name in the event.
+    { piiFields: { customer: { personal: "self" } } },
   );
+  // #endregion define-event
 
-  const { executor: orderExecutor } = createEntityExecutor(orderEntity);
-
+  // #region place-order
   r.writeHandler({
     name: "order:place",
     schema: z.object({ customer: z.string().min(1), product: z.string().min(1) }),
     handler: async (event, ctx) => {
       const result = await orderExecutor.create(event.payload, event.user, ctx.db);
       if (result.isSuccess) {
-        // emitEvent runs inside the executor's TX and is typed against
-        // the orderPlaced event-def — a wrong payload shape is a compile
-        // error, not a runtime Zod reject. The event lands on the order's
-        // OWN stream (aggregateType "pubsub-order"), with the correct
-        // version bumped automatically. Schema validation still runs at
-        // append-time; a mismatch rolls back the whole write. The create already put version 1 on
-        // the stream, so the follow-up event is pinned to result.data.event.version.
+        // The create already wrote version 1 on this stream: pinning the version makes a
+        // concurrent write fail the append instead of interleaving.
         await emitEvent(ctx, orderPlaced, {
           aggregateId: String(result.data.id),
           aggregateType: "pubsub-order",
@@ -457,40 +409,83 @@ export const pubsubOrderFeature = defineFeature("pubsubOrders", (r) => {
     },
     access: { roles: ["Admin", "Customer"] },
   });
+  // #endregion place-order
+});
+```
 
-  // A job can react to the same event. `catchUp: true` gives the job its own
-  // consumer cursor that starts at the beginning of the event store, so a job
-  // added to a running app also processes the orders placed before it existed.
-  // Without catchUp the job only sees events appended after its deploy.
-  r.job({
-    name: "invoice-order",
-    trigger: { on: orderPlaced.name, catchUp: true },
-    runIn: "worker",
-    handler: async (payload) => {
-      const order = orderPlaced.schema.parse(payload);
-      invoicedOrderIds.push(order.id);
-    },
-  });
+### src/reactions.ts
 
-  // Async consumer — Marten-style. Fires after commit, via the event-
-  // dispatcher. No `table` means this MSP is pure side-effect (no state
-  // persisted). Delivery is at-least-once and ordered per consumer.
+```ts
+// Cross-Feature Reactions Sample, the reacting feature. It imports nothing from feature.ts: it knows
+// the publisher by its feature name and its event name.
+
+// #region consumed-event
+import { selectMany, table, upsertByPk, uuid } from "@cosmicdrift/kumiko-framework/db";
+import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
+import { z } from "zod";
+
+// "<feature>:event:<short-name>", both parts in kebab-case
+export const ORDER_PLACED = "pubsub-orders:event:order-placed";
+
+// The fields this feature relies on. Without the import, TypeScript cannot check them.
+const orderPlacedPayload = z.object({ id: z.string(), customer: z.string(), product: z.string() });
+// #endregion consumed-event
+
+// Counted per order, not +1 per event: a replay reads transferred events under their new tenant.
+// An entity that is transferable needs an apply for system:aggregate.transferred too.
+// #region operator-table
+export const OPERATOR_TENANT_ID = "00000000-0000-4000-8000-0000000000f0";
+
+export const operatorOrderCountsTable = table("read_sample_pubsub_operator_counts", {
+  orderId: uuid("order_id").primaryKey(),
+  sourceTenantId: uuid("source_tenant_id").notNull(),
+  tenantId: uuid("tenant_id").notNull(),
+});
+// #endregion operator-table
+
+// Captured in memory so the test can assert the roundtrip; a real consumer calls its downstream system.
+export type CapturedEvent = {
+  readonly type: string;
+  readonly payload: z.infer<typeof orderPlacedPayload>;
+  readonly tenantId: string;
+};
+export const capturedEvents: CapturedEvent[] = [];
+export const invoicedOrderIds: string[] = [];
+
+export const orderReactionsFeature = defineFeature("orderReactions", (r) => {
+  // #region record-order-placed
+  r.requires({ features: ["pubsubOrders"] });
+
+  // No `table`: a pure side-effect consumer, delivered at least once.
   r.multiStreamProjection({
     name: "record-order-placed",
     apply: {
-      [orderPlaced.name]: async (event) => {
-        const payload = typedPayload(event, orderPlaced);
+      [ORDER_PLACED]: async (event) => {
         capturedEvents.push({
           type: event.type,
-          payload,
+          payload: orderPlacedPayload.parse(event.payload),
           tenantId: event.tenantId,
         });
       },
     },
   });
+  // #endregion record-order-placed
 
-  // Read side: runs in the caller's tenant scope, so the operator tenant sees every counter row and any
-  // other tenant sees none.
+  // #region invoice-job
+  // catchUp gives the job its own cursor from the start of the event store, so a job added to a
+  // running app also processes the orders placed before its deploy.
+  r.job({
+    name: "invoice-order",
+    trigger: { on: ORDER_PLACED, catchUp: true },
+    runIn: "worker",
+    handler: async (payload) => {
+      const order = orderPlacedPayload.parse(payload);
+      invoicedOrderIds.push(order.id);
+    },
+  });
+  // #endregion invoice-job
+
+  // Runs in the caller's tenant scope, so only the operator tenant sees counter rows.
   r.queryHandler({
     name: "operator:counts",
     schema: z.object({}),
@@ -500,19 +495,16 @@ export const pubsubOrderFeature = defineFeature("pubsubOrders", (r) => {
     }),
   });
 
-  // How far the projection has processed the event log. created_at is set when the writing transaction
-  // starts, so an older event can still commit behind a newer one: a dashboard shows a day only once this
-  // timestamp, or a caughtUp reading, is past the end of the day plus a margin longer than the longest
-  // transaction. ctx.dispatch.projectionProgress reads the cursor, not the projection's rows,
-  // and needs neither systemDb nor unsafeRaw. Allowed only for the target tenant of a crossTenant projection
-  // (or an r.systemScope() handler); the cursor is global, so any other tenant would see foreign activity.
+  // An older event can commit behind a newer one (created_at is the transaction start), so treat a
+  // day as complete only with a margin longer than the longest transaction. Only the target tenant of
+  // a crossTenant projection may read the cursor: it is global and would show foreign activity.
   r.queryHandler({
     name: "operator:progress",
     schema: z.object({}),
     access: { roles: ["Admin"] },
     handler: async (_query, ctx) => {
       const progress = await ctx.dispatch.projectionProgress(
-        "pubsub-orders:projection:operator-order-counts",
+        "order-reactions:projection:operator-order-counts",
       );
       return {
         progress: progress && {
@@ -523,10 +515,8 @@ export const pubsubOrderFeature = defineFeature("pubsubOrders", (r) => {
     },
   });
 
-  // Cross-tenant MSP: records the orders of every tenant as rows of the operator tenant. `crossTenant`
-  // makes the apply run in the operator tenant's scope, so each row belongs to it; every order of
-  // another tenant is counted in the escape-hatch metric and audited as "cross-tenant-read" once
-  // per reporting window. `reason` is checked at boot like an escapeHatch reason.
+  // crossTenant runs apply in the operator tenant's scope; each foreign order is metered and audited.
+  // #region operator-projection
   r.multiStreamProjection({
     name: "operator-order-counts",
     table: operatorOrderCountsTable,
@@ -535,7 +525,7 @@ export const pubsubOrderFeature = defineFeature("pubsubOrders", (r) => {
       reason: "operator dashboard shows how many orders each tenant placed",
     },
     apply: {
-      [orderPlaced.name]: async (event, tx) => {
+      [ORDER_PLACED]: async (event, tx) => {
         await upsertByPk(tx, operatorOrderCountsTable, {
           orderId: event.aggregateId,
           sourceTenantId: event.tenantId,
@@ -544,5 +534,6 @@ export const pubsubOrderFeature = defineFeature("pubsubOrders", (r) => {
       },
     },
   });
+  // #endregion operator-projection
 });
 ```

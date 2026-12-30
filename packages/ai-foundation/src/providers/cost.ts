@@ -40,7 +40,10 @@ export const ANTHROPIC_PRICING = [
   { model: "claude-opus-4-7", validFrom: "2026-05-01", inputPerMillion: 5, outputPerMillion: 25 },
   { model: "claude-sonnet-4-6", validFrom: "2026-05-01", inputPerMillion: 3, outputPerMillion: 15 },
   { model: "claude-haiku-4-5", validFrom: "2026-05-01", inputPerMillion: 1, outputPerMillion: 5 },
+  { model: "claude-opus-4-8", validFrom: "2026-05-01", inputPerMillion: 5, outputPerMillion: 25 },
+  { model: "claude-opus-5", validFrom: "2026-05-01", inputPerMillion: 5, outputPerMillion: 25 },
   { model: "claude-sonnet-5", validFrom: "2026-05-01", inputPerMillion: 2, outputPerMillion: 10 },
+  { model: "claude-fable-5", validFrom: "2026-05-01", inputPerMillion: 10, outputPerMillion: 50 },
   {
     model: "claude-fable-5-1",
     validFrom: "2026-05-01",
@@ -57,6 +60,27 @@ export const ANTHROPIC_PRICING = [
   },
   {
     model: "claude-sonnet-5-5",
+    validFrom: "2026-05-01",
+    inputPerMillion: 2,
+    outputPerMillion: 10,
+    cacheReadFactor: 0.05,
+  },
+  {
+    model: "claude-fable-5-2",
+    validFrom: "2026-05-01",
+    inputPerMillion: 8,
+    outputPerMillion: 40,
+    cacheReadFactor: 0.025,
+  },
+  {
+    model: "claude-opus-5-6",
+    validFrom: "2026-05-01",
+    inputPerMillion: 4,
+    outputPerMillion: 20,
+    cacheReadFactor: 0.05,
+  },
+  {
+    model: "claude-sonnet-5-6",
     validFrom: "2026-05-01",
     inputPerMillion: 2,
     outputPerMillion: 10,

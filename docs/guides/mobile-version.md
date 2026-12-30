@@ -14,16 +14,26 @@ A Kumiko app gets a native iPhone, iPad and Android app from the schema it alrea
 - **Cannot:** show your `type: "custom"` screens until you register a native component.
 - **Cannot:** set up a second sign-in factor (web only).
 
-Run the template [`samples/native-shell`](../../samples/native-shell/) against your running server, on an iPhone connected by cable. You need Xcode for iPhone and iPad, or Android Studio for Android:
+Run the template [`samples/native-shell`](../../samples/native-shell/) against your running server. Start in the iOS Simulator or the Android emulator, no phone or cable needed. You need Xcode for iPhone and iPad, or Android Studio for Android:
 
 ```bash
-git clone https://github.com/CosmicDriftGameStudio/kumiko-framework
+# use the version your server app has in package.json
+git clone --depth 1 --branch @cosmicdrift/kumiko-framework@0.431.0 \
+  https://github.com/CosmicDriftGameStudio/kumiko-framework
 cd kumiko-framework && bun install
 cd samples/native-shell && bun install
 cp app-tokens.example.json app-tokens.json
-export EXPO_PUBLIC_KUMIKO_SERVER=http://192.168.1.20:4173   # your server's LAN address
-bunx expo run:ios --device
-# Android: bunx expo run:android --device
+# iOS Simulator, server on the same machine
+EXPO_PUBLIC_KUMIKO_SERVER=http://127.0.0.1:4173 bunx expo run:ios
+# Android emulator
+EXPO_PUBLIC_KUMIKO_SERVER=http://10.0.2.2:4173 bunx expo run:android
+```
+
+Then on your own phone, connected by cable, with your server's LAN address:
+
+```bash
+EXPO_PUBLIC_KUMIKO_SERVER=http://192.168.1.20:4173 bunx expo run:ios --device
+# Android: the same with run:android --device
 ```
 
 <img src="/screenshots/native/list/ios.png" alt="Guest list of the show-pony example app on an iPhone" width="240">
@@ -32,6 +42,8 @@ bunx expo run:ios --device
 | --- | --- |
 | know what is drawn natively | [What the shell draws](#what-the-shell-draws) |
 | turn the template into my own app | [From the app to a native app](#from-the-app-to-a-native-app) |
+| publish it in the App Store and Google Play | [Ship to the stores](#ship-to-the-stores) |
+| set colors, fonts and the iOS look | [Design details](#design-details) |
 | make lists and the start page nicer | [What your app declares](#what-your-app-declares) |
 | use my hand-built screens | [Hand-built screens](#hand-built-screens) · [system cells](./mobile-custom-screens.md) |
 | change menu, sign-in or account page | [Shell options](#shell-options) |
@@ -45,32 +57,54 @@ bunx expo run:ios --device
 
 ## What the shell draws
 
-The shell signs in against your server, fetches the schema and builds menu and screens from it. It contains no code of your app. A file field that accepts `m4a`, `audio/mp4` or `audio/*` records audio.
-
-The full list of what works natively and what is web only, by what you write in the schema, is `NATIVE_CAPABILITIES` in `packages/renderer/src/native/capabilities.ts`. A test requires a row for every screen type, every field type and every gap the app reports; add other schema options by hand.
-
-Where a native building block is missing, the shell draws a labelled placeholder and reports the gap (see [Checking gaps](#checking-gaps)).
+The shell signs in against your server, fetches the schema and builds menu and screens from it. It contains no code of your app. A file field that accepts `m4a`, `audio/mp4` or `audio/*` records audio. Where a native building block is missing, the shell draws a labelled placeholder and reports the gap (see [Checking gaps](#checking-gaps)).
 
 ## From the app to a native app
 
-1. **Copy the template.** `samples/native-shell` is the Expo template. It is not a workspace member and has its own `node_modules`.
-   - Copy the folder into your app's repository, or keep it next to it.
-   - Inside the framework checkout, `metro.config.js` takes the `@cosmicdrift/*` packages from that checkout. A copy elsewhere lists them in its own `package.json`.
+1. **Copy the template.** `samples/native-shell` is the Expo template. Copy it into your app's repository or into one of its own, without the build folders. Keep `patches/` and `patchedDependencies`.
+
+     ```bash
+     # in the folder that holds kumiko-framework
+     rsync -a --exclude node_modules --exclude ios --exclude android kumiko-framework/samples/native-shell/ my-mobile-app/
+     cd my-mobile-app && cp app-tokens.example.json app-tokens.json
+     ```
+
+   - It is not a workspace member and has its own `node_modules`.
+   - Inside the framework checkout, `metro.config.js` takes the `@cosmicdrift/*` packages from that checkout. In a copy elsewhere, change two files. Add the packages to `dependencies` in `package.json`, in the same version as your server app, then run `bun install`:
+
+     ```json
+     "@cosmicdrift/kumiko-bundled-features": "0.431.0",
+     "@cosmicdrift/kumiko-locale-de": "0.431.0",
+     "@cosmicdrift/kumiko-locale-es": "0.431.0",
+     "@cosmicdrift/kumiko-locale-fr": "0.431.0",
+     "@cosmicdrift/kumiko-locale-it": "0.431.0",
+     "@cosmicdrift/kumiko-renderer": "0.431.0"
+     ```
+
+     And replace the content of `metro.config.js`:
+
+     ```js
+     const { getDefaultConfig } = require("expo/metro-config");
+
+     const config = getDefaultConfig(__dirname);
+
+     // The PDF viewer of the web renderer never runs on a phone, and Hermes cannot compile pdfjs-dist.
+     config.resolver.resolveRequest = (context, moduleName, platform) =>
+       moduleName.startsWith("pdfjs-dist")
+         ? { type: "empty" }
+         : context.resolveRequest(context, moduleName, platform);
+
+     module.exports = config;
+     ```
    - [show-pony](https://github.com/CosmicDriftGameStudio/show-pony) is a complete public example: server, web app and, in `apps/mobile`, the native app built from this template with the published packages.
-   - Keep `patches/` and `patchedDependencies`. They give the held row its preview card on the iPhone, let the photos of one field be swiped through in the system preview with its close button visible, and hang the filter sheet at the filter button on the iPad.
-   - Without the `react-native-screens` patch that sheet opens in the middle of the screen. A patch fits exactly the version in its file name, so renew it when you update the package.
-2. **Point it at your server.** Set `EXPO_PUBLIC_KUMIKO_SERVER` to the server's base URL. A phone needs the LAN address of the machine instead of `127.0.0.1`; the Android emulator reaches the host as `10.0.2.2`. `EXPO_PUBLIC_KUMIKO_APP_NAME` sets the name above the sign-in title (default: `expo.name` in `app.json`), `EXPO_PUBLIC_KUMIKO_LOCALE` fixes the language (default: the device language).
-3. **Give it your design.** The shell reads `app-tokens.json` (not checked in; start from `app-tokens.example.json`) with the app's colors under `color.light.*` and, optionally, `color.dark.*`.
-   - `src/theme-from-tokens.ts` maps those tokens to the framework colors (`bg`, `surface`, `surfaceMuted`, `fg`, `fgMuted`, `primary`, `primaryFg`, `tint`, `tintFg`, `lineStrong`, `lineSoft`).
-   - `tint` and `tintFg` are optional and set the accent of main actions; without `tint`, a coloured `primary` is the accent and a neutral one gives way to the platform's system blue.
-   - Without a `color.dark` block the theme is light only.
-   - `nativeLook` decides how much of the theme reaches iOS: `"system"` (the default) means the system font (SF Pro) and the system colors (grouped grey background `#F2F2F7`, white cells, true black with `#1C1C1E` cells in dark mode, system red, orange and green for statuses), and only the tint (`tint`, else a coloured `primary`) and the radius come from the app, so fonts and background colors of the theme are ignored there.
-   - `"brand"` takes fonts, colors, edged cards and main buttons from the theme as before.
-   - The navigation bar has no background of its own on iOS, so the scroll-edge effect of iOS 26 applies; Android keeps the theme's colors and fonts either way.
-   - If your app already has an `AppTheme`, pass it as `appTheme` instead.
-4. **Provide the symbols.** The renderer cannot depend on `expo-symbols`, so the template's `src/symbol.tsx` turns the neutral icon keys into SF Symbols (`sfSymbolFor`) or Material symbols (`materialSymbolFor`). A key the table does not know draws nothing.
-5. **Wire the device functions.** `device-controls.ts` fills the `NativeSystemControls` interface with Expo modules: secure storage for the session token, document and image picker, share and open file, clipboard, audio recording, push, and the three pieces of the next section. Every entry is optional; the core draws its own fallback for a missing one. With `push` set, the app asks for the notification permission right after sign-in; pass `pushRoles` to `KumikoNativeRoot` when only some roles receive notifications, so the others are not asked. If you do not use Expo, implement the same interface with your own modules.
-6. **Build and run.** The shell needs its own build because Expo Go lacks the native modules of the iPhone binding. `bunx expo run:ios` builds and installs it once; after that `bunx expo start` is enough until a native dependency changes.
+2. **Point it at your server.** Set `EXPO_PUBLIC_KUMIKO_SERVER` to the server's base URL. A phone needs the LAN address of the machine instead of `127.0.0.1`. The Android emulator reaches the host as `10.0.2.2`. `EXPO_PUBLIC_KUMIKO_APP_NAME` sets the name above the sign-in title (default: `expo.name` in `app.json`). `EXPO_PUBLIC_KUMIKO_LOCALE` fixes the language (default: the device language).
+3. **Give it your design.** Copy `app-tokens.example.json` to `app-tokens.json` and put your colors under `color.light.*` and, optionally, `color.dark.*`. How the colors are used is in [Design details](#design-details).
+4. **Provide the symbols.** The template's `src/symbol.tsx` turns the icon keys into SF Symbols (iOS) or Material symbols (Android). A key the table does not know draws nothing.
+5. **Wire the device functions.** `device-controls.ts` fills the `NativeSystemControls` interface with Expo modules: secure storage for the session token, document and image picker, share and open file, clipboard, audio recording, push, and the [device pieces](#device-pieces-in-the-template).
+   - Every entry is optional. The core draws its own fallback for a missing one.
+   - With `push` set, the app asks for the notification permission right after sign-in. Pass `pushRoles` to `KumikoNativeRoot` when only some roles receive notifications.
+   - If you do not use Expo, implement the same interface with your own modules.
+6. **Build and run.** The shell needs its own build because Expo Go lacks the native modules of the iPhone binding. `bunx expo run:ios` builds and installs it once. After that `bunx expo start` is enough until a native dependency changes.
 
 The root component is small:
 
@@ -89,6 +123,25 @@ import { KumikoNativeRoot } from "@cosmicdrift/kumiko-renderer/native";
 ```
 
 The props not shown: `extensionSections` (native components for app-specific form sections, by `__component` name), `locale`, `showGaps`. See `KumikoNativeRootProps` in `packages/renderer/src/native/kumiko-native-root.tsx`.
+
+## Ship to the stores
+
+Publishing is a normal Expo app release. Kumiko adds no build or upload step of its own. Follow the Expo guides to [build your project](https://docs.expo.dev/deploy/build-project/) and to [submit it to the app stores](https://docs.expo.dev/deploy/submit-to-app-stores/). You need your own Apple and Google developer accounts.
+
+| `samples/native-shell` has | You add |
+| --- | --- |
+| `app.json` with name, slug, bundle identifier and Android package (`rocks.kumiko.nativeshell`) and version `0.0.0` | Your own name, identifiers and version |
+| Camera, photo, microphone and Face ID permission texts, in German | Your own texts in your language |
+| Config plugins and package patches, but no app icon and no splash screen | App icon and splash screen |
+| Local builds with `expo run` | `eas.json`, signing and push credentials |
+| Nothing for the store pages | Store listing, screenshots and privacy information |
+
+Check these before the first release build:
+
+- Set `EXPO_PUBLIC_KUMIKO_SERVER` to the public `https` address of your server. The value is built into the app.
+- `.gitignore` lists `app-tokens.json`, and the app imports that file. A cloud build that skips ignored files fails without it, so remove the entry in your own app.
+- `App.tsx` contains the help address `mailto:support@example.com`. Replace it.
+- A copy outside the framework checkout needs the `@cosmicdrift/*` packages in its `package.json` (step 1).
 
 ## What your app declares
 
@@ -256,6 +309,20 @@ const sendInspection: OutboxSender = async (item, { dispatcher, fileServer, save
 - The app schema is cached per server, user and tenant in `fileStore`. A start without network opens the cached schema and loads the current one when the network returns; on a weak connection the cached schema opens after 3 seconds while the request goes on. A refused session (401, 403) never falls back to the cache. Signing out deletes it.
 - A session restored at a start without network is needed for any of this; without `secureStorage` the app shows the sign-in.
 
+## Design details
+
+The shell reads `app-tokens.json`, which is not checked in.
+
+- `src/theme-from-tokens.ts` maps the tokens to the framework colors (`bg`, `surface`, `surfaceMuted`, `fg`, `fgMuted`, `primary`, `primaryFg`, `tint`, `tintFg`, `lineStrong`, `lineSoft`).
+- `tint` and `tintFg` are optional and set the accent of main actions. Without `tint`, a coloured `primary` is the accent and a neutral one gives way to the platform's system blue.
+- Without a `color.dark` block the theme is light only.
+- `nativeLook` decides how much of the theme reaches iOS. `"system"` (the default) means the system font (SF Pro) and the system colors (grouped grey background `#F2F2F7`, white cells, true black with `#1C1C1E` cells in dark mode, system red, orange and green for statuses). Only the tint (`tint`, else a coloured `primary`) and the radius come from the app, so fonts and background colors of the theme are ignored there.
+- `"brand"` takes fonts, colors, edged cards and main buttons from the theme.
+- The navigation bar has no background of its own on iOS, so the scroll-edge effect of iOS 26 applies. Android keeps the theme's colors and fonts either way.
+- If your app already has an `AppTheme`, pass it as `appTheme` instead.
+
+The template patches packages (`patches/`, `patchedDependencies`). The patches give the held row its preview card on the iPhone, let the photos of one field be swiped through in the system preview with its close button visible, and hang the filter sheet at the filter button on the iPad. Without the `react-native-screens` patch that sheet opens in the middle of the screen. A patch fits exactly the version in its file name, so renew it when you update the package.
+
 ## iPhone, iPad, Android
 
 - All three run the same core; each binds its own system elements through the control contract (`packages/renderer/src/native/control-contract.ts`), and a guard checks that every binding covers the meanings it should.
@@ -280,6 +347,8 @@ Credentials are Maestro variables, never part of a flow file. Always pass `--deb
 ### Checking gaps
 
 In a development build (`__DEV__`) the footer of an open screen lists its placeholders (`showGaps` overrides this; release builds hide it), and the shell writes a line `KUMIKO_NATIVE_GAPS {"screen":"...","missing":[...]}` per screen through `onGapLine`. A custom screen without a native component shows up as `custom:<id>`. Collect these lines during a walk through your app to see what is left.
+
+The full list of what works natively and what is web only, by what you write in the schema, is `NATIVE_CAPABILITIES` in `packages/renderer/src/native/capabilities.ts`. A test requires a row for every screen type, every field type and every gap the app reports. Other schema options are added by hand.
 
 For the framework itself, `.kumiko-native-parity-baseline.json` lists the web primitives that have no native binding. The list may only get shorter (`guard-native-parity`).
 

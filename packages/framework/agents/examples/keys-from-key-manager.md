@@ -24,10 +24,9 @@ import { resolveAppKeys } from "../resolve-keys";
 
 const throwawayKey = Buffer.alloc(32, 1).toString("base64");
 
-const fakeKeyManager = Object.assign(
-  async () => Response.json({ plaintext: throwawayKey }),
-  { preconnect: globalThis.fetch.preconnect },
-);
+const fakeKeyManager = Object.assign(async () => Response.json({ plaintext: throwawayKey }), {
+  preconnect: globalThis.fetch.preconnect,
+});
 
 describe("keys from a key manager", () => {
   test("decrypts ciphertext slots and keeps a plaintext slot", async () => {
@@ -44,7 +43,9 @@ describe("keys from a key manager", () => {
 
     expect(env["PLATFORM_KEK"]).toBe(throwawayKey);
     expect(env["KUMIKO_BLIND_INDEX_KEY"]).toBe("already-plain");
-    expect(lines).toContain("[my-app] PLATFORM_KEK source=key-manager keyId=test-key-id region=fr-par");
+    expect(lines).toContain(
+      "[my-app] PLATFORM_KEK source=key-manager keyId=test-key-id region=fr-par",
+    );
   });
 
   test("fails when a ciphertext has no key id and token", async () => {
@@ -74,7 +75,7 @@ export const appEnvSchema = z.object({
 export const resolveAppKeys = (
   env: Record<string, string | undefined>,
   options?: Pick<Parameters<typeof resolvePlatformKeks>[1], "fetch" | "log">,
-) =>
+): ReturnType<typeof resolvePlatformKeks> =>
   resolvePlatformKeks(env, {
     ...options,
     logPrefix: "[my-app]",

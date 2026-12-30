@@ -24,6 +24,10 @@ logic is yours.
 - **`r.writeHandler({ name, schema, handler, access })`** — the inline
   form, useful when the handler body is short and stays close to its
   registration.
+- **A business rule that rejects**: `increment` on an archived counter
+  returns `failUnprocessable("counter_archived")`, so the caller gets HTTP 422
+  with `error.code` `unprocessable` and `error.details.reason`
+  `counter_archived`, and nothing is written.
 - **Read-modify-write with optimistic locking** — `increment` reads the
   current count, computes the new one, and updates with the version it
   read. Two concurrent increments cannot both succeed.
@@ -69,7 +73,7 @@ The whole feature lives in `src/feature.ts`. Integration tests cover the
 optimistic-lock case, the skip-lock case, and the custom-filter query.
 
 ```bash
-bun kumiko test integration samples/custom-handlers
+bun kumiko test integration samples/recipes/custom-handlers
 ```
 
 ## Source files
@@ -80,6 +84,7 @@ bun kumiko test integration samples/custom-handlers
 // Custom Handlers Sample — Integration Test
 // Proves: custom business logic in handlers, payload transformation, custom queries
 
+// #region test-setup
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { SaveContext, SessionUser } from "@cosmicdrift/kumiko-framework/engine";
 import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
@@ -115,6 +120,7 @@ async function createCounterId(name: string) {
 function increment(id: SaveContext["id"], amount: number, by: SessionUser = user) {
   return stack.http.writeOk<SaveContext>("counters:write:counter:increment", { id, amount }, by);
 }
+// #endregion test-setup
 
 function queryActive(minCount: number, by: SessionUser) {
   return stack.http.queryOk<{
@@ -124,6 +130,7 @@ function queryActive(minCount: number, by: SessionUser) {
   }>("counters:query:counter:active", { minCount }, by);
 }
 
+// #region test-increment
 describe("custom write handler: increment", () => {
   test("increment adds to existing count", async () => {
     const created = await createCounter("page-views");
@@ -135,6 +142,31 @@ describe("custom write handler: increment", () => {
     expect(incremented.data["lastIncrementedBy"]).toBe(`user:${user.id}`);
   });
 
+  test("an archived counter rejects the increment and keeps its count", async () => {
+    const id = await createCounterId("closed");
+    await stack.http.writeOk("counters:write:counter:archive", { id }, admin);
+
+    const error = await stack.http.writeErr(
+      "counters:write:counter:increment",
+      { id, amount: 1 },
+      user,
+    );
+
+    expect(error.code).toBe("unprocessable");
+    expect(error.httpStatus).toBe(422);
+    expect(error.details).toMatchObject({ reason: "counter_archived" });
+
+    const counter = await stack.http.queryOk<Record<string, unknown>>(
+      "counters:query:counter:detail",
+      { id },
+      admin,
+    );
+    expect(counter["count"]).toBe(0);
+  });
+});
+// #endregion test-increment
+
+describe("custom write handler: increment edge cases", () => {
   test("multiple increments accumulate", async () => {
     const created = await createCounter("clicks");
 
@@ -381,6 +413,7 @@ describe("dispatchOnly query", () => {
 // counter.reset) with a checked transition, the executor's history and as-of reads, and a
 // dispatchOnly query that only another handler can call.
 
+// #region setup
 import {
   createEntity,
   createEntityExecutor,
@@ -389,7 +422,7 @@ import {
   createTextField,
   defineFeature,
 } from "@cosmicdrift/kumiko-framework/engine";
-import { failNotFound } from "@cosmicdrift/kumiko-framework/errors";
+import { failNotFound, failUnprocessable } from "@cosmicdrift/kumiko-framework/errors";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { z } from "zod";
 
@@ -408,14 +441,13 @@ export const counterEntity = createEntity({
   },
 });
 
+const { executor: counterExecutor } = createEntityExecutor(counterEntity);
+// #endregion setup
+
 export const counterFeature = defineFeature("counters", (r) => {
   r.entity(counterEntity);
 
-  // createEntityExecutor bundles buildEntityTable + createEventStoreExecutor —
-  // the same pair every custom write-handler opens with. Collapses 3 lines
-  // + the { entityName } bookkeeping into one destructure.
-  const { executor: counterExecutor } = createEntityExecutor(counterEntity);
-
+  // #region create-handler
   // Standard create
   r.writeHandler({
     name: "counter:create",
@@ -424,6 +456,7 @@ export const counterFeature = defineFeature("counters", (r) => {
       counterExecutor.create({ ...event.payload, count: 0 }, event.user, ctx.db),
     access: { roles: ["Admin"] },
   });
+  // #endregion create-handler
 
   // Many rows in one handler: one append statement for all events, all or nothing
   r.writeHandler({
@@ -442,6 +475,7 @@ export const counterFeature = defineFeature("counters", (r) => {
   });
 
   // Custom handler: increment with business logic
+  // #region increment-handler
   r.writeHandler({
     name: "counter:increment",
     schema: z.object({ id: z.uuid(), amount: z.number().min(1).max(100) }),
@@ -449,6 +483,10 @@ export const counterFeature = defineFeature("counters", (r) => {
       const current = await counterExecutor.detail({ id: event.payload.id }, event.user, ctx.db);
       if (!current) {
         return failNotFound("counter", event.payload.id);
+      }
+      // Business rule: an archived counter is closed. The schema cannot know this, the row does.
+      if (current.status === "archived") {
+        return failUnprocessable("counter_archived", { id: event.payload.id });
       }
 
       // detail() returns the entity's own row type; count is nullable because the field is not required.
@@ -468,6 +506,7 @@ export const counterFeature = defineFeature("counters", (r) => {
     },
     access: { roles: ["Admin", "User"] },
   });
+  // #endregion increment-handler
 
   // Custom handler: reset to zero
   r.writeHandler({
@@ -485,6 +524,7 @@ export const counterFeature = defineFeature("counters", (r) => {
     access: { roles: ["Admin"] },
   });
 
+  // #region archive-handler
   r.writeHandler({
     name: "counter:archive",
     schema: z.object({ id: z.uuid() }),
@@ -496,6 +536,7 @@ export const counterFeature = defineFeature("counters", (r) => {
       }),
     access: { roles: ["Admin"] },
   });
+  // #endregion archive-handler
 
   // Custom query: only counters above a threshold. list() returns one page
   // (default 50, max 200, MAX_LIST_LIMIT), so a JS filter would miss rows after
@@ -521,6 +562,7 @@ export const counterFeature = defineFeature("counters", (r) => {
     },
   });
 
+  // #region detail-query
   // Standard detail
   r.queryHandler({
     name: "counter:detail",
@@ -533,6 +575,7 @@ export const counterFeature = defineFeature("counters", (r) => {
       },
     },
   });
+  // #endregion detail-query
 
   // dispatchOnly: reachable only through ctx.dispatch.query, /api/query answers 404 as for an unknown name.
   const lastIncrementedBy = r.queryHandler({

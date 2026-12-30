@@ -1,7 +1,7 @@
 type Send = (path: string, init: RequestInit) => Promise<Response>;
 
 export function createKumikoClient(
-  send: Send = (path, init) => fetch(path, init),
+  send: Send = (path, init) => fetch(`/api/${path}`, init),
   cookies: () => string = () => document.cookie,
 ) {
   // Secure deployments prefix the cookie name with __Host-.
@@ -29,10 +29,10 @@ export function createKumikoClient(
   }
 
   return {
-    login: (email: string, password: string) => post("/api/auth/login", { email, password }),
+    login: (email: string, password: string) => post("auth/login", { email, password }),
     query: async <T>(type: string, payload: unknown) =>
-      (await post<{ data: T }>("/api/query", { type, payload })).data,
+      (await post<{ data: T }>("query", { type, payload })).data,
     write: async <T>(type: string, payload: unknown) =>
-      (await post<{ data: T }>("/api/write", { type, payload })).data,
+      (await post<{ data: T }>("write", { type, payload })).data,
   };
 }

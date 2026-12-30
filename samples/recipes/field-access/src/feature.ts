@@ -7,6 +7,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { z } from "zod";
 
+// #region entity
 export const employeeEntity = createEntity({
   name: "employee",
   table: "read_sample_employees",
@@ -23,6 +24,7 @@ export const employeeEntity = createEntity({
     }),
   },
 });
+// #endregion entity
 
 const allRoles = { access: { roles: ["Admin", "Accounting", "Employee"] } } as const;
 

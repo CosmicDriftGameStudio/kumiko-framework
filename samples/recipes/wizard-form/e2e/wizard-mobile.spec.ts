@@ -80,7 +80,7 @@ test.describe("wizard-form — 375px mobile chrome", () => {
     await gotoWizard(page);
     await assertCssIsLive(page);
     await page.getByTestId("field-title").locator("input").fill("Vintage desk lamp");
-    await selectCombobox(page, "category", "furniture");
+    await selectCombobox(page, "category", "Furniture");
     await page.getByTestId("render-edit-wizard-next").click();
     await expect(page.getByTestId("render-edit-wizard-step-label")).toHaveText(
       "Step 2 of 3 · Pricing",
@@ -101,7 +101,7 @@ test.describe("wizard-form — 375px mobile chrome", () => {
 
     const titleInput = page.getByTestId("field-title").locator("input");
     await titleInput.fill("Vintage desk lamp");
-    await selectCombobox(page, "category", "furniture");
+    await selectCombobox(page, "category", "Furniture");
     await titleInput.focus();
 
     // Simulates a virtual keyboard covering roughly the bottom half of an

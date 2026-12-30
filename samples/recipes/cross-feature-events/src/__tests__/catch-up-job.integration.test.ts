@@ -8,11 +8,12 @@ import {
   userOfNewTenant,
   waitFor,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { invoicedOrderIds, pubsubOrderFeature } from "../feature";
+import { pubsubOrderFeature } from "../feature";
+import { invoicedOrderIds, orderReactionsFeature } from "../reactions";
 
 const customer = userOfNewTenant(["Customer"]);
 const stack = setupTestStackForSuite(() => ({
-  features: [pubsubOrderFeature],
+  features: [pubsubOrderFeature, orderReactionsFeature],
   jobs: { consumerLane: "worker", queueNamePrefix: `cross-feature-events-${generateId()}` },
 }));
 

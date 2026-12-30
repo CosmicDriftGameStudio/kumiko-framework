@@ -2,10 +2,10 @@ import type { NativeSystemControls } from "@cosmicdrift/kumiko-renderer/native";
 import { materialSymbolFor } from "@cosmicdrift/kumiko-renderer/native-android";
 import { sfSymbolFor } from "@cosmicdrift/kumiko-renderer/native-ios";
 import { type AndroidSymbol, SymbolView } from "expo-symbols";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { Platform } from "react-native";
 
-type SymbolProps = Parameters<NonNullable<NativeSystemControls["Symbol"]>>[0];
+type SymbolProps = ComponentProps<NonNullable<NativeSystemControls["Symbol"]>>;
 
 export function SystemSymbol({ name, size, color }: SymbolProps): ReactNode {
   const symbol = Platform.OS === "android" ? materialSymbolFor(name) : sfSymbolFor(name);

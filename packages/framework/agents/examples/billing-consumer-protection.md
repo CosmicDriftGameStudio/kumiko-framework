@@ -45,8 +45,12 @@ import {
 } from "@cosmicdrift/kumiko-bundled-features/template-resolver";
 import { createTenantFeature } from "@cosmicdrift/kumiko-bundled-features/tenant";
 import { createTenantLifecycleFeature } from "@cosmicdrift/kumiko-bundled-features/tenant-lifecycle";
+import {
+  createTierEngineFeature,
+  TierEngineHandlers,
+} from "@cosmicdrift/kumiko-bundled-features/tier-engine";
 import { createUserFeature } from "@cosmicdrift/kumiko-bundled-features/user";
-import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
+import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { testRunQueueNamePrefix } from "@cosmicdrift/kumiko-testing/stack";
 import { billingFeature, billingRoutes } from "../feature";
@@ -72,6 +76,7 @@ const stack = setupTestStackForSuite(() => ({
       transport: createInMemoryTransport(),
       resolveEmail: async () => "unused@test.local",
     }),
+    createTierEngineFeature({ defaultTier: "free" }),
     billingFeature,
     paddle.feature,
   ],
@@ -100,6 +105,27 @@ describe("billing with consumer protection", () => {
     });
   });
 
+  test("the plans query shows the stored tier as the current one", async () => {
+    const admin = createTestUser({ roles: ["TenantAdmin"] });
+    const currentTier = async () =>
+      (
+        await stack.http.queryOk<BillingPlansResult>(
+          "billing-foundation:query:billing-plans",
+          {},
+          admin,
+        )
+      ).currentTier.tier;
+    expect(await currentTier()).toBe("free");
+
+    await stack.http.writeOk(
+      TierEngineHandlers.setTenantTier,
+      { tenantId: admin.tenantId, tier: "pro" },
+      TestUsers.systemAdmin,
+    );
+
+    expect(await currentTier()).toBe("pro");
+  });
+
   test("anyone can open the termination page", async () => {
     const response = await stack.app.request("/legal/cancel", {}, "10.0.0.1");
     expect(response.status).toBe(200);
@@ -116,23 +142,41 @@ import {
   createContractTerminationRoutes,
   createSubscriptionWebhookRoute,
 } from "@cosmicdrift/kumiko-bundled-features/billing-foundation";
+import { createTierResolver } from "@cosmicdrift/kumiko-bundled-features/tier-engine";
+
+// #region tier-resolver
+const TIER_CAPS = { free: { seats: 1 }, pro: { seats: 25 } };
+type Tier = keyof typeof TIER_CAPS;
+
+const { resolveTier } = createTierResolver<Tier, { seats: number }>({
+  capsForTier: (tier) => TIER_CAPS[tier],
+  isTierName: (value): value is Tier => value in TIER_CAPS,
+  defaultTier: "free",
+});
+// #endregion tier-resolver
 
 export const billingFeature = createBillingFoundationFeature({
+  // #region plan-catalog
   baseUrl: "https://app.example.com",
   catalog: {
     plans: ["pro"],
     tierLabelKey: (tier) => `plan.${tier}.label`,
     benefits: (tier) => [{ labelKey: `plan.${tier}.benefit.core` }],
-    resolveCurrentTier: async () => "free",
+    resolveCurrentTier: (db) => resolveTier(db),
     viewRoles: ["TenantAdmin"],
-    successPath: "/billing/success",
-    cancelPath: "/billing/cancel",
+    successPath: "/billing-plans",
+    cancelPath: "/billing-plans",
   },
+  // #endregion plan-catalog
   consumerProtection: {
     termsTextBlock: "billing-terms",
     vatNote: { de: "Preise inkl. USt.", en: "Prices include VAT." },
     operatorEmail: "billing@example.com",
-    legalLinks: { terms: "/legal/terms", withdrawal: "/legal/withdrawal", privacy: "/legal/privacy" },
+    legalLinks: {
+      terms: "/legal/terms",
+      withdrawal: "/legal/withdrawal",
+      privacy: "/legal/privacy",
+    },
     // #region provider-texts
     providerTexts: {
       paddle: {

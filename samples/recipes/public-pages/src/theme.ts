@@ -1,8 +1,5 @@
 // #region theme
-import {
-  createThemePlugin,
-  defineAppTheme,
-} from "@cosmicdrift/kumiko-renderer/web/theme-plugin";
+import { createThemePlugin, defineAppTheme } from "@cosmicdrift/kumiko-renderer/web/theme-plugin";
 
 export const theme = defineAppTheme({
   colors: {

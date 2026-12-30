@@ -31,7 +31,10 @@ import { createUserFeature } from "@cosmicdrift/kumiko-bundled-features/user";
 import { seedUser } from "@cosmicdrift/kumiko-bundled-features/user/seeding";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
-import { createTestEnvelopeCipher, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
 import { supportFeature } from "../feature";
 
 const TENANT = testTenantId(1);

@@ -1032,9 +1032,14 @@
     "samples/recipes/compose-stacks": {
       "name": "@cosmicdrift/kumiko-sample-compose-stacks",
       "dependencies": {
+        "@cosmicdrift/kumiko-ai-agent": "workspace:*",
+        "@cosmicdrift/kumiko-ai-foundation": "workspace:*",
+        "@cosmicdrift/kumiko-ai-provider-anthropic": "workspace:*",
+        "@cosmicdrift/kumiko-ai-provider-openai-compat": "workspace:*",
         "@cosmicdrift/kumiko-bundled-features": "workspace:*",
         "@cosmicdrift/kumiko-dev-server": "workspace:*",
         "@cosmicdrift/kumiko-framework": "workspace:*",
+        "@cosmicdrift/kumiko-prompt-store": "workspace:*",
         "@cosmicdrift/kumiko-server-runtime": "workspace:*",
       },
     },

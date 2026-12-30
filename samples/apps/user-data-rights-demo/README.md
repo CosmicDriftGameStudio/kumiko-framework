@@ -1,5 +1,7 @@
 # User-Data-Rights Demo
 
+A to-do app with the GDPR rights built in: users export their data, freeze their account and delete it.
+
 Sample app showing how a Kumiko app wires **user-data-rights** (GDPR
 Art. 15+17+18+20) into a custom domain — here a tiny todo-list. The
 domain feature only registers an `EXT_USER_DATA` hook per entity; export
@@ -22,7 +24,7 @@ cd samples/apps/user-data-rights-demo
 bun run dev
 ```
 
-Open <http://localhost:4291>. Sign in as `admin@user-data-rights.local` with password `changeme`.
+Open [http://localhost:4291](http://localhost:4291). Sign in as `admin@user-data-rights.local` with password `changeme`.
 
 Port 15432 or 16379 already taken? Start the containers on other ports and tell the app where they are:
 

@@ -27,9 +27,9 @@ const ROTATE_ESCAPE_HATCH_REASON = "re-encrypts every tenant's secrets with the 
  *
  * Rotation: declare additional versions (V2, V3, …) in the app's `extend`
  * block — the env-master-key-provider scans the env for any
- * `KUMIKO_SECRETS_MASTER_KEY_V<n>` matching `/^KUMIKO_SECRETS_MASTER_KEY_V(\d+)$/`
- * and picks the highest as the active KEK unless
- * `KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION` pins one explicitly.
+ * `KUMIKO_SECRETS_MASTER_KEY_V<n>` matching `/^KUMIKO_SECRETS_MASTER_KEY_V(\d+)$/`.
+ * Version 1 stays the active KEK until
+ * `KUMIKO_SECRETS_MASTER_KEY_CURRENT_VERSION` names a higher one.
  */
 export const SECRETS_FEATURE_NAME = "secrets";
 

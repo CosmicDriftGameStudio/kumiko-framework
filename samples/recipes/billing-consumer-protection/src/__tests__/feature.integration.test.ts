@@ -23,8 +23,12 @@ import {
 } from "@cosmicdrift/kumiko-bundled-features/template-resolver";
 import { createTenantFeature } from "@cosmicdrift/kumiko-bundled-features/tenant";
 import { createTenantLifecycleFeature } from "@cosmicdrift/kumiko-bundled-features/tenant-lifecycle";
+import {
+  createTierEngineFeature,
+  TierEngineHandlers,
+} from "@cosmicdrift/kumiko-bundled-features/tier-engine";
 import { createUserFeature } from "@cosmicdrift/kumiko-bundled-features/user";
-import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
+import { createTestUser, TestUsers, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
 import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
 import { testRunQueueNamePrefix } from "@cosmicdrift/kumiko-testing/stack";
 import { billingFeature, billingRoutes } from "../feature";
@@ -50,6 +54,7 @@ const stack = setupTestStackForSuite(() => ({
       transport: createInMemoryTransport(),
       resolveEmail: async () => "unused@test.local",
     }),
+    createTierEngineFeature({ defaultTier: "free" }),
     billingFeature,
     paddle.feature,
   ],
@@ -76,6 +81,27 @@ describe("billing with consumer protection", () => {
       de: "Vertragspartner ist Paddle.",
       en: "Your contract partner is Paddle.",
     });
+  });
+
+  test("the plans query shows the stored tier as the current one", async () => {
+    const admin = createTestUser({ roles: ["TenantAdmin"] });
+    const currentTier = async () =>
+      (
+        await stack.http.queryOk<BillingPlansResult>(
+          "billing-foundation:query:billing-plans",
+          {},
+          admin,
+        )
+      ).currentTier.tier;
+    expect(await currentTier()).toBe("free");
+
+    await stack.http.writeOk(
+      TierEngineHandlers.setTenantTier,
+      { tenantId: admin.tenantId, tier: "pro" },
+      TestUsers.systemAdmin,
+    );
+
+    expect(await currentTier()).toBe("pro");
   });
 
   test("anyone can open the termination page", async () => {
