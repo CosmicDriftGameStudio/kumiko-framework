@@ -186,7 +186,7 @@ The form has three sections:
 
 - **Server sign-in**: IMAP host, port 993, user and password.
 - **Sending**: SMTP host and port, so replies leave from the same address with the same login. The form suggests 587 with STARTTLS, even when the provider lists 465/SSL.
-- **Sender check**: the authserv-id of your own mail server (see below). Fill it in only if that server adds an Authentication-Results header to every incoming mail; leave it empty otherwise.
+- **Sender check**: the authserv-id of your own mail server (see [Sender authentication](#sender-authentication)). Fill it in only if that server adds an Authentication-Results header to every incoming mail; leave it empty otherwise.
 
 "Check and connect" signs in before saving. Connecting is rate limited to 10 attempts per tenant in 10 minutes.
 

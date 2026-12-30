@@ -15,7 +15,8 @@ Use it when your users write to you on WhatsApp. To send notifications over What
 the `delivery` option, see the guide "WhatsApp".
 
 ```bash
-bun test samples/recipes/whatsapp-channel
+docker compose up -d
+bun test --config=bunfig.integration.toml --timeout=15000 samples/recipes/whatsapp-channel
 ```
 
 The test runs against an in-memory stand-in for Meta, so no Meta account is needed.

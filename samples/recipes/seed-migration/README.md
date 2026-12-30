@@ -7,7 +7,7 @@ File-based migrations for Event-Sourcing operations — like `bunx kumiko-schema
 - **`seedsDir`** in `runProdApp({ seedsDir: "./seeds" })`: on boot, pending files run in date order and are recorded in `kumiko_es_operations`.
 - **`SeedMigration`**: a seed file exports a `description` and `run(ctx)`. `ctx` offers `systemWriteAs` and `systemQueryAs`, which call your registered handlers as the system user, and the read helpers `findUserByEmail`, `findMembershipsOfUser`, `findTenants` and `findTemplateResources`.
 - **Runs once**: the record is written after success, so the next boot skips the file.
-- **All or nothing**: each migration runs in its own transaction. A failure rolls it back and stops the boot.
+- **Not atomic**: a failure stops the boot. What `systemWriteAs` wrote before it stays saved, only the record is missing, so the next boot runs the file again. Check before every write whether it is still needed, as both example seeds do.
 - **The file name is the id**: `<date>-<slug>.ts`, for example `2026-05-20-fix-admin-roles.ts`.
 - **Tenant streams**: pass the tenant as the third argument, `ctx.systemWriteAs(qn, payload, tenantId)`, when the record lives in a tenant. Without it the write fails with `version_conflict`.
 - **Check before the run**: the runner compares every handler name in the seed files with the registry, so a typo is found before the first write.
@@ -73,8 +73,8 @@ A seeder that inserts only what is missing leaves existing records alone. When t
 1. On boot, `runProdApp` lists the `*.ts` files in `seedsDir`.
 2. It reads the finished ones from `kumiko_es_operations` (`operation_type = 'seed-migration'`).
 3. What is left is pending, in date order.
-4. For each pending file it opens a transaction, calls `migration.run(ctx)`, writes the record and commits.
-5. On failure it rolls back, writes no record and stops the boot. Fix the file and start again.
+4. For each pending file it calls `migration.run(ctx)` and then writes the record. Every `systemWriteAs` saves on its own.
+5. On failure it writes no record and stops the boot. Fix the file and start again: it runs from the top and must skip what is already done.
 
 ## CLI
 

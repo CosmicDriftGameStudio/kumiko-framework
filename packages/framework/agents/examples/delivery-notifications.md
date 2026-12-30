@@ -1030,6 +1030,10 @@ export const supportFeature = defineFeature("support", (r) => {
   r.translations({
     keys: {
       "support.ticketAssigned.title": { en: "New ticket: {title}", de: "Neues Ticket: {title}" },
+      "support.ticketAssigned.body": {
+        en: "A ticket was assigned to you.",
+        de: "Dir wurde ein Ticket zugewiesen.",
+      },
       "delivery.category.tickets.label": { en: "Tickets" },
       "delivery.category.tickets.hint": { en: "Notices about tickets assigned to you." },
       "delivery.category.account-security.label": { en: "Account security" },
@@ -1069,7 +1073,7 @@ export const supportFeature = defineFeature("support", (r) => {
       // #region recipient-language
       inApp: (data, { t }) => ({
         title: t("support.ticketAssigned.title", { title: data["title"] }),
-        body: (data["description"] as string) || "A ticket was assigned to you.",
+        body: (data["description"] as string) || t("support.ticketAssigned.body"),
       }),
       // #endregion recipient-language
       push: () => ({

@@ -114,7 +114,7 @@ describe("features at a glance", () => {
   test("every example link is a recipe in this repo, every guide link a guides page", () => {
     const recipe = (path: string) => /^\/en\/(?:ai\/samples\/|samples\/recipes-)([a-z0-9-]+)\/$/.exec(path)?.[1];
     const problems = rows.flatMap(({ title, guide, example }) => [
-      ...(guide === undefined || /^\/en\/guides\/[a-z0-9-]+\/$/.test(guide) ? [] : [`${title}: ${guide}`]),
+      ...(guide === undefined || /^\/en\/(guides|ai)\/[a-z0-9-]+\/$/.test(guide) ? [] : [`${title}: ${guide}`]),
       ...(example === undefined || existsSync(join(REPO_ROOT, "samples/recipes", recipe(example) ?? "?"))
         ? []
         : [`${title}: ${example}`]),

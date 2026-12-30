@@ -17,5 +17,6 @@ use `createFileRefFromBytes` (see `pdf-audit-export`).
 ## Run the test
 
 ```bash
-bun test samples/recipes/large-files-and-streams
+docker compose up -d
+bun test --config=bunfig.integration.toml --timeout=15000 samples/recipes/large-files-and-streams
 ```

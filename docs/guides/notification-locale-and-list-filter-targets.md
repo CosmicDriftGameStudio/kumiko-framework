@@ -15,7 +15,7 @@ A `templates.inApp` (or `push`) function may take a second parameter, `{ locale,
 ```ts illustration source="samples/recipes/delivery-notifications/src/feature.ts#recipient-language"
 inApp: (data, { t }) => ({
   title: t("support.ticketAssigned.title", { title: data["title"] }),
-  body: (data["description"] as string) || "A ticket was assigned to you.",
+  body: (data["description"] as string) || t("support.ticketAssigned.body"),
 }),
 ```
 

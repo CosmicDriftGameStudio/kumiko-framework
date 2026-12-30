@@ -26,7 +26,8 @@ dictation. If only the server sends, use a stream handler instead.
 ## Run the test
 
 ```bash
-bun test samples/recipes/websocket-routes
+docker compose up -d
+bun test --config=bunfig.integration.toml --timeout=15000 samples/recipes/websocket-routes
 ```
 
 ## Source files

@@ -7,5 +7,6 @@ Use it for a small set of starter rows. For data that every tenant shares, use
 `r.referenceData`. For hundreds of rows, use a job.
 
 ```bash
-bun test samples/recipes/tenant-scoped-seed
+docker compose up -d
+bun test --config=bunfig.integration.toml --timeout=15000 samples/recipes/tenant-scoped-seed
 ```
