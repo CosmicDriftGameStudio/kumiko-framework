@@ -16,11 +16,14 @@ Scaleway Transactional Email reports what happened to each mail through "Topics 
 
 ## What goes into the app
 
-```ts illustration
-extraRoutes: createScalewayMailFeedbackRoutes({
-  topicArns: ["arn:scw:sns:fr-par:<project>:<topic>"],
-});
+```ts illustration source="samples/recipes/mail-feedback/src/feature.ts#mail-feedback"
+// Pass the result as `extraRoutes`. Tests override the trusted certificate, an app passes nothing.
+export const mailFeedbackRoutes = (
+  trust: Pick<ScalewayMailFeedbackRouteOptions, "trustedCaPems" | "fetchCertificate"> = {},
+) => createScalewayMailFeedbackRoutes({ topicArns: [MAIL_TOPIC_ARN], ...trust });
 ```
+
+`MAIL_TOPIC_ARN` is your TopicArn, `arn:scw:sns:fr-par:<project>:<topic>`, and the app passes `extraRoutes: mailFeedbackRoutes()`. The [mail feedback sample](../../samples/recipes/mail-feedback/) sends a mail, delivers a signed report and shows that the address gets no more mail.
 
 Import it from `@cosmicdrift/kumiko-bundled-features/mail-feedback-scaleway`. Only topics listed in `topicArns` are accepted: any Scaleway customer can publish validly signed messages to a topic of their own, so a signature alone does not prove the message is yours. The signing certificate must also chain to Scaleway's CA, be downloaded from Scaleway's own host and the message must be at most 24 hours old.
 

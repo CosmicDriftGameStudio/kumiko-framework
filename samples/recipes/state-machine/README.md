@@ -1,4 +1,4 @@
-# State Machine
+# State machine for status transitions
 
 Enforced entity state transitions.
 

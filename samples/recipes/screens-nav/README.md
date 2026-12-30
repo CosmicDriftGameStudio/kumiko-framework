@@ -1,4 +1,4 @@
-# Screens Nav
+# App screens and navigation example
 
 Register screens and navigation.
 

@@ -143,6 +143,28 @@ describe("computeCost", () => {
     expect(cost.totalCost).toBeCloseTo(14.6, 6);
   });
 
+  test.each([
+    ["claude-opus-4-8", 5, 25, 0.5, 6.25],
+    ["claude-opus-5", 5, 25, 0.5, 6.25],
+    ["claude-fable-5", 10, 50, 1, 12.5],
+    ["claude-fable-5-2", 8, 40, 0.2, 10],
+    ["claude-opus-5-6", 4, 20, 0.2, 5],
+    ["claude-sonnet-5-6", 2, 10, 0.1, 2.5],
+  ])("prices %s as published", (model, input, output, cacheRead, cacheWrite) => {
+    const usage = {
+      inputTokens: 1_000_000,
+      outputTokens: 1_000_000,
+      cacheCreationInputTokens: 1_000_000,
+      cacheReadInputTokens: 1_000_000,
+      callCount: 1,
+    };
+    const cost = assertPriced(computeCost(usage, model, AT));
+    expect(cost.inputCost).toBeCloseTo(input, 6);
+    expect(cost.outputCost).toBeCloseTo(output, 6);
+    expect(cost.cacheReadCost).toBeCloseTo(cacheRead, 6);
+    expect(cost.cacheWriteCost).toBeCloseTo(cacheWrite, 6);
+  });
+
   test("a recorded claude-sonnet-5-5 call gets a costUsd instead of null", () => {
     const costUsd = resolveAiCallCostUsd({
       usage: { inputTokens: 1_000_000, outputTokens: 100_000 },

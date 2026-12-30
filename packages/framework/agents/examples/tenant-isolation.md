@@ -6,7 +6,7 @@ Multi-tenant separation. Your data stays your data.
 
 ## README
 
-# Tenant Isolation
+# Multi tenant data isolation example
 
 Multi-tenant data isolation by default.
 
@@ -152,7 +152,6 @@ const stack = setupTestStackForSuite(() => ({
     createTenantLifecycleFeature(),
     dealerLinkFeature,
   ],
-  jobs: { consumerLane: "worker" },
 }));
 beforeAll(() => unsafePushTables(stack.db, { readSampleImportedDealers: importedDealersTable }));
 const subjectKeys = subjectKeysForEachTest();

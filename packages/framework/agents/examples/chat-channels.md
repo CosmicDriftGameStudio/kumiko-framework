@@ -6,7 +6,7 @@ Chat channels. Delivery notifications to Slack, minus the browser tab.
 
 ## README
 
-# Sample: Chat Channels
+# Slack notification example
 
 Shows how a feature posts to a tenant's Slack channel without ever handling the webhook URL.
 
@@ -220,6 +220,7 @@ function db() {
 // `route` — it never sees the webhook URL. The tenant stores that URL as a secret
 // under `channel-slack:webhooks.<connection name>`.
 
+// #region announce
 import {
   defineFeature,
   defineWriteHandler,
@@ -253,4 +254,5 @@ export const opsFeature = defineFeature("ops", (r) => {
     }),
   );
 });
+// #endregion announce
 ```

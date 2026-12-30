@@ -6,7 +6,7 @@ Generic share-token entity: mint hash-stored token, anonymous read-by-token with
 
 ## README
 
-# Public share token
+# Shareable link with expiring token example
 
 Minimal pattern for **tokenized anonymous read surfaces**: authenticated users
 mint a link; visitors resolve it without login.

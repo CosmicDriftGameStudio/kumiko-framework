@@ -21,24 +21,22 @@ noted. The prop types of the primitives live in `@cosmicdrift/kumiko-renderer`.
 The app declares its brand once as data. The Tailwind plugin turns it into CSS
 variables that beat the framework's palette.
 
-```ts illustration
-// theme.ts
-import {
-  createThemePlugin,
-  defineAppTheme,
-} from "@cosmicdrift/kumiko-renderer/web/theme-plugin";
+```ts illustration source="samples/recipes/public-pages/src/theme.ts#theme"
+import { createThemePlugin, defineAppTheme } from "@cosmicdrift/kumiko-renderer/web/theme-plugin";
 
-export default createThemePlugin(
-  defineAppTheme({
-    colors: {
-      primary: { light: "#0a7d5a", dark: "#34d399" },
-      "brand-soft": "#e0f5ee",
-    },
-    shadows: { card: "none" },
-    fonts: { sans: "Manrope, sans-serif" },
-  }),
-);
+export const theme = defineAppTheme({
+  colors: {
+    primary: { light: "#0a7d5a", dark: "#34d399" },
+    "brand-soft": "#e0f5ee",
+  },
+  shadows: { card: "none" },
+  fonts: { sans: "Manrope, sans-serif" },
+});
+
+export default createThemePlugin(theme);
 ```
+
+This is `theme.ts` from `samples/recipes/public-pages`.
 
 ```css illustration
 /* styles.css */

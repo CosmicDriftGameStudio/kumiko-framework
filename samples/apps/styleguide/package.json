@@ -9,10 +9,10 @@
     "react-dom": "^19.3.1",
     "@cosmicdrift/kumiko-locale-de": "workspace:*"
   },
-  "description": "Styleguide-Gallery: rendert die Auto-UI-Bausteine, Screenshot-Runner schießt sie in 3 Themes für die Doku",
+  "description": "Gallery of the auto UI building blocks. Its screenshot runner shoots them in 3 themes for the docs.",
   "private": true,
   "scripts": {
-    "dev": "PORT=4180 bun --env-file=../../../.env run kumiko-dev src/app/server.ts",
+    "dev": "PORT=4180 bun --preload @cosmicdrift/kumiko-testing/preload/env ../../../node_modules/.bin/kumiko-dev src/app/server.ts",
     "build": "bun kumiko-build",
     "screenshots": "bun x playwright test --config=playwright.config.ts"
   },

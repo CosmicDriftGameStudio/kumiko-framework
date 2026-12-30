@@ -1,5 +1,7 @@
 # Config Demo
 
+Settings with defaults: the platform sets a value, a tenant or a user overrides it, and the form shows where each value comes from.
+
 Sample app for the bundled config feature: config keys in all three
 scopes (system, tenant, user), seeded values, and the self-populating
 settings hub whose edit forms show a source badge per field, so you can
@@ -9,16 +11,33 @@ see where a value comes from.
 without a login. To exercise auth paths, see `samples/apps/admin-console/`
 or `samples/apps/ui-walkthrough/`.
 
-## Run
+## Start
+
+You see a settings page built from config keys.
+
+From the repo root:
 
 ```bash
-bun kumiko dev                          # Postgres + Redis
-cd samples/apps/config-demo && bun dev
-# → http://localhost:4172
+bun install
+docker compose up -d --wait postgres redis
+cd samples/apps/config-demo
+bun run dev
 ```
 
-Port 4172 is the default in `src/app/server.ts` and the `dev` script.
-The server reads the root `.env` (`--env-file=../../../.env`).
+Open [http://localhost:4172](http://localhost:4172). No login, you land in the app.
+
+Port 15432 or 16379 already taken? Start the containers on other ports and tell the app where they are:
+
+```bash
+KUMIKO_PG_PORT=25432 KUMIKO_REDIS_PORT=26379 docker compose up -d --wait postgres redis
+export TEST_DATABASE_URL=postgresql://kumiko:kumiko@localhost:25432/kumiko_test
+export REDIS_URL=redis://localhost:26379
+```
+
+Things to try first:
+
+- Change the site name and save.
+- Open the personal Config Demo entry and switch email notifications.
 
 ## What's inside
 

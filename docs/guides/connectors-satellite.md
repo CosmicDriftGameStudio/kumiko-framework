@@ -6,11 +6,76 @@ evidence: "packages/bundled-features/src/connectors/routes.ts, device-auth.ts, h
 
 # Connectors: a satellite delivers files into the app
 
-Installing and running the satellite on a machine (download, pairing, autostart, update) is described in the [kumiko-satellite README](https://github.com/CosmicDriftGameStudio/kumiko-satellite#readme).
+Use connectors when a program on a customer's machine (the satellite) has to deliver files into your app without a user login.
 
-`createConnectorsFeature()` lets a program on a customer's own machine (the satellite) pair with the app and deliver files. This guide is the wire protocol for the satellite's author. Mount the endpoints with `createConnectorRoutes()` as `extraRoutes`; they live outside `/api`, so the satellite needs no session.
+```ts illustration source="samples/recipes/connector-satellite/src/server.ts"
+import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
+import { createComplianceProfilesFeature } from "@cosmicdrift/kumiko-bundled-features/compliance-profiles";
+import {
+  createConnectorRoutes,
+  createConnectorsFeature,
+} from "@cosmicdrift/kumiko-bundled-features/connectors";
+import { createFileFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/file-foundation";
+import { createSessionsFeature } from "@cosmicdrift/kumiko-bundled-features/sessions";
+import { createTenantLifecycleFeature } from "@cosmicdrift/kumiko-bundled-features/tenant-lifecycle";
+import { composeEnvSchema } from "@cosmicdrift/kumiko-framework/env";
+import { createFilesFeature } from "@cosmicdrift/kumiko-framework/files";
+import { runProdApp } from "@cosmicdrift/kumiko-server-runtime";
 
-All paths below are relative to the mount point (default `/connectors`).
+const features = [
+  createComplianceProfilesFeature(),
+  createAuthFoundationFeature(),
+  createSessionsFeature(),
+  createTenantLifecycleFeature(),
+  createFileFoundationFeature(),
+  createFilesFeature(),
+  createConnectorsFeature(),
+];
+
+await runProdApp({
+  features,
+  envSchema: composeEnvSchema({ features }),
+  extraRoutes: createConnectorRoutes(), // /connectors/v1/..., outside /api
+  fileStorage: { provider: "auto" }, // S3 from env; in memory outside production
+  auth: {}, // your login options; auth mounts config, user and tenant
+  // keep your own KMS and env options
+});
+```
+
+Then pair a machine and send one file. The [kumiko-satellite program](https://github.com/CosmicDriftGameStudio/kumiko-satellite#readme) does this for you; its README covers download, pairing, autostart and update. By hand:
+
+```bash
+BASE=https://app.example.com/connectors
+
+# 1. Ask for a code. Returns device_code, user_code and verification_uri.
+curl -d client_id=kumiko-satellite $BASE/v1/device_authorization
+# 2. A TenantAdmin opens verification_uri, enters user_code, presses Check and confirms.
+# 3. Collect the token (ksat_..., handed out once).
+curl -d grant_type=urn:ietf:params:oauth:grant-type:device_code \
+  -d device_code=$DEVICE_CODE -d client_id=kumiko-satellite $BASE/v1/token
+# 4. Upload a file.
+curl $BASE/v1/files -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/octet-stream" \
+  -H "X-Kumiko-Path: note.txt" \
+  -H "X-Kumiko-Sha256: $(shasum -a 256 note.txt | cut -d' ' -f1)" \
+  -H "X-Kumiko-Mtime: 2026-11-18T08:30:00Z" \
+  --data-binary @note.txt
+```
+
+The upload answers `201 {"id": "...", "duplicate": false}`. A tested version of this flow is [`samples/recipes/connector-satellite`](https://github.com/CosmicDriftGameStudio/kumiko-framework/tree/main/samples/recipes/connector-satellite).
+
+| I want to… | Section |
+| --- | --- |
+| implement pairing in my own satellite | [Pairing](#pairing-oauth-device-flow-rfc-8628) |
+| know the pairing limits | [Flood protection](#protection-against-floods) |
+| know upload headers, answers and quota | [Uploading a file](#uploading-a-file) |
+| process a delivered file | [Reacting to files](#reacting-to-delivered-files) |
+| show the device status | [Heartbeat](#heartbeat) |
+| cut a device off | [Revoking](#revoking) |
+| place the admin screens | [Admin screens](#admin-screens) |
+| search delivered files | [Search](#search-in-the-file-tree) |
+
+The sections below are the wire protocol for the satellite's author. All paths are relative to the mount point (default `/connectors`).
 
 ## Pairing (OAuth device flow, RFC 8628)
 
@@ -65,8 +130,7 @@ Answers:
 - `400 invalid_request`: header missing or malformed, a path with `..`, an absolute path or a drive letter, or a body that does not match the hash.
 - `401 invalid_token`: unknown, malformed or revoked token. Stop and pair again.
 - `403 connector_revoked`, `413` (over the per-file cap, 50 MiB by default), `422 file_rejected` (the file store refused the type or size).
-
-; case does not matter). The satellite should not send them in the first place; the server refuses them as well.
+- `422 path_rejected`: a path segment is a Windows or macOS system file (`thumbs.db`, `desktop.ini`, `.ds_store`, `$recycle.bin`, `system volume information`, `pagefile.sys`, `hiberfil.sys`, `swapfile.sys`) or an Office lock file (`~$...`); case does not matter. The satellite should not send them in the first place; the server refuses them as well.
 - `507 storage_quota_exceeded`: the tenant's connector files together would exceed the quota (5 GiB by default; feature option `maxStoredBytesPerTenant` of `createConnectorsFeature()`). Nothing is stored; free space or raise the option, retrying does not help. Parallel uploads can overshoot the quota by their combined size.
 - `409 retry`: the file was delivered and deleted again while the server processed it, so nothing was stored. Send it again.
 

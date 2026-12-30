@@ -14,21 +14,39 @@ With the `mcp-server` feature your app answers MCP at `POST /api/mcp`. Claude, C
 
 `mcp-server` needs `personal-access-tokens`, `agent-tools` and `audit` next to it. A scope names the handlers a token may reach:
 
-```ts illustration
+```ts illustration source="samples/recipes/mcp-sign-in/src/tokens-only.ts"
 import { createAgentToolsFeature } from "@cosmicdrift/kumiko-bundled-features/agent-tools";
 import { createAuditFeature } from "@cosmicdrift/kumiko-bundled-features/audit";
 import { createMcpServerFeature } from "@cosmicdrift/kumiko-bundled-features/mcp-server";
 import { createPersonalAccessTokensFeature } from "@cosmicdrift/kumiko-bundled-features/personal-access-tokens";
 
-features: [
+export const mcpFeatures = [
   createPersonalAccessTokensFeature({
-    scopes: { ledger: { label: "Ledger", read: ["ledger:query:*"] } },
+    scopes: { orders: { label: "Orders", read: ["orders:query:order:*"] } },
     kinds: ["mcp", "api"],
   }),
   createAgentToolsFeature(),
   createAuditFeature(),
   createMcpServerFeature(),
-]
+];
+```
+
+A pattern has the form `<feature>:query:<entity>:<action>`. `orders:query:order:*` lets the token call every query of the entity `order` in the feature `orders`, such as `list` and `detail`. Only a `*` at the end is a wildcard.
+
+**Writing.** Out of the box a client can only read. The only writes it can get are suggestions that a person still approves in your app. Such a handler declares `agent: { risk: "low", effect: "proposal" }`, and you allow it by name in two places:
+
+```ts illustration
+createPersonalAccessTokensFeature({
+  scopes: {
+    orders: {
+      label: "Orders",
+      read: ["orders:query:order:*"],
+      write: ["orders:write:order:suggest-discount"],
+    },
+  },
+  kinds: ["mcp", "api"],
+});
+createMcpServerFeature({ writeAllowlist: ["orders:write:order:suggest-discount"] });
 ```
 
 The token screen "My tokens" has no menu entry of its own. Place it from one of your app's features:
@@ -65,7 +83,7 @@ To let users sign in instead of pasting a token, add the OAuth server: the recip
 
 ### 4. Ask the first question
 
-Ask about data the scope covers, for example "Which transactions were booked last month, and on which accounts?". With the `ledger` scope Claude calls `list_account` and `list_transaction` and answers from the rows.
+Ask about data the scope covers, for example "Which orders do we have?". With the `orders` scope Claude calls the list tool for orders and answers from the rows.
 
 If the client shows no tools, ask the server directly:
 

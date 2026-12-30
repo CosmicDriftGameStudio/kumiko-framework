@@ -29,10 +29,6 @@ export default defineAppConfig({
     appName: "Helpdesk",
     baseUrl: "https://ticketing.example.com",
     locales: ["en", "de"],
-    planNote: {
-      en: "API tokens are included in every Helpdesk plan.",
-      de: "API-Tokens sind in jedem Helpdesk-Tarif enthalten.",
-    },
     // The sample ships no webhook sender, so its text cannot promise signing or retries.
     webhookDelivery: {
       en: "Webhook deliveries come from the delivery service your Helpdesk operator runs. Ask the operator how deliveries are signed and how often a failed one is retried. Answer within a few seconds and treat repeated deliveries of the same event as one.",

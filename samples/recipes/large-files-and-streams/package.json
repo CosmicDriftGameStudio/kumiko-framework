@@ -1,0 +1,11 @@
+{
+  "name": "@cosmicdrift/kumiko-sample-large-files-and-streams",
+  "description": "Packs documents into a ZIP and stores it as a file while it is being built, with createZipStream and createFileRefFromStream.",
+  "private": true,
+  "dependencies": {
+    "@cosmicdrift/kumiko-framework": "workspace:*"
+  },
+  "devDependencies": {
+    "@cosmicdrift/kumiko-testing": "workspace:*"
+  }
+}

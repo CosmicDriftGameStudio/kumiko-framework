@@ -1,4 +1,4 @@
-# user-data-rights
+# GDPR data export and deletion example
 
 GDPR-compliant domain wiring in ~5 lines: `r.applyExtension({ name: EXT_USER_DATA, … })`
 hooks any entity into the forget cron, export ZIP, and magic-link pipeline.
@@ -141,3 +141,6 @@ export const features = [
   notesFeature,
 ];
 ```
+
+`src/operator-screens.ts` adds a nav entry for an inspector screen that ships
+without one.

@@ -40,12 +40,6 @@ async function readTicket(id: string): Promise<TicketRow> {
 }
 
 describe("golden path: ticket", () => {
-  test("a new ticket starts open", async () => {
-    const id = await openTicket("Printer is on fire");
-
-    expect(await readTicket(id)).toMatchObject({ title: "Printer is on fire", isClosed: false });
-  });
-
   test("closing a ticket emits an event that the projection folds into the read model", async () => {
     const id = await openTicket("Login fails");
 

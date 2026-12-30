@@ -6,7 +6,7 @@ Default-deny access rules, openToAll vs. role-based handlers, and auto-indices f
 
 ## README
 
-# Access Control
+# Role based access control (RBAC) example
 
 Default-deny access rules and FK indices via relations.
 

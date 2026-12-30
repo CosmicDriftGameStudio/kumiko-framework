@@ -1,49 +1,66 @@
 # UI Walkthrough
 
+A task list with the full app frame: sign-in, language, light and dark theme, and switching between tenants.
+
 Full-stack demo of the Kumiko renderer: `DefaultAppShell` +
 `LanguageSwitcher` + `ThemeToggle` + `emailPasswordClient` +
 `TenantSwitcher` + tasks CRUD. Boots via `runDevApp` from
 `@cosmicdrift/kumiko-dev-server` in auth mode (login screen before
 access) with two dev tenants so the TenantSwitcher is visible.
 
-## Run
+## Start
+
+You see a task app with login, side menu and tenant data.
+
+From the repo root:
 
 ```bash
-# Boot Postgres + Redis (once)
-bun kumiko dev
-
-# In a new terminal — boots the sample on http://localhost:4173
-cd samples/apps/ui-walkthrough && bun dev
+bun install
+docker compose up -d --wait postgres redis
+cd samples/apps/ui-walkthrough
+bun run dev
 ```
 
-Port 4173 is hardcoded in the dev script so three samples can run in
-parallel (workspaces=4174, showcase=4175). Use
-`KUMIKO_DEV_DB_NAME=tasks_demo bun dev` for a persistent DB (data
-survives restarts).
+Open [http://localhost:4173](http://localhost:4173). Sign in as `admin@kumiko.dev` with password `kumiko-admin`.
 
-## Design-Abnahme #3381
+Port 15432 or 16379 already taken? Start the containers on other ports and tell the app where they are:
+
+```bash
+KUMIKO_PG_PORT=25432 KUMIKO_REDIS_PORT=26379 docker compose up -d --wait postgres redis
+export TEST_DATABASE_URL=postgresql://kumiko:kumiko@localhost:25432/kumiko_test
+export REDIS_URL=redis://localhost:26379
+```
+
+Things to try first:
+
+- Create a task under New task.
+- Open Leases to see a list with many rows.
+- Switch light and dark with the moon button.
+
+The admin is a member of two tenants. The tenant switcher in the top bar toggles
+between "Dev Tenant" (role Admin) and "Beta Tenant" (role User), which shows that
+memberships are isolated per tenant.
+
+Set `KUMIKO_DEV_DB_NAME=tasks_demo` to keep your data between restarts.
+
+## Design review #3381
 
 Features `rental` (319 leases, 19 board rows first) and `vehicles`
 (Octavia + 4 campaigns) mirror the design board masks.
 
-```bash
-bun kumiko dev
-cd samples/apps/ui-walkthrough && bun dev   # http://localhost:4173, admin@kumiko.dev / kumiko-admin
-```
+| Mask   | Route                                                                                           |
+| ------ | ----------------------------------------------------------------------------------------------- |
+| List   | `/lease-list` (pager check: `/lease-list-short`, 3 rows)                                        |
+| Detail | click "Max Nachmieter" (`/lease-detail/00000000-0000-4000-8000-000000003103`), tab "Positionen" |
+| Drawer | Positionen tab, button "Miete anpassen" (adjust rent)                                           |
+| Form   | `/vehicle-list`, click "Octavia" (`/vehicle-edit`)                                              |
+| Wizard | `/vehicle-list`, row menu "Schritt für Schritt" (`/vehicle-wizard`), 3x "Weiter" for step 4     |
+| Mobile | `/campaign-list` at 390 px width                                                                |
 
-| Mask     | Route                                                                                           |
-| -------- | ----------------------------------------------------------------------------------------------- |
-| Liste    | `/lease-list` (pager check: `/lease-list-short`, 3 rows)                                        |
-| Detail   | click "Max Nachmieter" (`/lease-detail/00000000-0000-4000-8000-000000003103`), tab "Positionen" |
-| Drawer   | Positionen tab, button "Miete anpassen"                                                         |
-| Formular | `/vehicle-list`, click "Octavia" (`/vehicle-edit`)                                              |
-| Wizard   | `/vehicle-list`, row menu "Schritt für Schritt" (`/vehicle-wizard`), 3x "Weiter" for step 4     |
-| Mobile   | `/campaign-list` at 390 px width                                                                |
-
-Screenshots (light 1440x900, mobile 390x844, dark for liste and detail):
+Screenshots (light 1440x900, mobile 390x844, dark for list and detail):
 
 ```bash
-SCREENSHOT_DIR=/path/to/shots bun --env-file=../../../.env x playwright test e2e/screenshots.spec.ts --config=playwright.config.ts
+SCREENSHOT_DIR=/path/to/shots bun x playwright test e2e/screenshots.spec.ts --config=playwright.config.ts
 ```
 
 ## Schema
@@ -56,17 +73,6 @@ pattern used by `kumiko new app` and production apps like publicstatus.
 # From this directory — static schema/boot alignment check (no DB)
 bun test src/__tests__/schema-alignment.test.ts
 ```
-
-## Login
-
-```
-admin@kumiko.dev
-kumiko-admin
-```
-
-The admin is a member of two tenants — the TenantSwitcher in the
-topbar toggles between "Dev Tenant" (role Admin) and "Beta Tenant"
-(role User), proving tenant-isolated memberships.
 
 ## What to try
 

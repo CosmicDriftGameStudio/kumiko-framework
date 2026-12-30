@@ -25,20 +25,26 @@ import {
   setupTestStackForSuite,
   userOfNewTenant,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { capturedEvents, OPERATOR_TENANT_ID, pubsubOrderFeature } from "../feature";
+import { pubsubOrderFeature } from "../feature";
+import {
+  capturedEvents,
+  OPERATOR_TENANT_ID,
+  ORDER_PLACED,
+  orderReactionsFeature,
+} from "../reactions";
 
 const PLACE_ORDER = "pubsub-orders:write:order:place";
-const ORDER_PLACED = "pubsub-orders:event:order-placed";
-const PROGRESS = "pubsub-orders:query:operator:progress";
-const OPERATOR_PROJECTION = "pubsub-orders:projection:operator-order-counts";
+const PROGRESS = "order-reactions:query:operator:progress";
+const OPERATOR_PROJECTION = "order-reactions:projection:operator-order-counts";
 
 const customerA = userOfNewTenant(["Customer", "Admin"]);
 const customerB = userOfNewTenant(["Customer", "Admin"]);
 const operator = createTestUser({ roles: ["Admin"], tenantId: OPERATOR_TENANT_ID });
 const auditEvents: EscapeHatchUseEvent[] = [];
 
+// #region test-setup
 const stack = setupTestStackForSuite(() => ({
-  features: [pubsubOrderFeature],
+  features: [pubsubOrderFeature, orderReactionsFeature],
   extraContext: {
     _escapeHatchAuditSink: async (event: EscapeHatchUseEvent) => {
       auditEvents.push(event);
@@ -62,10 +68,12 @@ async function placeOrders(user: SessionUser, ...customers: string[]): Promise<s
 // The dispatcher is built but not started in tests: runOnce drains without a timer.
 const deliverEvents = () => stack.eventDispatcher?.runOnce();
 const orderPlacedEvents = () => selectMany(stack.db, eventsTable, { type: ORDER_PLACED });
+// #endregion test-setup
 
 describe("cross-feature reactions via ctx.events.append + r.multiStreamProjection", () => {
+  // #region test-reaction
   test("write commits → event on aggregate stream → MSP handler receives it", async () => {
-    const [orderId] = await placeOrders(customerA, "Alice");
+    const [orderId = ""] = await placeOrders(customerA, "Alice");
     const { tenantId } = customerA;
     const payload = { id: orderId, customer: "Alice", product: "Widget" };
 
@@ -84,6 +92,7 @@ describe("cross-feature reactions via ctx.events.append + r.multiStreamProjectio
     await deliverEvents();
     expect(capturedEvents).toEqual([{ type: ORDER_PLACED, payload, tenantId }]);
   });
+  // #endregion test-reaction
 
   test("a refused write leaves no event and the MSP is not invoked", async () => {
     await stack.http.writeErr(PLACE_ORDER, { customer: "" }, customerA);
@@ -108,7 +117,7 @@ describe("r.multiStreamProjection with crossTenant", () => {
 
   async function tenantsOfOrdersSeenBy(user: SessionUser): Promise<string[]> {
     const { rows } = await stack.http.queryOk<{ rows: { sourceTenantId: string }[] }>(
-      "pubsub-orders:query:operator:counts",
+      "order-reactions:query:operator:counts",
       {},
       user,
     );

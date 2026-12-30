@@ -1,4 +1,4 @@
-# Realtime SSE
+# Server-sent events live updates example
 
 Server-sent events — live updates without F5.
 

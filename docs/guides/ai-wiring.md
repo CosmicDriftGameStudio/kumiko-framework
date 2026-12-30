@@ -10,74 +10,13 @@ This guide is for the developer who deploys an app with `ai-foundation` and for 
 
 ## Add the assistant to an existing app
 
-The AI packages are part of the regular version from 0.431.0. First move every `@cosmicdrift/*` package in your app to the latest version, then add the AI packages. All of them must stay on the same version:
-
-```bash
-bun add @cosmicdrift/kumiko-ai-agent @cosmicdrift/kumiko-ai-foundation \
-  @cosmicdrift/kumiko-prompt-store \
-  @cosmicdrift/kumiko-ai-provider-anthropic \
-  @cosmicdrift/kumiko-ai-provider-openai-compat
-```
-
-In `src/run-config.ts`, add the imports and append the entries to `APP_FEATURES`. The assistant also needs `tenant`, `config` and `secrets`, which a scaffolded app already has.
-
-```ts illustration
-import { aiAgentUserDataFeature, createAiAgentFeature } from "@cosmicdrift/kumiko-ai-agent";
-import { aiFoundationFeature } from "@cosmicdrift/kumiko-ai-foundation";
-import { aiProviderAnthropicFeature } from "@cosmicdrift/kumiko-ai-provider-anthropic";
-import { aiProviderOpenAICompatFeature } from "@cosmicdrift/kumiko-ai-provider-openai-compat";
-import { createCapCounterFeature } from "@cosmicdrift/kumiko-bundled-features/cap-counter";
-import { promptStoreFeature, promptStoreUserDataFeature } from "@cosmicdrift/kumiko-prompt-store";
-
-export const APP_FEATURES = [
-  // ...the features already in the list
-  createCapCounterFeature(), // counts tokens against the monthly limit
-  aiFoundationFeature,
-  promptStoreFeature,
-  promptStoreUserDataFeature, // export and erasure of personal data
-  aiProviderAnthropicFeature,
-  aiProviderOpenAICompatFeature,
-  createAiAgentFeature(),
-  aiAgentUserDataFeature, // same for the assistant's conversations
-] as const;
-```
-
-The two `UserData` features are required once your app uses `user-data-rights`; without them it does not boot.
-
-In `src/client.tsx`, show the assistant in three places:
-
-```tsx illustration
-import { AgentLayer, AgentTrigger, aiAgentClient } from "@cosmicdrift/kumiko-ai-agent/web";
-
-// 1. and 2. inside your app shell: the header button and the window
-<DefaultAppShell
-  brand={<span className="font-semibold tracking-tight">my-app</span>}
-  schema={schema}
-  headerActions={<AgentTrigger />}
-  {...(user !== undefined && { user })}
->
-  {children}
-  <AgentLayer />
-</DefaultAppShell>
-
-// 3. in createKumikoApp: add aiAgentClient() to your client features
-clientFeatures: [localeDeClient(), emailPasswordClient(), tasksClient, aiAgentClient()],
-```
-
-In `src/styles.css`, add this line after the existing renderer import:
-
-```css
-@import "@cosmicdrift/kumiko-ai-agent/web/styles.css";
-```
-
-`bun dev` creates the new tables by itself. For production, run `bun run schema:generate add-assistant`, commit the migration and apply it with `bun run schema:apply`. Then connect a model: sign in as admin, add a connection under "AI providers" and pick a standard text model.
+Follow [Existing app in the AI quickstart](/en/ai/quickstart/#existing-app): packages, features, web app, tables and model connection. The assistant also needs `tenant`, `config` and `secrets`, which a scaffolded app already has. The `ai-agent-basic` sample keeps the feature list in its own file, `src/ai-features.ts`.
 
 ## When the assistant asks
 
-Every write, and every read with a risk above low, waits for **Apply** (the button reads **Create** when every step creates a record). There are two exceptions, both set up by the developer:
+[Risk levels and when the assistant asks](/en/guides/ai-agent-ready/#risk-levels-and-when-the-assistant-asks) has the rules. The card's button reads **Apply**, or **Create** when every step creates a record.
 
-- A write marked `agent: { risk: "low", effect: "proposal" }` runs at once. Use it for writes that only change a suggestion a person still approves.
-- Users can allow single actions for good. Pass `editEnabled: true` to `createAiAgentFeature`, mount `createAiAgentEditFeature()` from `@cosmicdrift/kumiko-ai-agent/edit` (the app needs both or does not boot) and have an admin set the assistant's mode to edit in **Agent settings**. The card then offers "Run without asking from now on", and the exception applies to the user who clicks it. The link shows only in edit mode. High-risk actions, `effect: "outbound"` handlers and calls for which `resolveToolCallNotes` reports a consequence never show it.
+To let users allow single actions for good, pass `editEnabled: true` to `createAiAgentFeature` and mount `createAiAgentEditFeature()` from `@cosmicdrift/kumiko-ai-agent/edit` (the app needs both or does not boot). Then an admin sets **AI assistant mode** to edit on the **AI assistant** settings screen.
 
 ## Where a standard model comes from
 
@@ -100,7 +39,7 @@ The platform catalogs load on boot and on **Refresh now** in the platform row of
 
 ## EU/ZDR
 
-With `enforceEuZdr: true` every connection must run on an EU endpoint with zero data retention. When the OpenRouter address in **AI platform** is empty, the platform uses `https://eu.openrouter.ai/api/v1` on its own; there is nothing to set. An address you enter yourself must lie on one of the `euZdrEndpoints` (default `https://eu.openrouter.ai`). Any other address stays refused, and the provider list says so.
+With `enforceEuZdr: true` every connection must run on an EU endpoint with zero data retention. When the OpenRouter address in **AI platform** is empty, the platform uses `https://eu.openrouter.ai/api/v1` on its own; there is nothing to set. An address you enter yourself must lie on one of the `euZdrEndpoints` (default `https://eu.openrouter.ai`). Any other address stays refused, and the provider list says so. Under this policy dictation is not live, and read aloud is refused because its request cannot carry the routing.
 
 ## What the assistant says
 
@@ -136,7 +75,7 @@ App screens that use AI show the same notice with `useTextSetupGap(enabled)` and
 
 | Screen | Role | Purpose |
 | --- | --- | --- |
-| **AI platform** | SystemAdmin | Platform keys, addresses, monthly limits per tenant. |
+| **AI platform** | SystemAdmin | Platform keys, addresses, monthly limits (one value for every tenant). |
 | **Platform standard models** | SystemAdmin | Default models for every tenant without its own choice. |
 | **AI providers** | TenantAdmin, SystemAdmin | Own connections, status and problem of every connection. |
 | **Standard models** | TenantAdmin | The tenant's own choice. |
@@ -145,8 +84,17 @@ An app that has a platform workspace adds the nav entry `PLATFORM_STANDARD_MODEL
 
 ## Checking a running installation
 
-The framework's **System check** (`/main/system-check`) runs probes against the real services. `ai-foundation` adds `ai-connections`, `ai-standard-models` (tenant), `ai-platform-connections` (system) and the paid `ai-extract-test-invoice`, which has its own button, "Test AI extraction · about 1 cent", and skips tenants on the platform connection. Failure texts reuse the reasons of the provider list above.
+The framework's **System check** (`/main/system-check`) runs probes against the real services. `ai-foundation` adds these:
+
+| Probe | Scope | What it checks |
+| --- | --- | --- |
+| `ai-connections` | tenant, free | Every connection of the tenant answers and lists models. |
+| `ai-standard-models` | tenant, free | Each standard model is offered by its connection and allowed for the tenant's tier. |
+| `ai-platform-connections` | system, free | The platform connections with a key. |
+| `ai-extract-test-invoice` | tenant, paid | Extracts a test invoice and compares supplier, date and total. It has its own button, "Test AI extraction · about 1 cent", and skips tenants on the platform connection. |
+
+Failure texts reuse the reasons of the provider list above.
 
 **AI calls** shows every model call of the tenant with tokens and cost. `createAiFoundationFeature({ aiCalls: { costs: "hidden" } })` removes the costs for every caller; `handlerLabels` names the app's handlers in the "Function" column.
 
-Details for both, and the assistant side of this guide, are in the [`ai-agent-basic` sample README](../../samples/recipes/ai-agent-basic/README.md).
+See [Models and costs](/en/ai/models-and-costs/) for limits and prices, and [The Assistant](/en/ai/assistant/) for modes and approvals.

@@ -100,7 +100,8 @@ export function validateBoot(
   const warnings: BootWarning[] = [];
   const warn: BootWarningSink = (warning) => {
     warnings.push(warning);
-    log.warn(warning.message);
+    // One per nav entry would bury the log; emitBootWarnings logs a single summary instead.
+    if (warning.kind !== "nav/screen-unreachable") log.warn(warning.message);
   };
   const ctx = buildBootContext(dedupeFeatures(rawFeatures), options, warn);
   const report = createBootReport();
@@ -109,6 +110,6 @@ export function validateBoot(
   runAppWidePhase(report, ctx);
   runEnvironmentPhase(report, ctx, flags);
   report.finish();
-  emitBootWarnings(ctx);
+  emitBootWarnings(ctx, (line) => log.warn(line));
   return { warnings };
 }

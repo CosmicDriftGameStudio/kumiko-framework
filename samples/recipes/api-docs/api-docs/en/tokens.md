@@ -5,8 +5,6 @@ description: "Create a token for Helpdesk, choose its rights, and look up errors
 
 An API token lets a script or another service call the Helpdesk API in your name. Its rights decide which data it may read or change.
 
-API tokens are included in every Helpdesk plan.
-
 ## Create a token
 
 1. Open Settings › API tokens.

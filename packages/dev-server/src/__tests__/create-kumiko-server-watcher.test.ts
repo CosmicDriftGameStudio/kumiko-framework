@@ -3,12 +3,12 @@
 // costs either needless restarts or schema changes that never arrive.
 
 import { describe, expect, test } from "bun:test";
-import { readdirSync, utimesSync } from "node:fs";
+import { chmodSync, readdirSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import {
   classifyChange,
   classifyWatchedChange,
-  isUnchangedSinceWatchStart,
+  createSaveDetector,
   probeFilesystemClockMs,
 } from "../create-kumiko-server-watcher.ts";
 import { devServers } from "./dev-server-stage.ts";
@@ -77,20 +77,30 @@ describe("files saved around the start of the watcher", () => {
   }
 
   test.each([
-    ["before the start is unchanged", -7000, true],
-    ["after the start is changed", 7000, false],
-  ])("a file saved %s", (_case, offsetMs, unchanged) => {
+    ["before the start does not count", -7000, false],
+    ["after the start counts", 7000, true],
+  ])("a file saved %s", (_case, offsetMs, counts) => {
     const path = fileSavedAt(WATCH_STARTED_AT_MS + offsetMs);
-    expect(isUnchangedSinceWatchStart(path, WATCH_STARTED_AT_MS)).toBe(unchanged);
+    expect(createSaveDetector(WATCH_STARTED_AT_MS)(path)).toBe(counts);
+  });
+
+  test("a saved file whose mode changes does not count again until the next save", () => {
+    const path = fileSavedAt(WATCH_STARTED_AT_MS + 7000);
+    const isNewSave = createSaveDetector(WATCH_STARTED_AT_MS);
+    expect(isNewSave(path)).toBe(true);
+    chmodSync(path, 0o600);
+    expect(isNewSave(path)).toBe(false);
+    utimesSync(path, WATCH_STARTED_AT_MS / 1000 + 8, WATCH_STARTED_AT_MS / 1000 + 8);
+    expect(isNewSave(path)).toBe(true);
   });
 
   test("a deleted or renamed file counts as changed", () => {
-    expect(isUnchangedSinceWatchStart(join(folder(), "gone.ts"), WATCH_STARTED_AT_MS)).toBe(false);
+    expect(createSaveDetector(WATCH_STARTED_AT_MS)(join(folder(), "gone.ts"))).toBe(true);
   });
 
   test("a file saved at the clock probe's own mtime counts as changed, not skipped", () => {
     const probeMs = probeFilesystemClockMs(folder());
-    expect(isUnchangedSinceWatchStart(fileSavedAt(probeMs), probeMs)).toBe(false);
+    expect(createSaveDetector(probeMs)(fileSavedAt(probeMs))).toBe(true);
   });
 
   test("the clock probe removes its directory", () => {

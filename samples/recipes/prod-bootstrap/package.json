@@ -1,0 +1,13 @@
+{
+  "name": "@cosmicdrift/kumiko-sample-prod-bootstrap",
+  "description": "runBootstrap: create the first tenant and invite its admins on a fresh deployment.",
+  "private": true,
+  "dependencies": {
+    "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+    "@cosmicdrift/kumiko-framework": "workspace:*",
+    "@cosmicdrift/kumiko-server-runtime": "workspace:*"
+  },
+  "devDependencies": {
+    "@cosmicdrift/kumiko-testing": "workspace:*"
+  }
+}

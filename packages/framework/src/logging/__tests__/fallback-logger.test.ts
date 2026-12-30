@@ -5,10 +5,13 @@
 // consistent.
 
 import { describe, expect, mock, spyOn, test } from "bun:test";
+import { withEnv, withEnvForEachTest } from "@cosmicdrift/kumiko-testing/helpers";
 import type { Logger } from "../types.ts";
 import { createFallbackLogger, setProcessLogger } from "../utils.ts";
 
 describe("createFallbackLogger", () => {
+  withEnvForEachTest({ LOG_LEVEL: "debug" });
+
   describe("with a wrapped logger", () => {
     test("delegates to logger.error with [namespace] prefix (no colon)", () => {
       const error = mock((_msg: string, _data?: Record<string, unknown>) => {});
@@ -124,6 +127,26 @@ describe("createFallbackLogger", () => {
 
         expect(spy).toHaveBeenCalledTimes(1);
         expect(spy).toHaveBeenCalledWith("[boot] no logger wired", { phase: "init" });
+      } finally {
+        spy.mockRestore();
+      }
+    });
+  });
+
+  describe("console debug follows LOG_LEVEL", () => {
+    test("stays silent at the default level, while an injected logger still gets debug", async () => {
+      const spy = spyOn(console, "debug").mockImplementation(() => {});
+      const debug = mock((_msg: string, _data?: Record<string, unknown>) => {});
+      try {
+        for (const level of [undefined, "info", "warn"]) {
+          await withEnv({ LOG_LEVEL: level }, () => {
+            createFallbackLogger("quiet").debug("noise");
+            createFallbackLogger("quiet", { error: () => {}, debug }).debug("kept");
+          });
+        }
+
+        expect(spy).not.toHaveBeenCalled();
+        expect(debug).toHaveBeenCalledTimes(3);
       } finally {
         spy.mockRestore();
       }

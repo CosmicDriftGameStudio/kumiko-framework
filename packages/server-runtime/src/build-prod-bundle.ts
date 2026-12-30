@@ -592,11 +592,11 @@ export function assertRendererWebShellPresent(css: string, stylesheet: ResolvedS
   // skip: shell sentinel class present, styles were scanned correctly
   if (css.includes(RENDERER_WEB_SHELL_SENTINEL)) return;
   throw new Error(
-    `[kumiko build] renderer-web-Fallback-CSS ohne Shell-Klasse "${RENDERER_WEB_SHELL_SENTINEL}" — ` +
-      "die DefaultAppShell/WorkspaceShell-Styles fehlen, prod würde unstyled rendern. Meist ist " +
-      "@cosmicdrift/kumiko-renderer/web nicht dort installiert wo Tailwind seine Source scannt. " +
-      'Fix: src/styles.css anlegen mit `@import "@cosmicdrift/kumiko-renderer/web/styles.css";` ' +
-      '(+ `@source "./**/*.{ts,tsx}";` um auch eigene Komponenten zu scannen).',
+    `[kumiko build] renderer-web fallback CSS is missing the shell class "${RENDERER_WEB_SHELL_SENTINEL}" — ` +
+      "the DefaultAppShell/WorkspaceShell styles are absent, so prod would render unstyled. Usually " +
+      "@cosmicdrift/kumiko-renderer/web is not installed where Tailwind scans its sources. " +
+      'Fix: create src/styles.css with `@import "@cosmicdrift/kumiko-renderer/web/styles.css";` ' +
+      '(+ `@source "./**/*.{ts,tsx}";` to scan your own components too).',
   );
 }
 
@@ -656,12 +656,12 @@ export async function runTailwindOnce(entry: string, cwd: string): Promise<strin
   const cliPath = resolveTailwindCli({ bun: Bun, cwd });
   if (cliPath === undefined) {
     throw new Error(
-      "[kumiko build] @tailwindcss/cli nicht auflösbar — `bun install` im App-Root ausführen.",
+      "[kumiko build] @tailwindcss/cli cannot be resolved — run `bun install` in the app root.",
     );
   }
   if (!canResolveTailwindStylesheet(entry, { bun: Bun, cwd })) {
     throw new Error(
-      `[kumiko build] tailwindcss nicht auflösbar für ${entry} — peer dependency fehlt am Stylesheet-Ort.`,
+      `[kumiko build] tailwindcss cannot be resolved for ${entry} — the peer dependency is missing next to the stylesheet.`,
     );
   }
   const { compile, optimize, Scanner } = await loadTailwindEngine(cliPath, Bun);
@@ -883,16 +883,16 @@ function buildMissingTemplateError(manifest: BuildManifest, entry: ClientEntry):
       `(sourceFile: "src/${sourceBasename}").\n\n`
     : "";
   return (
-    `[kumiko build] kein ${entry.htmlPath} gefunden für Entry "src/${sourceBasename}", ` +
-    `aber es gibt JS/CSS-Output.\n` +
+    `[kumiko build] no ${entry.htmlPath} found for entry "src/${sourceBasename}", ` +
+    `but there is JS/CSS output.\n` +
     discoveryHint +
-    `Leg ein public/${basenameOf(entry.htmlPath)} oder ${basenameOf(entry.htmlPath)} im App-Root an, z. B.:\n` +
+    `Create public/${basenameOf(entry.htmlPath)} or ${basenameOf(entry.htmlPath)} in the app root, e.g.:\n` +
     `\n` +
     `<!doctype html>\n` +
     `<html>\n` +
     `  <head>\n` +
     `    <meta charset="utf-8" />\n` +
-    `    <title>Meine App</title>\n` +
+    `    <title>My App</title>\n` +
     cssLine +
     `  </head>\n` +
     `  <body>\n` +
@@ -901,7 +901,7 @@ function buildMissingTemplateError(manifest: BuildManifest, entry: ClientEntry):
     `  </body>\n` +
     `</html>\n` +
     `\n` +
-    `Der Build ersetzt /styles.css und /${entry.manifestKey} durch die gehashten URLs.`
+    `The build replaces /styles.css and /${entry.manifestKey} with the hashed URLs.`
   );
 }
 
@@ -945,7 +945,7 @@ export function injectAssetTags(
         htmlPath: entry.htmlPath,
         assetKey: "styles.css",
         tagSnippet: `<link rel="stylesheet" href="/styles.css" />`,
-        insertHint: "ins <head>",
+        insertHint: "inside <head>",
         hashedAssetHint: "/assets/styles-<hash>.css",
       },
     );
@@ -964,7 +964,7 @@ export function injectAssetTags(
       assetKey: entry.manifestKey,
       // html-ok: Error-help text (tag snippet as text), never rendered.
       tagSnippet: `<script type="module" src="/${entry.manifestKey}"></script>`,
-      insertHint: "vor </body>",
+      insertHint: "before </body>",
       hashedAssetHint: `/assets/${entry.manifestKey.replace(/\.js$/, "")}-<hash>.js`,
     });
   }
@@ -994,11 +994,11 @@ function buildMissingTagError(args: {
 }): string {
   const tpl = basenameOf(args.htmlPath);
   return (
-    `[kumiko build] ${tpl} hat keinen Entry-Tag für /${args.assetKey} — füg ${args.insertHint} ein:\n` +
+    `[kumiko build] ${tpl} has no entry tag for /${args.assetKey} — add this ${args.insertHint}:\n` +
     `\n` +
     `    ${args.tagSnippet}\n` +
     `\n` +
-    `Der Build ersetzt das durch ${args.hashedAssetHint}. Im Dev-Server liefert er die Datei direkt.`
+    `The build replaces it with ${args.hashedAssetHint}. The dev server serves the file directly.`
   );
 }
 

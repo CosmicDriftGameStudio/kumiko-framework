@@ -56,6 +56,11 @@ export const supportFeature = defineFeature("support", (r) => {
   // The settings screen shows these texts for every catalog category; boot fails without them.
   r.translations({
     keys: {
+      "support.ticketAssigned.title": { en: "New ticket: {title}", de: "Neues Ticket: {title}" },
+      "support.ticketAssigned.body": {
+        en: "A ticket was assigned to you.",
+        de: "Dir wurde ein Ticket zugewiesen.",
+      },
       "delivery.category.tickets.label": { en: "Tickets" },
       "delivery.category.tickets.hint": { en: "Notices about tickets assigned to you." },
       "delivery.category.account-security.label": { en: "Account security" },
@@ -92,10 +97,12 @@ export const supportFeature = defineFeature("support", (r) => {
     // template with the notify data as variables. A catalog notification that allows push needs
     // templates.push, and the text shows on the lock screen: no names, amounts or bank data.
     templates: {
-      inApp: (data) => ({
-        title: `New ticket: ${data["title"]}`,
-        body: (data["description"] as string) || "A ticket was assigned to you.",
+      // #region recipient-language
+      inApp: (data, { t }) => ({
+        title: t("support.ticketAssigned.title", { title: data["title"] }),
+        body: (data["description"] as string) || t("support.ticketAssigned.body"),
       }),
+      // #endregion recipient-language
       push: () => ({
         title: "New ticket",
         body: "A ticket was assigned to you.",

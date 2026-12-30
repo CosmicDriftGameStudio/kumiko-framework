@@ -76,13 +76,13 @@ function assetPathFor(entryName: string): string {
 export function normalizeEntries(options: CreateKumikoServerOptions): readonly NormalizedEntry[] {
   if (options.clientEntries !== undefined && options.clientEntry !== undefined) {
     throw new Error(
-      "[kumiko-server] clientEntry und clientEntries sind mutually exclusive — wähle eins",
+      "[kumiko-server] clientEntry and clientEntries are mutually exclusive, pick one",
     );
   }
   if (options.clientEntries !== undefined && options.clientEntries.length > 0) {
     if (options.hostDispatch === undefined) {
       throw new Error(
-        "[kumiko-server] clientEntries braucht hostDispatch — sonst weiß der Server nicht welches Template er liefern soll",
+        "[kumiko-server] clientEntries needs hostDispatch, otherwise the server cannot tell which template to serve",
       );
     }
     return options.clientEntries.map((e) => ({

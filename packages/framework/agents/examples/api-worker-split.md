@@ -6,7 +6,7 @@ Split deploy topology: API process (runSingleInstance:false, enqueue-only) + wor
 
 ## README
 
-# API/Worker-Split
+# API and worker process split example
 
 Run Kumiko as two separate processes — an HTTP API that only enqueues jobs,
 and a worker that executes them and applies the read models the API skips.

@@ -1,17 +1,20 @@
 {
   "name": "@cosmicdrift/kumiko-sample-user-data-rights-demo",
-  "description": "Sample-App: user-data-rights + EXT_USER_DATA-Hooks am Beispiel einer Todos-Domain. Demonstriert DSGVO Art. 15 (Auskunft / Export) + Art. 17 (Forget mit Grace) + Art. 18 (Restriction) end-to-end — App-Author registriert pro Domain-Entity einen export- + delete-Hook, der Rest kommt aus user-data-rights.",
+  "description": "user-data-rights with EXT_USER_DATA hooks on a todo feature: export, delayed deletion and account freeze (GDPR Art. 15, 17, 18).",
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "PORT=4291 bun --env-file=../../../.env run kumiko-dev bin/server.ts"
+    "dev": "PORT=4291 bun --preload @cosmicdrift/kumiko-testing/preload/env ../../../node_modules/.bin/kumiko-dev bin/server.ts"
   },
   "dependencies": {
     "@cosmicdrift/kumiko-bundled-features": "workspace:*",
     "@cosmicdrift/kumiko-dev-server": "workspace:*",
     "@cosmicdrift/kumiko-framework": "workspace:*",
     "zod": "^4.6.7",
-    "@cosmicdrift/kumiko-locale-de": "workspace:*"
+    "@cosmicdrift/kumiko-locale-de": "workspace:*",
+    "@cosmicdrift/kumiko-renderer": "workspace:*",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@cosmicdrift/kumiko-testing": "workspace:*"

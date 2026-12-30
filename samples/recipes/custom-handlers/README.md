@@ -1,9 +1,9 @@
-# Custom handlers
+# Custom write and query handlers example
 
 Replace the default CRUD with handler bodies that carry business rules.
-This recipe ships a `counter` entity with three custom write handlers
-(create, increment with read-modify-write, reset with last-writer-wins)
-plus a custom query that filters the projection.
+This recipe ships a `counter` entity with five write handlers (create, create
+many, increment with read-modify-write, reset with last-writer-wins, archive)
+and several query handlers, among them one that filters the projection.
 
 The point is to show the **boundary**: where the entity executor stops
 doing work for you and where your code has to take over. The framework
@@ -16,6 +16,10 @@ logic is yours.
 - **`r.writeHandler({ name, schema, handler, access })`** — the inline
   form, useful when the handler body is short and stays close to its
   registration.
+- **A business rule that rejects**: `increment` on an archived counter
+  returns `failUnprocessable("counter_archived")`, so the caller gets HTTP 422
+  with `error.code` `unprocessable` and `error.details.reason`
+  `counter_archived`, and nothing is written.
 - **Read-modify-write with optimistic locking** — `increment` reads the
   current count, computes the new one, and updates with the version it
   read. Two concurrent increments cannot both succeed.
@@ -57,10 +61,9 @@ the line.
 
 ## Source
 
-The whole feature lives in `src/feature.ts` (~100 lines). Integration
-tests cover the optimistic-lock case, the skip-lock case, and the
-custom-filter query.
+The whole feature lives in `src/feature.ts`. Integration tests cover the
+optimistic-lock case, the skip-lock case, and the custom-filter query.
 
 ```bash
-bun kumiko test integration samples/custom-handlers
+bun kumiko test integration samples/recipes/custom-handlers
 ```

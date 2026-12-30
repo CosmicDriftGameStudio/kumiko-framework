@@ -40,7 +40,7 @@ test.each([
   ["an unknown consumer", "status no-such-consumer", "not found"],
   ["no name", "status", "Usage:"],
   // Falling back to the shared consumer would report the wrong one.
-  ["no instance id", `status ${CONSUMER} --instance-id`, "--instance-id braucht einen Wert"],
+  ["no instance id", `status ${CONSUMER} --instance-id`, "--instance-id needs a value"],
   ["restart of a consumer that is not dead", `restart ${CONSUMER}`, "not dead"],
   ["an unknown subcommand", "bogus", "Subcommands:"],
 ])("%s exits 1 and changes nothing", async (_what, command, message) => {

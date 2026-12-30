@@ -184,6 +184,15 @@ describe("letter-foundation sample", () => {
     expect((await detailOf(first.letterId)).status).toBe(LETTER_STATE.awaitingApproval);
   });
 
+  test("letter options come from the selected provider", async () => {
+    const options = await stack.http.writeOk<{ shippingModes: string[] }>(
+      "statements:write:letter-options",
+      {},
+      CLERK,
+    );
+    expect(options.shippingModes).toContain("standard");
+  });
+
   test("the key follows the recipient id, not the address", async () => {
     const payload = await statementPayload();
     const other = { ...payload, recipientId: "recipient-2", fileRefId: await seedPdf() };

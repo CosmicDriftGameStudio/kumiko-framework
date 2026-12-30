@@ -1,12 +1,43 @@
 # use-all-bundled
 
+One app with almost every bundled feature switched on, to look up how a feature is mounted.
+
 Canonical smoke-sample. Mounts every bundled-feature so framework-CI catches feature-coverage gaps that real apps (which mount only what they use) silently miss.
+
+## Start
+
+You see an admin area with every bundled feature switched on.
+
+From the repo root:
+
+```bash
+bun install
+docker compose up -d --wait postgres redis
+cd samples/apps/use-all-bundled
+bun run dev
+```
+
+Open [http://localhost:4186](http://localhost:4186). Sign in as `admin@kumiko.dev` with password `kumiko-admin`.
+
+Port 15432 or 16379 already taken? Start the containers on other ports and tell the app where they are:
+
+```bash
+KUMIKO_PG_PORT=25432 KUMIKO_REDIS_PORT=26379 docker compose up -d --wait postgres redis
+export TEST_DATABASE_URL=postgresql://kumiko:kumiko@localhost:25432/kumiko_test
+export REDIS_URL=redis://localhost:26379
+```
+
+Things to try first:
+
+- Open Overview.
+- Open Team or Audit.
+- Use the search field above the menu to jump to a screen.
 
 ## Why
 
-Sprint 9.8 found 12 framework bugs in a Studio deployment that all could have
-been caught earlier: 27 of 30 bundled features had zero integration coverage
-from any real app. This sample is the gate.
+Real apps mount only the features they use. A wiring bug in any other bundled
+feature would stay hidden until someone mounts it. This sample mounts them
+together, so CI finds such a bug first.
 
 ## CI-Gate
 

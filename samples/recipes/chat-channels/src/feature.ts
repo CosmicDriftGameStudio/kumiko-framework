@@ -5,6 +5,7 @@
 // `route` — it never sees the webhook URL. The tenant stores that URL as a secret
 // under `channel-slack:webhooks.<connection name>`.
 
+// #region announce
 import {
   defineFeature,
   defineWriteHandler,
@@ -38,3 +39,4 @@ export const opsFeature = defineFeature("ops", (r) => {
     }),
   );
 });
+// #endregion announce

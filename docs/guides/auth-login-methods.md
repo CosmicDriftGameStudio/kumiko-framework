@@ -15,17 +15,23 @@ An app picks its login methods when it wires the auth features. There is no tena
 | Passkey | mount `createAuthPasskeyFeature` | Face ID, Touch ID, Windows Hello or a security key |
 | Second factor | `createAuthMfaFeature({ factors })` | authenticator app (`"totp"`) or a code by mail (`"email"`) |
 
-```ts illustration
-createAuthEmailPasswordFeature({
-  loginMethods: ["password", "code"],
-  loginCode: { appUrl: "https://app.example.eu/login" }, // optional: link next to the code
-});
-createAuthMfaFeature({ issuer: "Example", factors: ["totp", "email"] });
-createAuthPasskeyFeature({
-  rpId: "app.example.eu",
-  rpName: "Example",
-  origins: ["https://app.example.eu"],
-});
+```ts illustration source="samples/recipes/auth-login-methods/src/login-methods.ts"
+import { createAuthEmailPasswordFeature } from "@cosmicdrift/kumiko-bundled-features/auth-email-password";
+import { createAuthMfaFeature } from "@cosmicdrift/kumiko-bundled-features/auth-mfa";
+import { createAuthPasskeyFeature } from "@cosmicdrift/kumiko-bundled-features/auth-passkey";
+
+export const loginFeatures = [
+  createAuthEmailPasswordFeature({
+    loginMethods: ["password", "code"],
+    loginCode: { appUrl: "https://app.example.eu/login" }, // optional: link next to the code
+  }),
+  createAuthMfaFeature({ issuer: "Example", factors: ["totp", "email"] }),
+  createAuthPasskeyFeature({
+    rpId: "app.example.eu",
+    rpName: "Example",
+    origins: ["https://app.example.eu"],
+  }),
+];
 ```
 
 ## Code by mail

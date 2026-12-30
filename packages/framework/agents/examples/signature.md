@@ -6,7 +6,7 @@ The signature bundled feature: a request for several signers, a signing link tha
 
 ## README
 
-# Signature
+# PDF signature request example
 
 Several people sign one PDF of the tenant, in person on a display or through a link. The last
 signature moves the request to `all-signed`; a job renders a signature page, appends it to the

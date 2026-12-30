@@ -5,9 +5,69 @@ verified: 2026-11-17
 
 # RBAC & Tenant-Isolation: role origins and the membership-role invariant
 
-How a session's roles are assembled, why platform-global roles must never live
-in a tenant membership, and why that invariant needs enforcement at *two*
-points — write time **and** read time.
+Restrict a field or a handler to a role, and keep platform roles out of tenant memberships.
+
+```ts illustration source="samples/recipes/field-access/src/feature.ts"
+import {
+  createEntity,
+  createEntityExecutor,
+  createNumberField,
+  createTextField,
+  defineFeature,
+} from "@cosmicdrift/kumiko-framework/engine";
+import { z } from "zod";
+
+export const employeeEntity = createEntity({
+  name: "employee",
+  table: "read_sample_employees",
+  fields: {
+    name: createTextField({ personal: { of: "id" }, find: "none", required: true }),
+    email: createTextField({ personal: { of: "id" }, find: "none", required: true }),
+    salary: createNumberField({
+      access: { read: ["Admin", "Accounting"], write: ["Admin"] },
+    }),
+    internalNotes: createTextField({
+      personal: { of: "id" },
+      find: "none",
+      access: { read: ["Admin"], write: ["Admin"] },
+    }),
+  },
+});
+
+const allRoles = { access: { roles: ["Admin", "Accounting", "Employee"] } } as const;
+
+export const employeeFeature = defineFeature("hr", (r) => {
+  const { executor } = createEntityExecutor(employeeEntity);
+  r.crud(employeeEntity, {
+    write: allRoles,
+    read: allRoles,
+    verbs: { delete: false, list: false, restore: false },
+  });
+
+  r.writeHandler({
+    name: "employee:set-salary",
+    schema: z.object({
+      id: z.uuid(),
+      version: z.number(),
+      changes: z.object({ salary: z.number() }),
+    }),
+    access: { roles: ["Admin"] },
+    handler: async (event, ctx) => executor.update(event.payload, event.user, ctx.db),
+  });
+});
+```
+
+For an `Employee`, `salary` is missing from query results, writing it fails with `field_access_denied`, and `employee:set-salary` is denied. Only the listed roles pass; `SystemAdmin` is not added for you. In a feature with restricted fields, name write handlers `entity:verb`, and give a standalone query handler `resultEntity` (or `unfilteredResult: { reason }`). A tested field example is [`samples/recipes/field-access`](https://github.com/CosmicDriftGameStudio/kumiko-framework/tree/main/samples/recipes/field-access).
+
+| I want to… | Section |
+| --- | --- |
+| understand platform roles and tenant roles | [Role origins](#decision-1--roles-have-two-origins-hasaccess-is-origin-blind) |
+| know when the active membership is checked | [Active membership](#decision-1a--active-membership-is-resolved-before-roles-are-assembled) |
+| know which roles a tenant can never grant | [Reserved roles](#decision-2--reserved-roles-are-global-only-the-invariant) |
+| read or write across tenants | [Cross-tenant paths](#decision-5--one-declaration-per-cross-tenant-path) |
+| use Postgres row level security | [Postgres RLS](#postgres-rls) |
+| let an app role see job failures | [Job status](#job-status-for-app-roles) |
+| know what CI checks | [Enforcement](#enforcement) |
 
 ## Context
 
@@ -19,11 +79,12 @@ the user/tenant admin screens) is gated on `SystemAdmin`. The entire isolation
 model rests on one assumption: **`SystemAdmin` cannot be obtained
 illegitimately.**
 
-A privilege-escalation bug broke exactly that assumption. `invite-create`
-accepted an arbitrary `role`, `accept` wrote it 1:1 into the membership, and
-login/switch-tenant merged membership roles flat into the session — so a
-Tenant-Admin could invite `SystemAdmin` and the invitee gained platform-wide,
-cross-tenant access. (Proven end-to-end before the fix.)
+Why the rules below exist: `invite-create` once accepted any `role`, `accept`
+copied it into the membership, and login and switch-tenant merged membership
+roles into the session. A Tenant-Admin could invite `SystemAdmin`, and the
+invitee got platform-wide access. Command-time checks alone do not close this,
+so the rule is enforced at write time and at read time
+([Decision 3](#decision-3--enforce-at-write-time-and-read-time)).
 
 ## Decision 1 — roles have two origins; `hasAccess` is origin-blind
 
@@ -127,8 +188,7 @@ is that pattern's equivalent self-check requirement.
 
 ## Decision 5 — one declaration per cross-tenant path
 
-`TenantDb.raw` existed as a silent, unfiltered escape hatch off `ctx.db` until
-fw#2860 removed it. Every cross-tenant read/write now goes through
+There is no `ctx.db.raw`. Every cross-tenant read/write goes through
 exactly one of the declarations below; framework infrastructure (the
 event-store executor, engine steps, jobs, MSP `apply`) gets its connection
 injected by the dispatcher, or resolves it through a framework-private
@@ -167,7 +227,7 @@ handlers keep `access` as the only gate. The former `crossTenant: true` option i
 
 ## Postgres RLS
 
-Since 0.390.0, row level security is on by default as a second layer under the TypeScript boundary above. The earlier decision against it is superseded by the decision of 2026-10-23 in [decisions](decisions.md). Each declaration in Decision 5 maps to a Postgres scope: `ctx.db` runs in the tenant scope of the call, and `ctx.crossTenantReads`, a granted `unsafeRaw` and `ctx.systemDb` run in the system scope with their reason. Scope per transaction, the 42501 error and the boot checks are described in [security defaults](security-defaults.md#row-level-security).
+Since 0.390.0, row level security is on by default as a second layer under the TypeScript boundary above (decision of 2026-10-23 in [decisions](decisions.md)). Each declaration in Decision 5 maps to a Postgres scope: `ctx.db` runs in the tenant scope of the call, and `ctx.crossTenantReads`, a granted `unsafeRaw` and `ctx.systemDb` run in the system scope with their reason. Scope per transaction, the 42501 error and the boot checks are described in [security defaults](security-defaults.md#row-level-security).
 
 ## Job status for app roles
 

@@ -138,3 +138,20 @@ describe("write access: field-level write restrictions", () => {
     expect(updated.data["name"]).toBe("Updated Name");
   });
 });
+
+describe("handler access", () => {
+  test("only an Admin may call set-salary", async () => {
+    const id = await seedEmployee();
+    const payload = { id, version: 1, changes: { salary: 90000 } };
+
+    const denied = await stack.http.writeErr("hr:write:employee:set-salary", payload, employeeUser);
+    expect(denied.code).toBe("access_denied");
+
+    const updated = await stack.http.writeOk<SaveContext>(
+      "hr:write:employee:set-salary",
+      payload,
+      adminUser,
+    );
+    expect(updated.data["salary"]).toBe(90000);
+  });
+});

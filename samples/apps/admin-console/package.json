@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "PORT=4177 bun --env-file=../../../.env run kumiko-dev src/app/server.ts"
+    "dev": "PORT=4177 bun --preload @cosmicdrift/kumiko-testing/preload/env ../../../node_modules/.bin/kumiko-dev src/app/server.ts"
   },
   "dependencies": {
     "@cosmicdrift/kumiko-bundled-features": "workspace:*",

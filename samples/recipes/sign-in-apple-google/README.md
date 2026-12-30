@@ -1,4 +1,4 @@
-# Sign in with Apple and Google
+# Sign in with Apple and Google in a native app
 
 A native app signs players in with Apple or Google, or lets them start as a guest and attach Apple or Google later.
 

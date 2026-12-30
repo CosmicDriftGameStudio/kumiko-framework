@@ -1,50 +1,90 @@
 ---
 status: reference
 verified: 2026-10-26
-evidence: "packages/bundled-features/src/inbound-mail-foundation/events.ts, quarantine.ts, sender-auth.ts, send-from-account.ts, outbound-mail.ts, content-refetch.ts, handlers/reactivate-account.write.ts, handlers/acknowledge-quarantine.write.ts; packages/types/src/config.ts (catchUp); samples/apps/use-all-bundled/e2e/docs-guides.screenshots.spec.ts"
+evidence: "packages/bundled-features/src/inbound-mail-foundation/events.ts, quarantine.ts, sender-auth.ts, send-from-account.ts, outbound-mail.ts, content-refetch.ts, handlers/reactivate-account.write.ts, handlers/acknowledge-quarantine.write.ts, feature.ts, watch-supervisor.ts, watch-supervisor-types.ts; packages/server-runtime/src/run-worker-app.ts; packages/types/src/config.ts (catchUp); samples/apps/use-all-bundled/e2e/docs-guides.screenshots.spec.ts"
 ---
 
 # Inbound mail: mailboxes, attachments, quarantine and sending
 
-`createInboundMailFoundationFeature()` connects a tenant's mailboxes (IMAP, Gmail, Microsoft 365), imports every new mail as an event and lets the app send replies from the same mailbox. This guide shows what an admin sees and what an app developer builds on.
+`createInboundMailFoundationFeature()` connects a tenant's IMAP mailboxes, imports every new mail as an event and lets the app send replies from the same mailbox.
 
-## For admins
+## Set up
 
-### The mailbox list
+1. Mount the foundation and the IMAP provider. They need `compliance-profiles`, `tenant-lifecycle`, `secrets` and `user` (`includeBundled` in step 2 adds `user`). Mount a file provider too, or attachments are skipped with `no_file_storage`.
 
-![Mailbox list with a failed sign-in, an active mailbox and an interrupted mailbox with quarantined mails](/screenshots/inbound-mail/accounts.png)
+   ```ts illustration source="samples/recipes/inbound-mail-triage/src/worker.ts#features"
+   import { createComplianceProfilesFeature } from "@cosmicdrift/kumiko-bundled-features/compliance-profiles";
+   import { createInboundMailFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/inbound-mail-foundation";
+   import { createInboundProviderImapFeature } from "@cosmicdrift/kumiko-bundled-features/inbound-provider-imap";
+   import { createSecretsFeature } from "@cosmicdrift/kumiko-bundled-features/secrets";
+   import { createTenantLifecycleFeature } from "@cosmicdrift/kumiko-bundled-features/tenant-lifecycle";
 
-Each mailbox shows its state:
+   export const features = [
+     createComplianceProfilesFeature(),
+     createTenantLifecycleFeature(),
+     createSecretsFeature(),
+     createInboundMailFoundationFeature(),
+     createInboundProviderImapFeature(),
+   ];
+   ```
 
-- **Active**: mail is fetched on schedule.
-- **Sign-in failed**: the server rejected the stored login, usually after a password change. Nothing is fetched until the mailbox is reconnected. The Problem column stays empty here because the status already names the cause.
-- **Interrupted**: fetching works, but something needs a decision, for example mails that could not be imported. The row says which problem it is.
+2. Start the supervisor in your worker. It fetches the mail.
 
-The quarantine count shows how many mails could not be imported. "Confirm quarantine" in the row menu marks them as seen; the mailbox returns to active on its next sync.
+   ```ts illustration source="samples/recipes/inbound-mail-triage/src/worker.ts#supervisor"
+   import { createInboundMailSupervisor } from "@cosmicdrift/kumiko-bundled-features/inbound-mail-foundation";
+   import { SYSTEM_USER_ID, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
+   import { createDistributedLock } from "@cosmicdrift/kumiko-framework/pipeline";
+   import { runWorkerApp } from "@cosmicdrift/kumiko-server-runtime";
 
-### Reactivate after a sign-in error
+   await runWorkerApp({
+     features,
+     includeBundled: true, // config, user and tenant, the same as your API process
+     wireComponents: async ({ db, redis, registry, secrets, dispatchSystemWrite, lifecycle }) => {
+       const supervisor = createInboundMailSupervisor({
+         providerCtx: { registry, auditUserId: SYSTEM_USER_ID, ...(secrets && { secrets }) },
+         db,
+         dispatchWrite: (args) =>
+           dispatchSystemWrite({ ...args, tenantId: args.tenantId as TenantId }),
+         lock: createDistributedLock(redis, "inbound-mail:watch:"),
+       });
+       lifecycle.registerShutdownHook("inbound-mail-supervisor", () => supervisor.stop());
+       await supervisor.start();
+     },
+   });
+   ```
 
-![Row menu of a mailbox with failed sign-in: Reactivate and Disconnect](/screenshots/inbound-mail/accounts-reconnect-menu.png)
+3. React to each mail with a job, as below. An admin then [connects a mailbox](#connect-an-imap-mailbox).
 
-"Reactivate" opens the connect form for the same mailbox. The name stays read-only; the admin enters the new password and clicks "Check and reconnect":
+### React to mails
 
-![Reconnect form for the mailbox Orders](/screenshots/inbound-mail/reconnect-imap.png)
+Process mails in a job triggered by the event. `catchUp: true` also runs the job for mails that arrived before the job existed, which is what you want for a new "create a ticket from each mail" feature:
 
-The sign-in is checked before anything is saved. The mailbox keeps its id, so the cursor, the threads and already imported mails stay where they are, and fetching resumes where it stopped. A disconnected mailbox comes back the same way.
+```ts illustration
+import { INBOUND_MESSAGE_RECEIVED_EVENT_QN } from "@cosmicdrift/kumiko-bundled-features/inbound-mail-foundation";
 
-### Connect an IMAP mailbox
+r.job({
+  name: "tickets:from-mail",
+  trigger: { on: INBOUND_MESSAGE_RECEIVED_EVENT_QN, catchUp: true },
+  handler: async (payload, ctx) => {
+    // idempotent: delivery is at least once and catchUp replays history
+  },
+});
+```
 
-![IMAP connect form with server sign-in, sending and sender check sections](/screenshots/inbound-mail/connect-imap.png)
+Adding `catchUp` to a running app runs the job for the whole history of every tenant. Side effects such as mails or webhooks must be safe for old events.
 
-The form has three sections:
+### What the framework does not ship
 
-- **Server sign-in**: IMAP host, port 993, user and password.
-- **Sending**: SMTP host and port, so replies leave from the same address with the same login. The form suggests 587 with STARTTLS, even when the provider lists 465/SSL.
-- **Sender check**: the authserv-id of your own mail server (see below). Fill it in only if that server adds an Authentication-Results header to every incoming mail; leave it empty otherwise.
+The mailbox list, the connect and reconnect forms and the system check probe are framework screens. A message list, a message detail with attachments and a quarantine list belong to the app, because each app shows mails in its own context (a ticket, a tenant file, an invoice inbox).
 
-"Check and connect" signs in before saving. Connecting is rate limited to 10 attempts per tenant in 10 minutes.
-
-The system check runs one probe per connected mailbox and links a failed one back to this list; see [System check](system-check.md).
+| I want to… | Section |
+| --- | --- |
+| know what a mail contains | [What a received mail carries](#what-a-received-mail-carries) |
+| handle mails that cannot be imported | [Quarantine](#quarantine) |
+| check that a sender is real | [Sender authentication](#sender-authentication) |
+| send a reply or a PDF | [Send from a mailbox](#send-from-a-mailbox) |
+| fix a failed sign-in | [Reactivate after a sign-in error](#reactivate-after-a-sign-in-error) |
+| read the mailbox states | [The mailbox list](#the-mailbox-list) |
 
 ## For developers
 
@@ -66,24 +106,6 @@ Attachments outlive the mail: apps turn them into documents, so the retention sw
 The HTML body is sanitized within a budget: HTML nested deeper than 1,000 levels or with more than 250,000 tags gets no `bodyHtml`, and neither does HTML over 500,000 bytes after sanitizing; the text and the original stay. An IMAP mail without a text part takes its text from the sanitized HTML, also inside `multipart/related` or `multipart/mixed`. In a `multipart/mixed` mail with an HTML part and a text part, the text covers both. Past 250,000 tags only the HTML before the 250,000th tag becomes text. The text stays empty when the HTML is nested past the limit or when the quote and list depth times the HTML length exceeds 5,000,000 characters.
 
 When the provider delivered only a snippet (file storage was down, for example), the mail is imported anyway. A background pass fetches the content later and appends `inbound-message-content-fetched` on the same aggregate. The query `message:content` returns the current body and attachments for one mail.
-
-### React to mails
-
-Process mails in a job triggered by the event. `catchUp: true` also runs the job for mails that arrived before the job existed, which is what you want for a new "create a ticket from each mail" feature:
-
-```ts illustration
-import { INBOUND_MESSAGE_RECEIVED_EVENT_QN } from "@cosmicdrift/kumiko-bundled-features/inbound-mail-foundation";
-
-r.job({
-  name: "tickets:from-mail",
-  trigger: { on: INBOUND_MESSAGE_RECEIVED_EVENT_QN, catchUp: true },
-  handler: async (payload, ctx) => {
-    // idempotent: delivery is at least once and catchUp replays history
-  },
-});
-```
-
-Adding `catchUp` to a running app runs the job for the whole history of every tenant. Side effects such as mails or webhooks must be safe for old events.
 
 ### Quarantine
 
@@ -132,6 +154,40 @@ A handler that renders a PDF in `beforeTransaction` can attach it without storin
 
 A failure comes back as a write failure with a reason: `mail_send_not_configured`, `mail_send_login_rejected`, `mail_send_server_unreachable`, `mail_send_rejected`, `mail_send_invalid_message`, `mail_send_attachment_invalid` or `mail_send_attachments_too_large`. A disconnected mailbox and another user's personal mailbox are reported as not found.
 
-### What the framework does not ship
+## For admins
 
-The mailbox list, the connect and reconnect forms and the system check probe are framework screens. A message list, a message detail with attachments and a quarantine list belong to the app, because each app shows mails in its own context (a ticket, a tenant file, an invoice inbox).
+### The mailbox list
+
+![Mailbox list with a failed sign-in, an active mailbox and an interrupted mailbox with quarantined mails](/screenshots/inbound-mail/accounts.png)
+
+Each mailbox shows its state:
+
+- **Active**: mail is fetched on schedule.
+- **Sign-in failed**: the server rejected the stored login, usually after a password change. Nothing is fetched until the mailbox is reconnected. The Problem column stays empty here because the status already names the cause.
+- **Interrupted**: fetching works, but something needs a decision, for example mails that could not be imported. The row says which problem it is.
+
+The quarantine count shows how many mails could not be imported. "Confirm quarantine" in the row menu marks them as seen; the mailbox returns to active on its next sync.
+
+### Reactivate after a sign-in error
+
+![Row menu of a mailbox with failed sign-in: Reactivate and Disconnect](/screenshots/inbound-mail/accounts-reconnect-menu.png)
+
+"Reactivate" opens the connect form for the same mailbox. The name stays read-only; the admin enters the new password and clicks "Check and reconnect":
+
+![Reconnect form for the mailbox Orders](/screenshots/inbound-mail/reconnect-imap.png)
+
+The sign-in is checked before anything is saved. The mailbox keeps its id, so the cursor, the threads and already imported mails stay where they are, and fetching resumes where it stopped. A disconnected mailbox comes back the same way.
+
+### Connect an IMAP mailbox
+
+![IMAP connect form with server sign-in, sending and sender check sections](/screenshots/inbound-mail/connect-imap.png)
+
+The form has three sections:
+
+- **Server sign-in**: IMAP host, port 993, user and password.
+- **Sending**: SMTP host and port, so replies leave from the same address with the same login. The form suggests 587 with STARTTLS, even when the provider lists 465/SSL.
+- **Sender check**: the authserv-id of your own mail server (see [Sender authentication](#sender-authentication)). Fill it in only if that server adds an Authentication-Results header to every incoming mail; leave it empty otherwise.
+
+"Check and connect" signs in before saving. Connecting is rate limited to 10 attempts per tenant in 10 minutes.
+
+The system check runs one probe per connected mailbox and links a failed one back to this list; see [System check](system-check.md).

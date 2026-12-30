@@ -1,3 +1,4 @@
+// #region listing-entity
 import {
   createEntity,
   createNumberField,
@@ -26,3 +27,4 @@ export const listingEntity = createEntity({
     }),
   },
 });
+// #endregion listing-entity

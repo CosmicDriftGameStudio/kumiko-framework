@@ -1,4 +1,4 @@
-# E2E generator
+# Generate Playwright end to end tests
 
 Generate Playwright E2E specs from the registry.
 

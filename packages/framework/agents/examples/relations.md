@@ -6,7 +6,7 @@ belongsTo, hasMany, manyToMany — the good stuff.
 
 ## README
 
-# Relations
+# Entity relations: belongsTo, hasMany, cascade
 
 Parent-child relations with cascade / restrict.
 

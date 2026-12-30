@@ -56,7 +56,7 @@ Needs the Postgres from the repo root's `docker-compose.yml` (`docker compose up
 
 ```bash
 # From kumiko-framework repo root:
-bun test samples/recipes/compliance-profiles-demo/src/__tests__/feature.integration.test.ts
+bun test --config=bunfig.integration.toml --timeout=15000 samples/recipes/compliance-profiles-demo/src/__tests__/feature.integration.test.ts
 ```
 
 Five full-stack tests via `setupTestStack` + real HTTP — profile assignment,

@@ -1,0 +1,12 @@
+{
+  "name": "@cosmicdrift/kumiko-sample-billing-consumer-protection",
+  "description": "billing-foundation with consumer protection: per-provider texts and the public termination pages.",
+  "private": true,
+  "dependencies": {
+    "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+    "@cosmicdrift/kumiko-framework": "workspace:*"
+  },
+  "devDependencies": {
+    "@cosmicdrift/kumiko-testing": "workspace:*"
+  }
+}

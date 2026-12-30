@@ -17,6 +17,12 @@ export function setProcessLogger(logger: Logger | null): void {
   processLogger = logger;
 }
 
+// Matches the pino default ("info"): without a logger, debug output is opt-in.
+function isConsoleDebugEnabled(): boolean {
+  const level = process.env["LOG_LEVEL"];
+  return level === "debug" || level === "trace";
+}
+
 // Bun prints a trailing "undefined" when a second argument is passed explicitly as undefined.
 function writeConsole(
   write: (...args: unknown[]) => void,
@@ -51,7 +57,7 @@ export function createFallbackLogger(
       const sink = sinkFor();
       if (sink) {
         sink(msg, data);
-      } else {
+      } else if (level !== "debug" || isConsoleDebugEnabled()) {
         writeConsole(console[level], `[${namespace}] ${msg}`, data);
       }
     };

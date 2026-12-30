@@ -55,6 +55,7 @@ The `support` feature `r.requires({ features: ["delivery"] })`: channels are fea
 
 - **E2E happy path:** Ticket with assignee → InApp + Email + Push + 3 DeliveryLog entries
 - **Tenant override:** a published tenant template replaces the system mail text
+- **Recipient language (`language.integration.test.ts`):** `templates.inApp(data, { t })` renders once per recipient, so a German account reads a German title and an English account an English one.
 - **Skip:** Ticket without assignee → no notifications
 - **Access control:** Non-Admin/Support can't create tickets
 - **Push devices (`push-devices.integration.test.ts`):** `createChannelPushFeature({ transport })` without `resolveToken` keeps one device per session. The signed-in app registers its token over HTTP (`channel-push:write:register-device`), a ticket push reaches it, and after logout nothing is sent. Needs `sessions`.
@@ -456,6 +457,107 @@ describe("delivery-notifications sample", () => {
     );
     expect(error.code).toBe("access_denied");
   });
+});
+```
+
+### src/__tests__/language.integration.test.ts
+
+```ts
+// The same ticket notification, read by a German and by an English account.
+
+import { beforeAll, expect, test } from "bun:test";
+import {
+  createChannelEmailFeature,
+  createInMemoryTransport,
+} from "@cosmicdrift/kumiko-bundled-features/channel-email";
+import {
+  createChannelInAppFeature,
+  inAppMessagesTable,
+} from "@cosmicdrift/kumiko-bundled-features/channel-in-app";
+import {
+  createChannelPushFeature,
+  createInMemoryPushTransport,
+} from "@cosmicdrift/kumiko-bundled-features/channel-push";
+import { createConfigFeature } from "@cosmicdrift/kumiko-bundled-features/config";
+import {
+  createDeliveryFeature,
+  createDeliveryTestContext,
+} from "@cosmicdrift/kumiko-bundled-features/delivery";
+import { createRendererFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/renderer-foundation";
+import { createRendererMailHtmlFeature } from "@cosmicdrift/kumiko-bundled-features/renderer-mail-html";
+import { createTemplateResolverFeature } from "@cosmicdrift/kumiko-bundled-features/template-resolver";
+import { seedNotificationTemplates } from "@cosmicdrift/kumiko-bundled-features/template-resolver/seeding";
+import { createTenantFeature } from "@cosmicdrift/kumiko-bundled-features/tenant";
+import {
+  seedTenant,
+  seedTenantMembership,
+} from "@cosmicdrift/kumiko-bundled-features/tenant/seeding";
+import { createUserFeature } from "@cosmicdrift/kumiko-bundled-features/user";
+import { seedUser } from "@cosmicdrift/kumiko-bundled-features/user/seeding";
+import { selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { createTestUser, testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
+import {
+  createTestEnvelopeCipher,
+  setupTestStackForSuite,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import { supportFeature } from "../feature";
+
+const TENANT = testTenantId(1);
+const admin = createTestUser({ id: 1, roles: ["Admin"], tenantId: TENANT });
+
+const stack = setupTestStackForSuite(() => ({
+  features: [
+    createConfigFeature(),
+    createUserFeature(),
+    createTenantFeature(),
+    createTemplateResolverFeature(),
+    createRendererFoundationFeature(),
+    createRendererMailHtmlFeature(),
+    createDeliveryFeature(),
+    createChannelInAppFeature(),
+    createChannelEmailFeature({
+      transport: createInMemoryTransport(),
+      resolveEmail: async (userId) => `${userId}@example.com`,
+    }),
+    createChannelPushFeature({
+      transport: createInMemoryPushTransport(),
+      resolveToken: async (userId) => `push-token-${userId}`,
+    }),
+    supportFeature,
+  ],
+  extraContext: (deps) =>
+    createDeliveryTestContext(deps, {
+      idempotencyRedis: deps.redis,
+      addressCipher: createTestEnvelopeCipher(),
+    }),
+}));
+
+beforeAll(async () => {
+  await seedNotificationTemplates(stack.db, stack.registry);
+  await seedTenant(stack.db, { id: TENANT, key: "acme", name: "Acme" });
+});
+
+async function titleReadBy(locale: "de" | "en") {
+  const { id } = await seedUser(stack.db, {
+    email: `${locale}@example.com`,
+    displayName: locale,
+    passwordHash: "x",
+    emailVerified: true,
+    locale,
+  });
+  await seedTenantMembership(stack.db, { userId: id, tenantId: TENANT, roles: ["Support"] });
+  await stack.http.writeOk(
+    "support:write:ticket:create",
+    { title: "Printer", priority: "normal", assigneeId: id },
+    admin,
+  );
+  const inbox = await selectMany<{ title: string }>(stack.db, inAppMessagesTable, { userId: id });
+  return inbox.map((message) => message.title);
+}
+
+test("each recipient reads the title in the language of the account", async () => {
+  expect(await titleReadBy("de")).toEqual(["Neues Ticket: Printer"]);
+  expect(await titleReadBy("en")).toEqual(["New ticket: Printer"]);
 });
 ```
 
@@ -927,6 +1029,11 @@ export const supportFeature = defineFeature("support", (r) => {
   // The settings screen shows these texts for every catalog category; boot fails without them.
   r.translations({
     keys: {
+      "support.ticketAssigned.title": { en: "New ticket: {title}", de: "Neues Ticket: {title}" },
+      "support.ticketAssigned.body": {
+        en: "A ticket was assigned to you.",
+        de: "Dir wurde ein Ticket zugewiesen.",
+      },
       "delivery.category.tickets.label": { en: "Tickets" },
       "delivery.category.tickets.hint": { en: "Notices about tickets assigned to you." },
       "delivery.category.account-security.label": { en: "Account security" },
@@ -963,10 +1070,12 @@ export const supportFeature = defineFeature("support", (r) => {
     // template with the notify data as variables. A catalog notification that allows push needs
     // templates.push, and the text shows on the lock screen: no names, amounts or bank data.
     templates: {
-      inApp: (data) => ({
-        title: `New ticket: ${data["title"]}`,
-        body: (data["description"] as string) || "A ticket was assigned to you.",
+      // #region recipient-language
+      inApp: (data, { t }) => ({
+        title: t("support.ticketAssigned.title", { title: data["title"] }),
+        body: (data["description"] as string) || t("support.ticketAssigned.body"),
       }),
+      // #endregion recipient-language
       push: () => ({
         title: "New ticket",
         body: "A ticket was assigned to you.",

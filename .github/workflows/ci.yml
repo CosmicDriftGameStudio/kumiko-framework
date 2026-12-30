@@ -769,6 +769,10 @@ jobs:
           redis-port: "16379"
           meilisearch-port: "17700"
 
+      - name: Start every sample app as its README says
+        if: matrix.shard == 'a'
+        run: bun "$GITHUB_WORKSPACE/scripts/ci-compact-run.ts" --label "Sample apps start" -- bun scripts/start-sample-apps.ts
+
       - name: Run e2e suites
         # Shards are balanced by measured sequential CI seconds (about 290 s each); every suite
         # appears in exactly one shard. All suites of a shard run through, a red one turns the

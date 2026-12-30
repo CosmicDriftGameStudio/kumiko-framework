@@ -81,7 +81,7 @@ ${optionsExport}
       const code = await runSchemaCli(["validate"], appCwd, cap.out);
       const unreachableWarnings = warnSpy.mock.calls
         .map(([message]) => String(message))
-        .filter((message) => message.includes("unreachable"));
+        .filter((message) => message.includes("reachable from the sidebar"));
       return { code, cap, unreachableWarnings };
     } finally {
       warnSpy.mockRestore();

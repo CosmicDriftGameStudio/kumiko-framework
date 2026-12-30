@@ -88,6 +88,7 @@ function buildDevStackOptions(
       effectiveFeatures: options.effectiveFeatures,
     }),
     ...(options.extraRoutes !== undefined && { extraRoutes: options.extraRoutes }),
+    ...(options.instanceId !== undefined && { instanceId: options.instanceId }),
     ...(options.trustedProxyHops !== undefined && { trustedProxyHops: options.trustedProxyHops }),
     ...(options.errorDocs && { errorDocs: options.errorDocs }),
     ...(options.rowLevelSecurity !== undefined && { rowLevelSecurity: options.rowLevelSecurity }),

@@ -6,7 +6,7 @@ Field-level access control. When entity-level roles aren't granular enough.
 
 ## README
 
-# Field-level access
+# Field level permissions example
 
 Restrict individual fields by role — separate read and write rules per
 field, no `if` branches in the handler. This recipe ships an `employee`
@@ -27,6 +27,8 @@ never sees a forbidden field on input, never produces one on output.
 - **Write-side enforcement** — a write payload that includes
   `internalNotes` from a non-Admin role fails with
   `field_access_denied` and the offending field path.
+- **A custom write handler**: `set-salary` changes only the salary.
+  Only Admin may call it, and field access still applies to the update.
 - **No handler-level branching** — the same `r.queryHandler` body
   serves all three roles; the framework filters output per call.
 
@@ -59,13 +61,7 @@ right role.
 Needs the Postgres from the repo root's `docker-compose.yml` (`docker compose up -d`); `TEST_DATABASE_URL` defaults to `postgresql://kumiko:kumiko@localhost:15432/kumiko_test`.
 
 ```bash
-bun kumiko test integration samples/field-access
-```
-
-Or from the recipe directory:
-
-```bash
-bun test src/__tests__/feature.integration.test.ts
+bun kumiko test integration samples/recipes/field-access
 ```
 
 Covers all three roles reading and writing, including the expected
@@ -223,6 +219,23 @@ describe("write access: field-level write restrictions", () => {
     expect(updated.data["name"]).toBe("Updated Name");
   });
 });
+
+describe("handler access", () => {
+  test("only an Admin may call set-salary", async () => {
+    const id = await seedEmployee();
+    const payload = { id, version: 1, changes: { salary: 90000 } };
+
+    const denied = await stack.http.writeErr("hr:write:employee:set-salary", payload, employeeUser);
+    expect(denied.code).toBe("access_denied");
+
+    const updated = await stack.http.writeOk<SaveContext>(
+      "hr:write:employee:set-salary",
+      payload,
+      adminUser,
+    );
+    expect(updated.data["salary"]).toBe(90000);
+  });
+});
 ```
 
 ### src/feature.ts
@@ -230,11 +243,14 @@ describe("write access: field-level write restrictions", () => {
 ```ts
 import {
   createEntity,
+  createEntityExecutor,
   createNumberField,
   createTextField,
   defineFeature,
 } from "@cosmicdrift/kumiko-framework/engine";
+import { z } from "zod";
 
+// #region entity
 export const employeeEntity = createEntity({
   name: "employee",
   table: "read_sample_employees",
@@ -251,14 +267,27 @@ export const employeeEntity = createEntity({
     }),
   },
 });
+// #endregion entity
 
 const allRoles = { access: { roles: ["Admin", "Accounting", "Employee"] } } as const;
 
 export const employeeFeature = defineFeature("hr", (r) => {
+  const { executor } = createEntityExecutor(employeeEntity);
   r.crud(employeeEntity, {
     write: allRoles,
     read: allRoles,
     verbs: { delete: false, list: false, restore: false },
+  });
+
+  r.writeHandler({
+    name: "employee:set-salary",
+    schema: z.object({
+      id: z.uuid(),
+      version: z.number(),
+      changes: z.object({ salary: z.number() }),
+    }),
+    access: { roles: ["Admin"] },
+    handler: async (event, ctx) => executor.update(event.payload, event.user, ctx.db),
   });
 });
 ```

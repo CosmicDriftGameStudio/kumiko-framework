@@ -1,4 +1,4 @@
-# Sample: Auth login methods (code by mail, passkey)
+# Passkey and email code login example
 
 **I want to choose how users sign in: a passwordless code by mail, a passkey, or both, and reuse the code building block for my own confirmation flow.**
 

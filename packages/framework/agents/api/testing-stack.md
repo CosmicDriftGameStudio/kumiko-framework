@@ -140,6 +140,7 @@ type TestStackOptions = {
   eventDispatcherPollIntervalMs?: number; // Override the event dispatcher's polling-timer interval.
   entityTables?: boolean; // Opt out of auto-created r.entity() tables for callers that create/migrate them themselves.
   rateLimitNowMs?: () => number; // Time source of the stack's rate-limit resolver, so tests can freeze the clock instead of racing the window.
+  instanceId?: string; // Forwarded to buildServer's `ServerOptions.instanceId`.
   trustedProxyHops?: number; // Forwarded to buildServer's top-level `ServerOptions.trustedProxyHops` — see there.
   errorDocs?: ErrorDocsConfig; // Links the app's own error reasons to its own docs (`docsUrl` in error responses); framework reasons keep the framework docs link.
   sharedRedisWith?: TestStack; // Second stack on the Redis namespace of `owner`: own connection, same keyPrefix, so rate-limit buckets, locks, idempotency keys and the cache-sync channel are shared across both.

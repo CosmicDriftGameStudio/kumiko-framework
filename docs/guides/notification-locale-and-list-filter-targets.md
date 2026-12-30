@@ -12,11 +12,14 @@ Three small capabilities that let an admin react to a warning: read it in their 
 
 A `templates.inApp` (or `push`) function may take a second parameter, `{ locale, t }`. The delivery service then renders the template once per recipient in that recipient's language.
 
-```ts illustration
-templates: {
-  inApp: (data, { t }) => ({ title: t("quota.warning.title", { name: data["name"] }) }),
-},
+```ts illustration source="samples/recipes/delivery-notifications/src/feature.ts#recipient-language"
+inApp: (data, { t }) => ({
+  title: t("support.ticketAssigned.title", { title: data["title"] }),
+  body: (data["description"] as string) || t("support.ticketAssigned.body"),
+}),
 ```
+
+This sits under `templates` of a notification in [`samples/recipes/delivery-notifications`](../../samples/recipes/delivery-notifications), whose test reads the title as a German and as an English user.
 
 `t` translates a key declared with `r.translations`, with `{placeholder}` interpolation. The locale is resolved in this order: the recipient's `user.locale`, the `locale` passed to `ctx.notify`, the tenant setting `tenant-settings:config:locale` (only when that feature is mounted), the `defaultLocale` option of the delivery service, then `en`. `defaultLocale` is the option of `runProdApp` and `runDevApp`; it never applies while `tenant-settings` is mounted, because that setting's `locale` has its own default (`en`). A failing language lookup or template fails only that recipient's delivery. A template with one parameter is called as before and costs no profile lookup.
 

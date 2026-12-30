@@ -6,7 +6,7 @@ createAuthMfaFeature — TOTP/2FA enrollment, login challenge, and recovery code
 
 ## README
 
-# Sample: Auth MFA (TOTP/2FA)
+# TOTP two-factor authentication example
 
 **I want users to be able to enable TOTP-based 2FA, and login to become a two-step challenge once they have.**
 
@@ -265,24 +265,20 @@ import {
 import {
   AuthMfaHandlers,
   base32Decode,
-  createAuthMfaFeature,
   currentTotpCode,
   mfaStatusCheckerFromFeature,
 } from "../feature";
+import { mfaFeatureFromEnv } from "../mount.ts";
 
 const TENANT: TenantId = testTenantId(1);
-const SETUP_TOKEN_SECRET = "test-mfa-setup-secret-at-least-32-bytes-long!!";
-const CHALLENGE_TOKEN_SECRET = "test-mfa-challenge-secret-at-least-32-bytes!!";
 
 let stack: TestStack;
 
 beforeAll(async () => {
   configureEntityFieldEncryption(createTestEnvelopeCipher());
 
-  const mfaFeature = createAuthMfaFeature({
-    setupTokenSecret: SETUP_TOKEN_SECRET,
-    challengeTokenSecret: CHALLENGE_TOKEN_SECRET,
-    issuer: "Kumiko Sample",
+  const mfaFeature = mfaFeatureFromEnv({
+    JWT_SECRET: "test-jwt-secret-at-least-32-bytes-long!!!!",
   });
 
   stack = await setupTestStack({
@@ -346,6 +342,7 @@ describe("auth-mfa sample wiring", () => {
       { accountLabel: "mfa@example.com" },
       user,
     );
+    expect(start.otpauthUri).toContain("issuer=Your+App");
     const secretParam = new URLSearchParams(start.otpauthUri.split("?")[1]).get("secret") ?? "";
     const secret = base32Decode(secretParam);
     await stack.http.writeOk(
@@ -507,6 +504,37 @@ export {
   userMfaEntity,
 } from "@cosmicdrift/kumiko-bundled-features/auth-mfa";
 export { currentTotpCode } from "@cosmicdrift/kumiko-bundled-features/auth-mfa/testing";
+```
+
+### src/mount.ts
+
+```ts
+// #region mount
+import {
+  createAuthMfaFeature,
+  resolveMfaTokenSecrets,
+} from "@cosmicdrift/kumiko-bundled-features/auth-mfa";
+
+type MfaEnv = {
+  readonly JWT_SECRET: string;
+  readonly MFA_SETUP_TOKEN_SECRET?: string;
+  readonly MFA_CHALLENGE_TOKEN_SECRET?: string;
+};
+
+// Put the result into your APP_FEATURES, next to auth-email-password.
+export function mfaFeatureFromEnv(env: MfaEnv) {
+  const secrets = resolveMfaTokenSecrets(env.JWT_SECRET, {
+    ...(env.MFA_SETUP_TOKEN_SECRET && { setupTokenSecret: env.MFA_SETUP_TOKEN_SECRET }),
+    ...(env.MFA_CHALLENGE_TOKEN_SECRET && {
+      challengeTokenSecret: env.MFA_CHALLENGE_TOKEN_SECRET,
+    }),
+  });
+  return createAuthMfaFeature({
+    ...secrets,
+    issuer: "Your App", // shown in the authenticator app next to the account label
+  });
+}
+// #endregion mount
 ```
 
 ### src/web/__tests__/confirmation-code-step.test.tsx

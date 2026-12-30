@@ -1,6 +1,6 @@
 {
   "source": "samples/apps/use-all-bundled/scripts/gen-sample-index.ts + sample-index.overrides.json",
-  "featureCount": 69,
+  "featureCount": 74,
   "features": {
     "account-security": {
       "samples": [
@@ -25,7 +25,7 @@
         "apps-admin-console"
       ],
       "hasVisualOutput": true,
-      "readmeSummary": "Sample app for the bundled admin shell: one Kumiko instance with a tenant-admin and a platform workspace, both built from owner-feature screens, and role gating that decides which workspace a signed-in user sees.",
+      "readmeSummary": "An admin area with two sides: tenant admins manage their own organization, platform admins see all tenants.",
       "primarySample": "apps-admin-console",
       "whenToUse": "Your app needs an admin area with a tenant workspace and a platform workspace built from the screens the features already ship, with role gating that decides who sees which workspace.",
       "sampleBlurb": "One instance with a tenant-admin and a platform workspace, three seeded users with different roles, and the overview pages each workspace lands on.",
@@ -38,6 +38,20 @@
       "hasVisualOutput": true,
       "readmeSummary": "An app with one entity that Claude reads after the user signed in with OAuth: which features to mount, and what the client can and cannot see."
     },
+    "ai-foundation": {
+      "samples": [
+        "recipes-ai-step"
+      ],
+      "hasVisualOutput": false,
+      "readmeSummary": "One complete `defineAiStep`: a params schema, a prompt key, code defaults for the provider, and a dry run. A tenant admin can then switch the step off or change its params without a deploy. Use it for every LLM call that operators should be able to tune."
+    },
+    "ai-pipeline": {
+      "samples": [
+        "recipes-ai-step"
+      ],
+      "hasVisualOutput": false,
+      "readmeSummary": "One complete `defineAiStep`: a params schema, a prompt key, code defaults for the provider, and a dry run. A tenant admin can then switch the step off or change its params without a deploy. Use it for every LLM call that operators should be able to tune."
+    },
     "audit": {
       "samples": [
         "apps-admin-console",
@@ -45,7 +59,7 @@
         "recipes-mcp-sign-in"
       ],
       "hasVisualOutput": true,
-      "readmeSummary": "Sample app for the bundled admin shell: one Kumiko instance with a tenant-admin and a platform workspace, both built from owner-feature screens, and role gating that decides which workspace a signed-in user sees.",
+      "readmeSummary": "An admin area with two sides: tenant admins manage their own organization, platform admins see all tenants.",
       "primarySample": "apps-admin-console",
       "whenToUse": "Admins need to see who changed what and when, read straight from the event store, without building a separate audit table.",
       "sampleBlurb": "The admin console mounts the audit log in the tenant workspace: a paginated, filterable history with a detail view per event.",
@@ -76,6 +90,7 @@
     "auth-foundation": {
       "samples": [
         "apps-ui-walkthrough",
+        "apps-user-data-rights-demo",
         "recipes-apex-surface-auth",
         "recipes-auth-foundation-providers",
         "recipes-mcp-sign-in",
@@ -83,7 +98,7 @@
         "recipes-user-profile"
       ],
       "hasVisualOutput": true,
-      "readmeSummary": "Full-stack demo of the Kumiko renderer: `DefaultAppShell` + `LanguageSwitcher` + `ThemeToggle` + `emailPasswordClient` + `TenantSwitcher` + tasks CRUD. Boots via `runDevApp` from `@cosmicdrift/kumiko-dev-server` in auth mode (login screen before access) with two dev tenants so the TenantSwitcher is visible."
+      "readmeSummary": "A task list with the full app frame: sign-in, language, light and dark theme, and switching between tenants."
     },
     "auth-mfa": {
       "samples": [
@@ -99,10 +114,11 @@
     "billing-foundation": {
       "samples": [
         "apps-cap-billing-demo",
-        "apps-ui-walkthrough"
+        "apps-ui-walkthrough",
+        "recipes-billing-consumer-protection"
       ],
       "hasVisualOutput": true,
-      "readmeSummary": "Sample app showing how a Kumiko app wires **tier-engine** + **cap-counter** + **mail-foundation plugin API** together to enforce per-tenant caps on newsletter sends — including a soft-hit notification and a hard block.",
+      "readmeSummary": "A newsletter app where each plan has a sending limit: a warning mail comes first, then sending stops.",
       "primarySample": "apps-cap-billing-demo",
       "whenToUse": "Subscriptions run through Stripe, Mollie or Paddle — billing-foundation hosts the provider plugins, normalizes webhook events, and writes tier state your app reads via tier-engine.",
       "sampleBlurb": "Stripe webhook handling and tier upgrades in cap-billing-demo — shows how provider events normalize into tier-engine state your handlers read.",
@@ -114,7 +130,7 @@
         "recipes-managed-pages"
       ],
       "hasVisualOutput": true,
-      "readmeSummary": "Full-stack demo of the Kumiko renderer: `DefaultAppShell` + `LanguageSwitcher` + `ThemeToggle` + `emailPasswordClient` + `TenantSwitcher` + tasks CRUD. Boots via `runDevApp` from `@cosmicdrift/kumiko-dev-server` in auth mode (login screen before access) with two dev tenants so the TenantSwitcher is visible."
+      "readmeSummary": "A task list with the full app frame: sign-in, language, light and dark theme, and switching between tenants."
     },
     "broadcasts": {
       "samples": [
@@ -131,7 +147,7 @@
         "apps-cap-billing-demo"
       ],
       "hasVisualOutput": true,
-      "readmeSummary": "Sample app showing how a Kumiko app wires **tier-engine** + **cap-counter** + **mail-foundation plugin API** together to enforce per-tenant caps on newsletter sends — including a soft-hit notification and a hard block.",
+      "readmeSummary": "A newsletter app where each plan has a sending limit: a warning mail comes first, then sending stops.",
       "primarySample": "apps-cap-billing-demo",
       "whenToUse": "Usage must be metered per tenant and plan — wrap handlers with withCapEnforcement to soft-warn admins and hard-block overages against calendar-period counters.",
       "sampleBlurb": "Integration test runs withCapEnforcement — soft warnings near the limit and hard blocks when a tenant exceeds plan caps.",
@@ -142,7 +158,7 @@
         "recipes-list-create-cap"
       ],
       "hasVisualOutput": true,
-      "readmeSummary": "Canonical smoke-sample. Mounts every bundled-feature so framework-CI catches feature-coverage gaps that real apps (which mount only what they use) silently miss.",
+      "readmeSummary": "One app with almost every bundled feature switched on, to look up how a feature is mounted.",
       "primarySample": "apps-use-all-bundled",
       "whenToUse": "Tenants should see their plan limits and current usage on one screen, with a warning before a cap is reached.",
       "sampleBlurb": "use-all-bundled mounts the Plans & Caps screen with quota cards for notes, tags and seats plus counters without a limit.",
@@ -166,14 +182,21 @@
         "apps-ui-walkthrough"
       ],
       "hasVisualOutput": true,
-      "readmeSummary": "Full-stack demo of the Kumiko renderer: `DefaultAppShell` + `LanguageSwitcher` + `ThemeToggle` + `emailPasswordClient` + `TenantSwitcher` + tasks CRUD. Boots via `runDevApp` from `@cosmicdrift/kumiko-dev-server` in auth mode (login screen before access) with two dev tenants so the TenantSwitcher is visible."
+      "readmeSummary": "A task list with the full app frame: sign-in, language, light and dark theme, and switching between tenants."
     },
     "channel-push": {
       "samples": [
         "apps-ui-walkthrough"
       ],
       "hasVisualOutput": true,
-      "readmeSummary": "Full-stack demo of the Kumiko renderer: `DefaultAppShell` + `LanguageSwitcher` + `ThemeToggle` + `emailPasswordClient` + `TenantSwitcher` + tasks CRUD. Boots via `runDevApp` from `@cosmicdrift/kumiko-dev-server` in auth mode (login screen before access) with two dev tenants so the TenantSwitcher is visible."
+      "readmeSummary": "A task list with the full app frame: sign-in, language, light and dark theme, and switching between tenants."
+    },
+    "channel-whatsapp": {
+      "samples": [
+        "recipes-whatsapp-channel"
+      ],
+      "hasVisualOutput": true,
+      "readmeSummary": "Takes signed WhatsApp messages from Meta on a webhook and answers them from your own handler. Every tenant uses its own Meta app and stores its own three secrets."
     },
     "compliance-profiles": {
       "samples": [
@@ -236,7 +259,7 @@
         "recipes-user-profile"
       ],
       "hasVisualOutput": true,
-      "readmeSummary": "Sample app showing how a Kumiko app wires **user-data-rights** (DSGVO Art. 15+17+18+20) into a custom domain — here a tiny todo-list. The domain feature only registers an `EXT_USER_DATA` hook per entity; export bundling, forget cleanup, restriction and audit-log come from `user-data-rights` itself."
+      "readmeSummary": "A to-do app with the GDPR rights built in: users export their data, freeze their account and delete it."
     },
     "delivery": {
       "samples": [
@@ -245,7 +268,8 @@
         "recipes-apex-surface-auth",
         "recipes-chat-channels",
         "recipes-delivery-notifications",
-        "recipes-lifecycle-mails"
+        "recipes-lifecycle-mails",
+        "recipes-mail-feedback"
       ],
       "hasVisualOutput": true,
       "readmeSummary": "Declarative notifications:: r.notification() declares the mail variables, the default mail text, the subject and the short inApp/push texts in one place.",
@@ -283,8 +307,8 @@
       "samples": [
         "apps-user-data-rights-demo"
       ],
-      "hasVisualOutput": false,
-      "readmeSummary": "Sample app showing how a Kumiko app wires **user-data-rights** (DSGVO Art. 15+17+18+20) into a custom domain — here a tiny todo-list. The domain feature only registers an `EXT_USER_DATA` hook per entity; export bundling, forget cleanup, restriction and audit-log come from `user-data-rights` itself.",
+      "hasVisualOutput": true,
+      "readmeSummary": "A to-do app with the GDPR rights built in: users export their data, freeze their account and delete it.",
       "primarySample": "apps-user-data-rights-demo",
       "whenToUse": "File storage is pluggable (S3, in-memory, local) — file-foundation defines the provider extension point your files feature and upload handlers build on.",
       "sampleBlurb": "File-foundation provider extension inside the GDPR demo — swap S3 for in-memory without changing upload handlers.",
@@ -294,8 +318,8 @@
       "samples": [
         "apps-user-data-rights-demo"
       ],
-      "hasVisualOutput": false,
-      "readmeSummary": "Sample app showing how a Kumiko app wires **user-data-rights** (DSGVO Art. 15+17+18+20) into a custom domain — here a tiny todo-list. The domain feature only registers an `EXT_USER_DATA` hook per entity; export bundling, forget cleanup, restriction and audit-log come from `user-data-rights` itself.",
+      "hasVisualOutput": true,
+      "readmeSummary": "A to-do app with the GDPR rights built in: users export their data, freeze their account and delete it.",
       "primarySample": "apps-user-data-rights-demo",
       "whenToUse": "Tests and local dev need file upload without S3 — in-memory provider implements the file-foundation API for integration tests and demos.",
       "sampleBlurb": "In-memory file provider for integration tests — upload, signed URL, and download without external storage.",
@@ -307,7 +331,7 @@
         "recipes-inspection-checklist"
       ],
       "hasVisualOutput": false,
-      "readmeSummary": "Sample app showing how a Kumiko app wires **user-data-rights** (DSGVO Art. 15+17+18+20) into a custom domain — here a tiny todo-list. The domain feature only registers an `EXT_USER_DATA` hook per entity; export bundling, forget cleanup, restriction and audit-log come from `user-data-rights` itself.",
+      "readmeSummary": "A to-do app with the GDPR rights built in: users export their data, freeze their account and delete it.",
       "primarySample": "apps-user-data-rights-demo",
       "whenToUse": "Domain entities reference uploaded blobs via FileRef — the files feature handles metadata, signed URLs, and provider routing per tenant.",
       "sampleBlurb": "FileRef entities on domain records in the user-data-rights demo — metadata, signed URLs, and GDPR export inclusion.",
@@ -362,10 +386,11 @@
         "recipes-handbook-knowledge"
       ],
       "hasVisualOutput": true,
-      "readmeSummary": "Feature: — createHandbookKnowledgeFeature({ pages, access, publicPath }). No entity, no migration; access decides which roles see the tools. - **list-pages** — catalog of id, kind, title and questions in the caller's language. - **read-page** — one page body; the language falls back to the handbook's default language, long pages are cut with a visible notice, unknown ids are not_found. - **catalog / page-html** — what the guides screen for people uses (not agent tools): catalog adds screens, exampleSearches and reportScreen (feature options); page-html renders the full body as safe HTML, with GFM tables and links to other pages rewritten to #handbook:<id>. - **Test** — setupTestStack and HTTP with an X-Locale header."
+      "readmeSummary": "Feature: — createHandbookKnowledgeFeature({ pages, access, publicPath }). No entity, no migration; access decides which roles see the tools. - **readerAccess** — roles for the people-facing catalog and page-html; defaults to access. - **list-pages** — catalog of id, kind, title and questions in the caller's language. - **read-page** — one page body; the language falls back to the handbook's default language, long pages are cut with a visible notice, unknown ids are not_found. - **catalog / page-html** — what the guides screen for people uses (not agent tools): catalog adds screens, exampleSearches and reportScreen (feature options); page-html renders the full body as safe HTML, with GFM tables and links to other pages rewritten to #handbook:<id>. - **Test** — setupTestStack and HTTP with an X-Locale header."
     },
     "helpdesk": {
       "samples": [
+        "recipes-handbook-knowledge",
         "recipes-helpdesk"
       ],
       "hasVisualOutput": true,
@@ -399,7 +424,7 @@
         "apps-ui-walkthrough"
       ],
       "hasVisualOutput": true,
-      "readmeSummary": "Sample app for the bundled admin shell: one Kumiko instance with a tenant-admin and a platform workspace, both built from owner-feature screens, and role gating that decides which workspace a signed-in user sees.",
+      "readmeSummary": "An admin area with two sides: tenant admins manage their own organization, platform admins see all tenants.",
       "primarySample": "apps-admin-console",
       "whenToUse": "Operators need to see background job runs, start a job by hand and get stuck event consumers moving again without a shell on the server.",
       "sampleBlurb": "The admin console mounts the job runs list, the run-a-job drawer and the event consumer screens in the platform workspace.",
@@ -446,8 +471,8 @@
       "samples": [
         "apps-cap-billing-demo"
       ],
-      "hasVisualOutput": false,
-      "readmeSummary": "Sample app showing how a Kumiko app wires **tier-engine** + **cap-counter** + **mail-foundation plugin API** together to enforce per-tenant caps on newsletter sends — including a soft-hit notification and a hard block.",
+      "hasVisualOutput": true,
+      "readmeSummary": "A newsletter app where each plan has a sending limit: a warning mail comes first, then sending stops.",
       "primarySample": "apps-cap-billing-demo",
       "whenToUse": "Your app sends email through a pluggable transport — mail-foundation selects SMTP, in-memory, or a custom plugin per tenant via config without rewriting domain handlers.",
       "sampleBlurb": "Pluggable mail transport per tenant via config — billing demo sends receipts through in-memory transport in tests.",
@@ -457,8 +482,8 @@
       "samples": [
         "apps-cap-billing-demo"
       ],
-      "hasVisualOutput": false,
-      "readmeSummary": "Sample app showing how a Kumiko app wires **tier-engine** + **cap-counter** + **mail-foundation plugin API** together to enforce per-tenant caps on newsletter sends — including a soft-hit notification and a hard block.",
+      "hasVisualOutput": true,
+      "readmeSummary": "A newsletter app where each plan has a sending limit: a warning mail comes first, then sending stops.",
       "primarySample": "apps-cap-billing-demo",
       "whenToUse": "Tests and demos need outbound mail without SMTP — in-memory transport captures messages per tenant so integration tests assert subject/body without Mailpit.",
       "sampleBlurb": "Captures outbound mail per tenant in memory — assert subject and body in integration tests without SMTP or Mailpit.",
@@ -487,7 +512,7 @@
         "apps-admin-console"
       ],
       "hasVisualOutput": true,
-      "readmeSummary": "Sample app for the bundled admin shell: one Kumiko instance with a tenant-admin and a platform workspace, both built from owner-feature screens, and role gating that decides which workspace a signed-in user sees."
+      "readmeSummary": "An admin area with two sides: tenant admins manage their own organization, platform admins see all tenants."
     },
     "notes-history": {
       "samples": [
@@ -508,7 +533,7 @@
         "recipes-user-profile"
       ],
       "hasVisualOutput": true,
-      "readmeSummary": "Canonical smoke-sample. Mounts every bundled-feature so framework-CI catches feature-coverage gaps that real apps (which mount only what they use) silently miss.",
+      "readmeSummary": "One app with almost every bundled feature switched on, to look up how a feature is mounted.",
       "primarySample": "apps-use-all-bundled",
       "whenToUse": "A headless client (CI, a script, a customer ERP, Zapier) must call your HTTP API without a browser login — a long-lived, revocable `kpat_` bearer token carries the user's live roles and a scoped subset of handlers.",
       "sampleBlurb": "use-all-bundled mounts the feature with per-domain read/write scopes (pages, tags, ledger); the integration test mints a token, calls the API with the Bearer header, and asserts fail-closed scope enforcement and revocation.",
@@ -521,13 +546,27 @@
       "hasVisualOutput": true,
       "readmeSummary": "Entity writes that fan out over SSE - Client subscription shape for live lists - Menu counters as one request: many small live queries side by side (useQuery(..., { batch: true })) travel as one POST /api/query-batch; each is authorised on its own and a failing one leaves the others alone. The SSE signal stays the single live connection, a change refetches the batch - Presence: createPresenceFeature({ entities: [\"message\"] }) answers who else has a message open; the heartbeat is a write, the others get an SSE frame addressed to their user id (no names inside) - Changed rows in the signal: a role that may read every row of an entity gets the changed row with the signal (only the fields it may read), so a list swaps it without a request. Guests and roles limited to some rows get the bare signal and refetch - A read model that fills later: liveSources names the projection, and its signal goes out after the projection committed - One answer for every visitor: sharedAnswer: true computes a public query once per change and pushes the result to /api/sse?answers=<query>"
     },
+    "prompt-store": {
+      "samples": [
+        "recipes-ai-step"
+      ],
+      "hasVisualOutput": false,
+      "readmeSummary": "One complete `defineAiStep`: a params schema, a prompt key, code defaults for the provider, and a dry run. A tenant admin can then switch the step off or change its params without a deploy. Use it for every LLM call that operators should be able to tune."
+    },
+    "readiness": {
+      "samples": [
+        "recipes-system-check"
+      ],
+      "hasVisualOutput": true,
+      "readmeSummary": "Mounts the system check screen and adds one live probe with `r.probe`. Use it when an admin needs to know whether an outside service works right now, not only whether its settings are filled in."
+    },
     "renderer-foundation": {
       "samples": [
         "apps-ui-walkthrough",
         "recipes-apex-surface-auth"
       ],
       "hasVisualOutput": true,
-      "readmeSummary": "Full-stack demo of the Kumiko renderer: `DefaultAppShell` + `LanguageSwitcher` + `ThemeToggle` + `emailPasswordClient` + `TenantSwitcher` + tasks CRUD. Boots via `runDevApp` from `@cosmicdrift/kumiko-dev-server` in auth mode (login screen before access) with two dev tenants so the TenantSwitcher is visible."
+      "readmeSummary": "A task list with the full app frame: sign-in, language, light and dark theme, and switching between tenants."
     },
     "renderer-mail-html": {
       "samples": [
@@ -535,7 +574,7 @@
         "recipes-apex-surface-auth"
       ],
       "hasVisualOutput": true,
-      "readmeSummary": "Full-stack demo of the Kumiko renderer: `DefaultAppShell` + `LanguageSwitcher` + `ThemeToggle` + `emailPasswordClient` + `TenantSwitcher` + tasks CRUD. Boots via `runDevApp` from `@cosmicdrift/kumiko-dev-server` in auth mode (login screen before access) with two dev tenants so the TenantSwitcher is visible."
+      "readmeSummary": "A task list with the full app frame: sign-in, language, light and dark theme, and switching between tenants."
     },
     "renderer-pdf": {
       "samples": [
@@ -549,7 +588,7 @@
         "apps-ui-walkthrough"
       ],
       "hasVisualOutput": true,
-      "readmeSummary": "Full-stack demo of the Kumiko renderer: `DefaultAppShell` + `LanguageSwitcher` + `ThemeToggle` + `emailPasswordClient` + `TenantSwitcher` + tasks CRUD. Boots via `runDevApp` from `@cosmicdrift/kumiko-dev-server` in auth mode (login screen before access) with two dev tenants so the TenantSwitcher is visible."
+      "readmeSummary": "A task list with the full app frame: sign-in, language, light and dark theme, and switching between tenants."
     },
     "secrets": {
       "samples": [
@@ -557,7 +596,8 @@
         "apps-cap-billing-demo",
         "apps-config-demo",
         "recipes-managed-config",
-        "recipes-secrets-demo"
+        "recipes-secrets-demo",
+        "recipes-whatsapp-channel"
       ],
       "hasVisualOutput": true,
       "readmeSummary": "**What this shows:** how one declarative config surface provisions everything a key needs — storage, masking, cascade, and a settings-hub entry — across two backings and two scopes, without a hand-written screen, nav, or env-wiring map.",
@@ -571,7 +611,7 @@
         "recipes-apex-landing"
       ],
       "hasVisualOutput": true,
-      "readmeSummary": "`bun run screenshot` renders the sample page and shoots a full-page PNG via Playwright (`page.setContent` — no server, because the renderer is pure). The spec also paints a product-board mock (`hero-app.png`), uses it in the hero `.shot-frame`, then writes `lightbox.png` with the overlay open. Docs embed `screenshots/l",
+      "readmeSummary": "A public landing page rendered on the server, with SEO tags, structured data and an image lightbox.",
       "primarySample": "recipes-apex-landing",
       "whenToUse": "Your apex/content pages need sitemap.xml, llms.txt, and OG/JSON-LD (schema.org) to be discoverable by search engines and LLM answer engines, without hand-rolling site-discovery routes per app.",
       "sampleBlurb": "apex-landing wires organizationSchema/webPageSchema into the page head, and a separate integration test mounts createSeoFeature alongside the landing route to exercise /sitemap.xml and /llms.txt as real HTTP requests.",
@@ -580,6 +620,7 @@
     "sessions": {
       "samples": [
         "apps-ui-walkthrough",
+        "apps-user-data-rights-demo",
         "recipes-apex-surface-auth",
         "recipes-session-revocation",
         "recipes-user-profile"
@@ -613,6 +654,7 @@
       "samples": [
         "apps-ui-walkthrough",
         "recipes-apex-surface-auth",
+        "recipes-content-collections",
         "recipes-legal-pages"
       ],
       "hasVisualOutput": true,
@@ -628,6 +670,7 @@
         "recipes-security-baseline",
         "recipes-session-exchange",
         "recipes-sign-in-apple-google",
+        "recipes-tenant-scoped-seed",
         "recipes-user-profile"
       ],
       "hasVisualOutput": false,
@@ -642,7 +685,7 @@
         "apps-ui-walkthrough"
       ],
       "hasVisualOutput": true,
-      "readmeSummary": "Sample app showing how a Kumiko app wires **tier-engine** + **cap-counter** + **mail-foundation plugin API** together to enforce per-tenant caps on newsletter sends — including a soft-hit notification and a hard block."
+      "readmeSummary": "A newsletter app where each plan has a sending limit: a warning mail comes first, then sending stops."
     },
     "tenant-settings": {
       "samples": [
@@ -658,6 +701,7 @@
     "tier-engine": {
       "samples": [
         "apps-admin-console",
+        "recipes-billing-consumer-protection",
         "recipes-tier-admin"
       ],
       "hasVisualOutput": true,
@@ -703,7 +747,7 @@
         "recipes-user-profile"
       ],
       "hasVisualOutput": true,
-      "readmeSummary": "Sample app showing how a Kumiko app wires **user-data-rights** (DSGVO Art. 15+17+18+20) into a custom domain — here a tiny todo-list. The domain feature only registers an `EXT_USER_DATA` hook per entity; export bundling, forget cleanup, restriction and audit-log come from `user-data-rights` itself.",
+      "readmeSummary": "A to-do app with the GDPR rights built in: users export their data, freeze their account and delete it.",
       "primarySample": "apps-user-data-rights-demo",
       "whenToUse": "Every app needs sensible GDPR defaults — this feature ships stock export/forget handlers and profile screens you extend with domain-specific EXT_USER_DATA hooks.",
       "sampleBlurb": "Stock GDPR screens and handlers you extend — demo app shows export download, restriction, and scheduled forget flows.",

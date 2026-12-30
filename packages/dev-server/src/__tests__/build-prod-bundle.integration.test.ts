@@ -116,11 +116,11 @@ describe("kumiko-build", () => {
   const client = { "package.json": packageJson(), "src/client.ts": `console.log("hi");` };
 
   test.each<[string, Record<string, string>, string[]]>([
-    ["client.ts without index.html", client, ["kein index.html gefunden", scriptTag("client")]],
+    ["client.ts without index.html", client, ["no index.html found", scriptTag("client")]],
     [
       "index.html without the /client.js tag",
       { ...client, "public/index.html": page("no script") },
-      ["keinen Entry-Tag für /client.js", scriptTag("client")],
+      ["no entry tag for /client.js", scriptTag("client")],
     ],
     [
       "clientEntry together with clientEntries",

@@ -14,81 +14,83 @@ In every app: screens from your schema for web, iOS and Android, tenant isolatio
 
 [Sign-in&nbsp;and&nbsp;accounts](#sign-in-and-accounts) · [Tenants&nbsp;and&nbsp;settings](#tenants-and-settings) · [Notifications,&nbsp;mail&nbsp;and&nbsp;letters](#notifications-mail-and-letters) · [Files&nbsp;and&nbsp;documents](#files-and-documents) · [Data&nbsp;building&nbsp;blocks](#data-building-blocks) · [Operations](#operations) · [Billing](#billing) · [Compliance&nbsp;and&nbsp;GDPR](#compliance-and-gdpr) · [Public&nbsp;pages&nbsp;and&nbsp;support](#public-pages-and-support) · [AI](#ai) · [Games](#games) · [Enterprise](#enterprise)
 
+**How-to** opens a step-by-step guide or a tested example. Everything else you can do with Kumiko: [All guides](https://docs.kumiko.rocks/en/guides/).
+
 UI: **screens** = ready-made screens · **parts** = pieces for your own screens · **code only** = no UI, you call it from code · \* opens on the web in the native app.
 
-| Feature | In short | UI | Extras |
-| --- | --- | --- | --- |
-| <a id="sign-in-and-accounts"></a>**Sign-in and accounts** |  |  |  |
-| [Sign-in](https://docs.kumiko.rocks/en/guides/auth-login-methods/) | password, passkeys, mail code, two-step | screens | Mail server for mail code and reset |
-| [Sign in with Apple and Google](https://docs.kumiko.rocks/en/samples/recipes-sign-in-apple-google/) | native app sign-in and guest accounts | code only | Apple and Google developer accounts |
-| [Users and profile page](https://docs.kumiko.rocks/en/feature-reference/user-profile/) | one identity across tenants, own account page | screens | Mail server, if it should send mail |
-| [Sessions](https://docs.kumiko.rocks/en/feature-reference/sessions/) | signed-in devices, sign one out | screens | — |
-| [Access tokens](https://docs.kumiko.rocks/en/feature-reference/personal-access-tokens/) | revocable tokens for scripts and integrations | screens | — |
-| [OAuth server](https://docs.kumiko.rocks/en/ai/reference/oauth/) | outside agents sign in with the user's consent | screens \* | — |
-| <a id="tenants-and-settings"></a>**Tenants and settings** |  |  |  |
-| [Tenants](https://docs.kumiko.rocks/en/feature-reference/tenant/) | tenants, members and invitations | screens | — |
-| [Settings and secrets](https://docs.kumiko.rocks/en/feature-reference/config/) | settings per tenant and user, encrypted API keys | code only | — |
-| [Tenant from the subdomain](https://docs.kumiko.rocks/en/feature-reference/host-routing/) | the subdomain opens the matching tenant | code only | — |
-| [Try before signup](https://docs.kumiko.rocks/en/feature-reference/tenant-handover/) | work without an account, keep data on signup | code only | — |
-| <a id="notifications-mail-and-letters"></a>**Notifications, mail and letters** |  |  |  |
-| [Notifications](https://docs.kumiko.rocks/en/bundled-features/notifications/) | one call to email, push, in-app and chat | screens | Per channel: mail server, push keys, or a chat webhook |
-| [Inbound mail](https://docs.kumiko.rocks/en/bundled-features/inbound-mail/) | reads a mailbox, turns mails into records | screens | IMAP mailbox |
-| [Postal letters](https://docs.kumiko.rocks/en/bundled-features/letters/) | sends a PDF as a printed letter, with status | code only | LetterXpress account, S3 bucket |
-| [Lifecycle mails](https://docs.kumiko.rocks/en/feature-reference/lifecycle-mails/) | mail series for new tenants on day 1, 3 and 14 | code only | Mail server |
-| [Operator broadcasts](https://docs.kumiko.rocks/en/feature-reference/broadcasts/) | message all customers, second admin approves | screens | Mail server |
-| [Mail and PDF templates](https://docs.kumiko.rocks/en/guides/design-mail-and-pdf-templates/) | edit mail and PDF texts in the app, per tenant | screens | PDF service (Puppeteer) |
-| <a id="files-and-documents"></a>**Files and documents** |  |  |  |
-| [File storage](https://docs.kumiko.rocks/en/bundled-features/files-renderer/) | uploads with signed URLs and thumbnails | code only | S3 bucket |
-| [Documents](https://docs.kumiko.rocks/en/feature-reference/documents/) | filed on records with category and expiry date | screens | S3 bucket |
-| [Document drafts](https://docs.kumiko.rocks/en/feature-reference/document-draft/) | fill a PDF template, edit it before it goes out | screens \* | PDF service (Puppeteer), S3 bucket |
-| [Signatures](https://docs.kumiko.rocks/en/feature-reference/signature/) | ask several people to sign one PDF | screens | PDF service (Puppeteer), S3 bucket |
-| [Document ingest](https://docs.kumiko.rocks/en/feature-reference/document-ingest-foundation/) | text from PDFs and scans via a plug-in reader | code only | A reader you plug in (OCR: Enterprise) |
-| [Connectors](https://docs.kumiko.rocks/en/guides/connectors-satellite/) | files from a customer's server reach the app | screens | Satellite program at the customer, S3 bucket |
-| <a id="data-building-blocks"></a>**Data building blocks** |  |  |  |
-| [Custom fields](https://docs.kumiko.rocks/en/bundled-features/custom-fields/) | customers add their own fields to records | parts | — |
-| [Tags, folders and notes](https://docs.kumiko.rocks/en/bundled-features/tags/) | tag, file into folders and note any record | screens | — |
-| [Form drafts](https://docs.kumiko.rocks/en/feature-reference/form-draft/) | half-filled forms are kept for later | code only | — |
-| [Second-person approval](https://docs.kumiko.rocks/en/feature-reference/field-approval/) | sensitive changes wait for a second person | screens | — |
-| [Ledger](https://docs.kumiko.rocks/en/feature-reference/ledger/) | double-entry bookkeeping, chart of accounts | code only | — |
-| [Waitlist](https://docs.kumiko.rocks/en/feature-reference/waitlist/) | public sign-up form with spam protection | screens | Mail server |
-| [Presence](https://docs.kumiko.rocks/en/feature-reference/presence/) | who else has the same record open | code only | — |
-| [Search](https://docs.kumiko.rocks/en/samples/recipes-search/) | full-text search across your records | code only | Meilisearch |
-| <a id="operations"></a>**Operations** |  |  |  |
-| [Admin area](https://docs.kumiko.rocks/en/feature-reference/admin-shell/) | workspaces for customer admins and operator | screens | — |
-| [Background jobs](https://docs.kumiko.rocks/en/feature-reference/jobs/) | runs your background jobs, with a run log | screens | — |
-| [Metrics](https://docs.kumiko.rocks/en/guides/metrics-dashboards/) | your numbers on dashboards, per tenant or all | code only | — |
-| [Feature toggles](https://docs.kumiko.rocks/en/feature-reference/feature-toggles/) | switch a feature on or off without a deploy | screens | — |
-| [Usage limits](https://docs.kumiko.rocks/en/feature-reference/cap-counter/) | counts tenant usage against the plan's limit | screens | — |
-| [Setup check](https://docs.kumiko.rocks/en/feature-reference/readiness/) | what a new tenant still has to configure | screens | — |
-| <a id="billing"></a>**Billing** |  |  |  |
-| [Subscriptions and plans](https://docs.kumiko.rocks/en/guides/billing-plans-and-checkout/) | checkout, plans that unlock features and limits | screens | Stripe, Paddle or Mollie account |
-| <a id="compliance-and-gdpr"></a>**Compliance and GDPR** |  |  |  |
-| [Audit log screen](https://docs.kumiko.rocks/en/feature-reference/audit/) | filterable screen over the change history | screens | — |
-| [Data export and erasure](https://docs.kumiko.rocks/en/feature-reference/user-data-rights/) | users request a data export or deletion | screens | S3 bucket |
-| [Retention rules](https://docs.kumiko.rocks/en/feature-reference/data-retention/) | how long records are kept, with law presets | screens | — |
-| [Tenant deletion](https://docs.kumiko.rocks/en/feature-reference/tenant-lifecycle/) | delete tenants after a grace period | code only | Mail server |
-| <a id="public-pages-and-support"></a>**Public pages and support** |  |  |  |
-| [Public pages](https://docs.kumiko.rocks/en/bundled-features/content-seo/) | tenant-edited pages, imprint, privacy, sitemap | screens | — |
-| [Branding](https://docs.kumiko.rocks/en/feature-reference/branding/) | logo, colours and title per tenant | screens | — |
-| [Helpdesk](https://docs.kumiko.rocks/en/bundled-features/helpdesk/) | contact widget and an inbox for your team | screens | Mail server, S3 bucket |
-| <a id="ai"></a>**AI** |  |  |  |
-| [Assistant](https://docs.kumiko.rocks/en/ai/assistant/) | answers from your data, proposes changes | screens | Model API key (Anthropic, OpenAI or compatible) |
-| [AI connections](https://docs.kumiko.rocks/en/ai/reference/ai-foundation/) | each tenant connects its own model and key | screens | Model API key (Anthropic, OpenAI or compatible) |
-| [AI pipelines](https://docs.kumiko.rocks/en/ai/reference/ai-pipeline/) | multi-step generation with versioned prompts | screens | Model API key (Anthropic, OpenAI or compatible) |
-| [Extract and triage](https://docs.kumiko.rocks/en/ai/reference/ai-extract/) | data out of documents, sorts incoming messages | code only | Model API key (Anthropic, OpenAI or compatible) |
-| [MCP server](https://docs.kumiko.rocks/en/guides/mcp-server/) | outside agents use your app's actions as tools | code only | — |
-| <a id="games"></a>**Games** |  |  |  |
-| [One-time grants](https://docs.kumiko.rocks/en/samples/recipes-game-purchases/) | gifts and purchases credited exactly once | code only | — |
-| [News with gifts](https://docs.kumiko.rocks/en/samples/recipes-game-community/) | player announcements, with a gift to collect | code only | — |
-| [Sanctions](https://docs.kumiko.rocks/en/samples/recipes-game-community/) | warnings, mutes and bans for players | code only | — |
-| [Friends and reports](https://docs.kumiko.rocks/en/samples/recipes-game-community/) | friends, blocking and reporting players | code only | — |
-| [Player names](https://docs.kumiko.rocks/en/samples/recipes-game-community/) | name rules, word filter, look-alikes | code only | — |
-| [Daily streaks](https://docs.kumiko.rocks/en/samples/recipes-game-community/) | runs of days, with saves for missed ones | code only | — |
-| [Rewarded ads](https://docs.kumiko.rocks/en/samples/recipes-ad-reward/) | video ads, confirmed by the ad network | code only | AdMob account |
-| [Store purchases](https://docs.kumiko.rocks/en/samples/recipes-game-purchases/) | in-app purchases and refunds via both stores | code only | Apple and Google developer accounts |
-| **[With an Enterprise licence](#enterprise)** |  |  |  |
-| [OCR and layout parsing](https://docs.kumiko.rocks/en/enterprise/document-ingest-provider-liteparse/) | reads scanned and complex PDFs | code only | — |
-| [E-invoices](https://docs.kumiko.rocks/en/enterprise/document-ingest-provider-einvoice/) | reads XRechnung into an invoice record | code only | — |
+| Feature | In short | UI | Extras | How-to |
+| --- | --- | --- | --- | --- |
+| <a id="sign-in-and-accounts"></a>**Sign-in and accounts** |  |  |  |  |
+| [Sign-in](https://docs.kumiko.rocks/en/guides/auth-login-methods/) | password, passkeys, mail code, two-step | screens | Mail server for mail code and reset | [Guide](https://docs.kumiko.rocks/en/guides/auth-login-methods/) · [Example](https://docs.kumiko.rocks/en/samples/recipes-auth-login-methods/) |
+| [Sign in with Apple and Google](https://docs.kumiko.rocks/en/samples/recipes-sign-in-apple-google/) | native app sign-in and guest accounts | code only | Apple and Google developer accounts | [Example](https://docs.kumiko.rocks/en/samples/recipes-sign-in-apple-google/) |
+| [Users and profile page](https://docs.kumiko.rocks/en/feature-reference/user-profile/) | one identity across tenants, own account page | screens | Mail server, if it should send mail | [Example](https://docs.kumiko.rocks/en/samples/recipes-user-profile/) |
+| [Sessions](https://docs.kumiko.rocks/en/feature-reference/sessions/) | signed-in devices, sign one out | screens | — | [Example](https://docs.kumiko.rocks/en/samples/recipes-session-revocation/) |
+| [Access tokens](https://docs.kumiko.rocks/en/feature-reference/personal-access-tokens/) | revocable tokens for scripts and integrations | screens | — | [Guide](https://docs.kumiko.rocks/en/guides/personal-access-tokens/) |
+| [OAuth server](https://docs.kumiko.rocks/en/ai/reference/oauth/) | outside agents sign in with the user's consent | screens \* | — | [Guide](https://docs.kumiko.rocks/en/guides/mcp-server/) · [Example](https://docs.kumiko.rocks/en/samples/recipes-mcp-sign-in/) |
+| <a id="tenants-and-settings"></a>**Tenants and settings** |  |  |  |  |
+| [Tenants](https://docs.kumiko.rocks/en/feature-reference/tenant/) | tenants, members and invitations | screens | — | [Guide](https://docs.kumiko.rocks/en/guides/rbac-tenant-isolation/) · [Example](https://docs.kumiko.rocks/en/samples/recipes-tenant-isolation/) |
+| [Settings and secrets](https://docs.kumiko.rocks/en/feature-reference/config/) | settings per tenant and user, encrypted API keys | code only | — | [Example](https://docs.kumiko.rocks/en/samples/recipes-tenant-settings/) |
+| [Tenant from the subdomain](https://docs.kumiko.rocks/en/feature-reference/host-routing/) | the subdomain opens the matching tenant | code only | — | [Example](https://docs.kumiko.rocks/en/samples/recipes-host-routing/) |
+| [Try before signup](https://docs.kumiko.rocks/en/feature-reference/tenant-handover/) | work without an account, keep data on signup | code only | — |  |
+| <a id="notifications-mail-and-letters"></a>**Notifications, mail and letters** |  |  |  |  |
+| [Notifications](https://docs.kumiko.rocks/en/bundled-features/notifications/) | one call to email, push, in-app and chat | screens | Per channel: mail server, push keys, or a chat webhook | [Guide](https://docs.kumiko.rocks/en/guides/delivery-chat-channels/) · [Example](https://docs.kumiko.rocks/en/samples/recipes-delivery-notifications/) |
+| [Inbound mail](https://docs.kumiko.rocks/en/bundled-features/inbound-mail/) | reads a mailbox, turns mails into records | screens | IMAP mailbox | [Guide](https://docs.kumiko.rocks/en/guides/inbound-mail/) · [Example](https://docs.kumiko.rocks/en/samples/recipes-inbound-mail-triage/) |
+| [Postal letters](https://docs.kumiko.rocks/en/bundled-features/letters/) | sends a PDF as a printed letter, with status | code only | LetterXpress account, S3 bucket | [Guide](https://docs.kumiko.rocks/en/guides/letters/) · [Example](https://docs.kumiko.rocks/en/samples/recipes-letter-foundation/) |
+| [Lifecycle mails](https://docs.kumiko.rocks/en/feature-reference/lifecycle-mails/) | mail series for new tenants on day 1, 3 and 14 | code only | Mail server | [Example](https://docs.kumiko.rocks/en/samples/recipes-lifecycle-mails/) |
+| [Operator broadcasts](https://docs.kumiko.rocks/en/feature-reference/broadcasts/) | message all customers, second admin approves | screens | Mail server | [Example](https://docs.kumiko.rocks/en/samples/recipes-broadcasts/) |
+| [Mail and PDF templates](https://docs.kumiko.rocks/en/guides/design-mail-and-pdf-templates/) | edit mail and PDF texts in the app, per tenant | screens | PDF service (Puppeteer) | [Guide](https://docs.kumiko.rocks/en/guides/design-mail-and-pdf-templates/) |
+| <a id="files-and-documents"></a>**Files and documents** |  |  |  |  |
+| [File storage](https://docs.kumiko.rocks/en/bundled-features/files-renderer/) | uploads with signed URLs and thumbnails | code only | S3 bucket | [Guide](https://docs.kumiko.rocks/en/guides/large-files-and-streams/) · [Example](https://docs.kumiko.rocks/en/samples/recipes-files-post-processing/) |
+| [Documents](https://docs.kumiko.rocks/en/feature-reference/documents/) | filed on records with category and expiry date | screens | S3 bucket | [Example](https://docs.kumiko.rocks/en/samples/recipes-documents/) |
+| [Document drafts](https://docs.kumiko.rocks/en/feature-reference/document-draft/) | fill a PDF template, edit it before it goes out | screens \* | PDF service (Puppeteer), S3 bucket |  |
+| [Signatures](https://docs.kumiko.rocks/en/feature-reference/signature/) | ask several people to sign one PDF | screens | PDF service (Puppeteer), S3 bucket | [Example](https://docs.kumiko.rocks/en/samples/recipes-signature/) |
+| [Document ingest](https://docs.kumiko.rocks/en/feature-reference/document-ingest-foundation/) | text from PDFs and scans via a plug-in reader | code only | A reader you plug in (OCR: Enterprise) |  |
+| [Connectors](https://docs.kumiko.rocks/en/guides/connectors-satellite/) | files from a customer's server reach the app | screens | Satellite program at the customer, S3 bucket | [Guide](https://docs.kumiko.rocks/en/guides/connectors-satellite/) · [Example](https://docs.kumiko.rocks/en/samples/recipes-connector-satellite/) |
+| <a id="data-building-blocks"></a>**Data building blocks** |  |  |  |  |
+| [Custom fields](https://docs.kumiko.rocks/en/bundled-features/custom-fields/) | customers add their own fields to records | parts | — | [Example](https://docs.kumiko.rocks/en/samples/recipes-custom-fields-basic/) |
+| [Tags, folders and notes](https://docs.kumiko.rocks/en/bundled-features/tags/) | tag, file into folders and note any record | screens | — | [Example](https://docs.kumiko.rocks/en/samples/recipes-tags-basic/) |
+| [Form drafts](https://docs.kumiko.rocks/en/feature-reference/form-draft/) | half-filled forms are kept for later | code only | — | [Guide](https://docs.kumiko.rocks/en/guides/wizard-and-embedded-forms/) · [Example](https://docs.kumiko.rocks/en/samples/recipes-wizard-form/) |
+| [Second-person approval](https://docs.kumiko.rocks/en/feature-reference/field-approval/) | sensitive changes wait for a second person | screens | — | [Example](https://docs.kumiko.rocks/en/samples/recipes-field-approval/) |
+| [Ledger](https://docs.kumiko.rocks/en/feature-reference/ledger/) | double-entry bookkeeping, chart of accounts | code only | — | [Example](https://docs.kumiko.rocks/en/samples/recipes-ledger-invoicing/) |
+| [Waitlist](https://docs.kumiko.rocks/en/feature-reference/waitlist/) | public sign-up form with spam protection | screens | Mail server | [Guide](https://docs.kumiko.rocks/en/guides/waitlist/) |
+| [Presence](https://docs.kumiko.rocks/en/feature-reference/presence/) | who else has the same record open | code only | — |  |
+| [Search](https://docs.kumiko.rocks/en/samples/recipes-search/) | full-text search across your records | code only | Meilisearch | [Example](https://docs.kumiko.rocks/en/samples/recipes-search/) |
+| <a id="operations"></a>**Operations** |  |  |  |  |
+| [Admin area](https://docs.kumiko.rocks/en/feature-reference/admin-shell/) | workspaces for customer admins and operator | screens | — | [Guide](https://docs.kumiko.rocks/en/guides/operator-screens/) |
+| [Background jobs](https://docs.kumiko.rocks/en/feature-reference/jobs/) | runs your background jobs, with a run log | screens | — | [Example](https://docs.kumiko.rocks/en/samples/recipes-lane-routing/) |
+| [Metrics](https://docs.kumiko.rocks/en/guides/metrics-dashboards/) | your numbers on dashboards, per tenant or all | code only | — | [Guide](https://docs.kumiko.rocks/en/guides/metrics-dashboards/) |
+| [Feature toggles](https://docs.kumiko.rocks/en/feature-reference/feature-toggles/) | switch a feature on or off without a deploy | screens | — | [Example](https://docs.kumiko.rocks/en/samples/recipes-feature-toggles/) |
+| [Usage limits](https://docs.kumiko.rocks/en/feature-reference/cap-counter/) | counts tenant usage against the plan's limit | screens | — | [Guide](https://docs.kumiko.rocks/en/guides/assign-tier-manually/) · [Example](https://docs.kumiko.rocks/en/samples/recipes-list-create-cap/) |
+| [Setup check](https://docs.kumiko.rocks/en/feature-reference/readiness/) | what a new tenant still has to configure | screens | — | [Guide](https://docs.kumiko.rocks/en/guides/system-check/) |
+| <a id="billing"></a>**Billing** |  |  |  |  |
+| [Subscriptions and plans](https://docs.kumiko.rocks/en/guides/billing-plans-and-checkout/) | checkout, plans that unlock features and limits | screens | Stripe, Paddle or Mollie account | [Guide](https://docs.kumiko.rocks/en/guides/billing-plans-and-checkout/) |
+| <a id="compliance-and-gdpr"></a>**Compliance and GDPR** |  |  |  |  |
+| [Audit log screen](https://docs.kumiko.rocks/en/feature-reference/audit/) | filterable screen over the change history | screens | — | [Guide](https://docs.kumiko.rocks/en/guides/operator-screens/) |
+| [Data export and erasure](https://docs.kumiko.rocks/en/feature-reference/user-data-rights/) | users request a data export or deletion | screens | S3 bucket | [Example](https://docs.kumiko.rocks/en/samples/recipes-user-data-rights/) |
+| [Retention rules](https://docs.kumiko.rocks/en/feature-reference/data-retention/) | how long records are kept, with law presets | screens | — | [Example](https://docs.kumiko.rocks/en/samples/recipes-compliance-profiles-demo/) |
+| [Tenant deletion](https://docs.kumiko.rocks/en/feature-reference/tenant-lifecycle/) | delete tenants after a grace period | code only | Mail server | [Example](https://docs.kumiko.rocks/en/samples/recipes-tenant-inactivity/) |
+| <a id="public-pages-and-support"></a>**Public pages and support** |  |  |  |  |
+| [Public pages](https://docs.kumiko.rocks/en/bundled-features/content-seo/) | tenant-edited pages, imprint, privacy, sitemap | screens | — | [Guide](https://docs.kumiko.rocks/en/guides/public-pages/) · [Example](https://docs.kumiko.rocks/en/samples/recipes-managed-pages/) |
+| [Branding](https://docs.kumiko.rocks/en/feature-reference/branding/) | logo, colours and title per tenant | screens | — |  |
+| [Helpdesk](https://docs.kumiko.rocks/en/bundled-features/helpdesk/) | contact widget and an inbox for your team | screens | Mail server, S3 bucket | [Guide](https://docs.kumiko.rocks/en/guides/help-center/) · [Example](https://docs.kumiko.rocks/en/samples/recipes-helpdesk/) |
+| <a id="ai"></a>**AI** |  |  |  |  |
+| [Assistant](https://docs.kumiko.rocks/en/ai/assistant/) | answers from your data, proposes changes | screens | Model API key (Anthropic, OpenAI or compatible) | [Guide](https://docs.kumiko.rocks/en/ai/quickstart/) · [Example](https://docs.kumiko.rocks/en/ai/samples/ai-agent-basic/) |
+| [AI connections](https://docs.kumiko.rocks/en/ai/reference/ai-foundation/) | each tenant connects its own model and key | screens | Model API key (Anthropic, OpenAI or compatible) | [Guide](https://docs.kumiko.rocks/en/guides/ai-wiring/) |
+| [AI pipelines](https://docs.kumiko.rocks/en/ai/reference/ai-pipeline/) | multi-step generation with versioned prompts | screens | Model API key (Anthropic, OpenAI or compatible) | [Guide](https://docs.kumiko.rocks/en/guides/ai-pipeline-provenance/) |
+| [Extract and triage](https://docs.kumiko.rocks/en/ai/reference/ai-extract/) | data out of documents, sorts incoming messages | code only | Model API key (Anthropic, OpenAI or compatible) | [Example](https://docs.kumiko.rocks/en/ai/samples/ai-triage/) |
+| [MCP server](https://docs.kumiko.rocks/en/guides/mcp-server/) | outside agents use your app's actions as tools | code only | — | [Guide](https://docs.kumiko.rocks/en/guides/mcp-server/) · [Example](https://docs.kumiko.rocks/en/samples/recipes-mcp-sign-in/) |
+| <a id="games"></a>**Games** |  |  |  |  |
+| [One-time grants](https://docs.kumiko.rocks/en/samples/recipes-game-purchases/) | gifts and purchases credited exactly once | code only | — | [Example](https://docs.kumiko.rocks/en/samples/recipes-game-purchases/) |
+| [News with gifts](https://docs.kumiko.rocks/en/samples/recipes-game-community/) | player announcements, with a gift to collect | code only | — | [Example](https://docs.kumiko.rocks/en/samples/recipes-game-community/) |
+| [Sanctions](https://docs.kumiko.rocks/en/samples/recipes-game-community/) | warnings, mutes and bans for players | code only | — | [Example](https://docs.kumiko.rocks/en/samples/recipes-game-community/) |
+| [Friends and reports](https://docs.kumiko.rocks/en/samples/recipes-game-community/) | friends, blocking and reporting players | code only | — | [Example](https://docs.kumiko.rocks/en/samples/recipes-game-community/) |
+| [Player names](https://docs.kumiko.rocks/en/samples/recipes-game-community/) | name rules, word filter, look-alikes | code only | — | [Example](https://docs.kumiko.rocks/en/samples/recipes-game-community/) |
+| [Daily streaks](https://docs.kumiko.rocks/en/samples/recipes-game-community/) | runs of days, with saves for missed ones | code only | — | [Example](https://docs.kumiko.rocks/en/samples/recipes-game-community/) |
+| [Rewarded ads](https://docs.kumiko.rocks/en/samples/recipes-ad-reward/) | video ads, confirmed by the ad network | code only | AdMob account | [Example](https://docs.kumiko.rocks/en/samples/recipes-ad-reward/) |
+| [Store purchases](https://docs.kumiko.rocks/en/samples/recipes-game-purchases/) | in-app purchases and refunds via both stores | code only | Apple and Google developer accounts | [Example](https://docs.kumiko.rocks/en/samples/recipes-game-purchases/) |
+| **[With an Enterprise licence](#enterprise)** |  |  |  |  |
+| [OCR and layout parsing](https://docs.kumiko.rocks/en/enterprise/document-ingest-provider-liteparse/) | reads scanned and complex PDFs | code only | — |  |
+| [E-invoices](https://docs.kumiko.rocks/en/enterprise/document-ingest-provider-einvoice/) | reads XRechnung into an invoice record | code only | — |  |
 
 Native iOS and Android screens: [Native coverage](https://docs.kumiko.rocks/en/concepts/native-coverage/)
 

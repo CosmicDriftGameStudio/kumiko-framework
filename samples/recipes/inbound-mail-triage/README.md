@@ -1,4 +1,4 @@
-# Sample: Inbound-Mail Triage
+# Inbound email to ticket triage example
 
 Attach a business process to inbound e-mail: `inbound-mail-foundation` owns transport, dedup and PII — this sample's `mail-triage` feature turns every ingested mail into a triage item via a worker-lane job.
 
@@ -39,4 +39,5 @@ A disconnected mailbox keeps its account id: `reactivate-account` (or connecting
 ## Tests
 
 - E2E through `createAllInOneEntrypoint` (HTTP → dispatcher → BullMQ worker lane, no framework-internal shortcuts): connect → ingest → triage item appears.
+- `src/worker.ts` is the worker process that polls the mailboxes; `worker.integration.test.ts` boots it.
 - Replay scenario: duplicate ingest stays idempotent on both the projection and the consumer side.

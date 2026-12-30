@@ -12,11 +12,37 @@ Use it when a tenant admin sets up mail, storage or AI on their own and needs to
 
 ## Mount the screen
 
-```ts illustration
+```ts illustration source="samples/recipes/system-check/src/feature.ts#mount"
 import { createReadinessFeature } from "@cosmicdrift/kumiko-bundled-features/readiness";
+import { defineFeature, ProbeFailure } from "@cosmicdrift/kumiko-framework/engine";
 
-createReadinessFeature({ nav: { order: 90 } });
+export const readinessFeature = createReadinessFeature({ nav: { order: 90 } });
+
+export const createExchangeRatesFeature = (ping: () => Promise<boolean>) =>
+  defineFeature("exchange-rates", (r) => {
+    r.translations({
+      keys: {
+        "exchange-rates.probe.area": { en: "Currencies" },
+        "exchange-rates.probe.label": { en: "Exchange rate service" },
+        "exchange-rates.probe.up": { en: "The service answers" },
+        "exchange-rates.probe.down": { en: "The service does not answer" },
+      },
+    });
+    r.probe({
+      name: "rate-service",
+      scope: "tenant",
+      cost: "free",
+      area: "exchange-rates.probe.area",
+      label: "exchange-rates.probe.label",
+      run: async () => {
+        if (!(await ping())) throw new ProbeFailure({ key: "exchange-rates.probe.down" });
+        return { status: "ok", message: { key: "exchange-rates.probe.up" } };
+      },
+    });
+  });
 ```
+
+The sample in `samples/recipes/system-check` mounts the screen and one own probe.
 
 Without `nav` the feature still answers its queries and runs probes, but the screen has no sidebar entry; the app links to it itself. In a workspace app pass `nav.workspaces`, because a nav entry belongs only to the workspaces it names.
 

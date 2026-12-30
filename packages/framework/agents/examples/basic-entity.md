@@ -6,7 +6,7 @@ The simplest possible CRUD demo. About six lines of actual code.
 
 ## README
 
-# Basic entity
+# CRUD with event sourcing: basic entity example
 
 Wire one event-sourced aggregate end-to-end with the framework's built-in CRUD
 helpers. The recipe ships a `task` entity with the standard verbs — create,

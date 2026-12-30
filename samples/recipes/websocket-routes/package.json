@@ -1,0 +1,12 @@
+{
+  "name": "@cosmicdrift/kumiko-sample-websocket-routes",
+  "description": "An echo WebSocket endpoint behind the normal session auth, with a message size limit and a connection limit per user.",
+  "private": true,
+  "dependencies": {
+    "@cosmicdrift/kumiko-framework": "workspace:*"
+  },
+  "devDependencies": {
+    "@cosmicdrift/kumiko-server-runtime": "workspace:*",
+    "@cosmicdrift/kumiko-testing": "workspace:*"
+  }
+}

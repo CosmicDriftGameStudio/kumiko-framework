@@ -1,4 +1,4 @@
-# PDF Letterhead
+# PDF letterhead and letter layout example
 
 A PDF layout with its own look, a letter with an address frame, and the transfer of the layout to templates.
 

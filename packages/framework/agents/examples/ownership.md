@@ -6,7 +6,7 @@ Entity- and Field-level Row-Ownership: from() helper, Straddle-safe multi-role c
 
 ## README
 
-# Ownership
+# Row level ownership permissions example
 
 Row-level ownership for read and write.
 

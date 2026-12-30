@@ -21,18 +21,31 @@ so a new recipe shows up there without a hand-written entry. The smallest comple
 
 ## Apps — UI + dev-server
 
-| Sample                                                    | What it shows                                                                                                                                                      |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [apps/admin-console](apps/admin-console/)                 | Bundled admin shell: tenant and platform workspaces with screens from the owning features.                                                                         |
-| [apps/cap-billing-demo](apps/cap-billing-demo/)           | Billing-foundation + cap engine + Stripe + Mollie integration on one app.                                                                                          |
-| [apps/config-demo](apps/config-demo/)                     | Config seeding and the config source badge in the config edit form.                                                                                                |
-| [apps/marketing-demo](apps/marketing-demo/)               | Asset tracker + ticketing on one Kumiko instance — internal-tools showcase with translated select options, deterministically seeded.                               |
-| [apps/showcase](apps/showcase/)                           | Generic showcase app to exercise the full feature surface in one place.                                                                                            |
-| [apps/styleguide](apps/styleguide/)                       | Gallery of the auto-UI building blocks; its screenshot runner shoots them in three themes for the docs.                                                            |
-| [apps/ui-walkthrough](apps/ui-walkthrough/)               | DefaultAppShell + LanguageSwitcher + ThemeToggle + emailPasswordClient + TenantSwitcher + tasks demo. Includes Playwright E2E.                                     |
-| [apps/use-all-bundled](apps/use-all-bundled/)             | Mounts every bundled feature, so framework CI catches coverage gaps that real apps miss.                                                                           |
-| [apps/user-data-rights-demo](apps/user-data-rights-demo/) | DSGVO Art. 15+17+18+20 end-to-end: todos-Domain mit `EXT_USER_DATA`-Hooks, request-export → ZIP-Bundle, request-deletion → Forget-Cleanup, Restriction-Auth-Block. |
-| [apps/workspaces](apps/workspaces/)                       | WorkspaceShell + persona/role-gated workspaces + cross-feature nav members + server-injected AppSchema.                                                            |
+Apps start in the browser, recipes are small tested code examples and run as tests.
+
+From the repo root, with `<app>` being a folder name from the table:
+
+```bash
+bun install
+docker compose up -d --wait postgres redis
+cd samples/apps/<app>
+bun run dev
+```
+
+Each app's README has its address, demo login and what to try.
+
+| Sample                                                    | What it shows                                                                                                                          |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| [apps/admin-console](apps/admin-console/)                 | Bundled admin shell: tenant and platform workspaces with screens from the owning features.                                             |
+| [apps/cap-billing-demo](apps/cap-billing-demo/)           | Cap engine and billing-foundation: a newsletter with a send limit per plan.                                                            |
+| [apps/config-demo](apps/config-demo/)                     | Config seeding and the config source badge in the config edit form.                                                                    |
+| [apps/marketing-demo](apps/marketing-demo/)               | Asset tracker + ticketing on one Kumiko instance — internal-tools showcase with translated select options, deterministically seeded.   |
+| [apps/showcase](apps/showcase/)                           | Generic showcase app to exercise the full feature surface in one place.                                                                |
+| [apps/styleguide](apps/styleguide/)                       | Gallery of the auto-UI building blocks; its screenshot runner shoots them in three themes for the docs.                                |
+| [apps/ui-walkthrough](apps/ui-walkthrough/)               | DefaultAppShell + LanguageSwitcher + ThemeToggle + emailPasswordClient + TenantSwitcher + tasks demo. Includes Playwright E2E.         |
+| [apps/use-all-bundled](apps/use-all-bundled/)             | Mounts every bundled feature, so framework CI catches coverage gaps that real apps miss.                                               |
+| [apps/user-data-rights-demo](apps/user-data-rights-demo/) | GDPR Art. 15, 17, 18 and 20 end to end: a todo feature with `EXT_USER_DATA` hooks, export as ZIP, delayed deletion and account freeze. |
+| [apps/workspaces](apps/workspaces/)                       | WorkspaceShell + persona/role-gated workspaces + cross-feature nav members + server-injected AppSchema.                                |
 
 ## Running tests
 

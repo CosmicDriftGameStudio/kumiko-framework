@@ -199,6 +199,7 @@ export const ticketingFeature = defineFeature("ticketing", (r) => {
 
 export const PAT_RATE_LIMIT = { maxRequests: 60, windowMs: 60_000 } as const;
 
+// #region pat-scopes
 export function patFeature() {
   return createPersonalAccessTokensFeature({
     scopes: {
@@ -219,3 +220,4 @@ export function patFeature() {
     kinds: ["mcp", "api"],
   });
 }
+// #endregion pat-scopes

@@ -1,4 +1,4 @@
-# PDF Audit Export
+# Export an audit log as PDF example
 
 A write handler exports tenant data as a PDF and keeps it as a FileRef.
 

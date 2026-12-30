@@ -202,12 +202,22 @@ export const newsletterFeature = defineFeature(FEATURE_NAME, (r) => {
   r.requires({ features: [createMailFoundationFeature().name] });
   r.requires({ features: [BILLING_FOUNDATION_FEATURE] });
 
+  r.translations({
+    keys: {
+      "newsletter.settings": { en: "Newsletter", de: "Newsletter" },
+      "newsletter.tier": { en: "Plan", de: "Tarif" },
+      "screen:newsletter-system.title": { en: "Newsletter", de: "Newsletter" },
+      "screen:newsletter-tenant.title": { en: "Newsletter", de: "Newsletter" },
+    },
+  });
+
   // Tier-config-key. Tenant-Admin setzt's; default "free".
   r.config({
     keys: {
       tier: createTenantConfig("select", {
         default: "free",
         options: TIER_NAMES,
+        mask: { title: "newsletter.tier", order: 1 },
         write: access.roles("TenantAdmin", "SystemAdmin"),
         read: access.roles("TenantAdmin", "SystemAdmin", "User"),
       }),

@@ -198,7 +198,7 @@ async function createdRowFor(
     tenantId = payloadTenantId;
   } else {
     throw new InternalError({
-      message: `applyEntityEvent: payload.tenantId set but invalid (${JSON.stringify(payloadTenantId)}). Tenant-isolation-kritisch: silent fallback auf event.tenantId würde Cross-Tenant-Drift erzeugen.`,
+      message: `applyEntityEvent: payload.tenantId set but invalid (${JSON.stringify(payloadTenantId)}). Critical for tenant isolation: silently falling back to event.tenantId would cause cross-tenant drift.`,
     });
   }
   return {

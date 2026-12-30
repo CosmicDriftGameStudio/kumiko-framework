@@ -6,6 +6,30 @@ evidence: "packages/types/src/screen-timeline.ts; packages/framework/src/engine/
 
 # Screen layout: fixed height, dimensions and declarative layout props
 
+This page lists every option. Find what you need here:
+
+| I want to change… | Sections |
+| --- | --- |
+| a list | [Columns and rows](#list-columns-and-rows) · [Filters and row actions](#list-filters-and-row-actions) · [Named filters and tiles](#named-list-filters-and-dashboard-tiles) · [Expandable rows](#expandable-rows) · [Trash](#trash-view-on-an-entitylist) |
+| a form | [Forms](#forms) · [Action forms](#actionform-and-form-options) · [Option rows](#option-rows-with-disabled-hint-and-aside) · [Radio cards](#radio-cards) |
+| a detail page | [Tabs, steps and sections](#projectiondetail-footer-tabs-steps-and-sections) · [Charts](#detail-chart-section) · [Timeline](#timeline-screen) |
+| buttons and actions | [Drawer](#drawer-row-actions) · [Client actions](#client-action-row-actions) · [Disabled with a reason](#disabled-actions-with-a-reason) · [Type to confirm](#type-to-confirm) |
+| labels, icons, badges and other props | [All declarative props](#declarative-props) |
+| height, sizes and the header | [Height](#fillheight) · [Dimensions](#dimensions) · [Page header](#pageheader-slot) · [Phone width](#phone-width) |
+
+Most options are one line on the screen, for example:
+
+```ts illustration
+r.screen({
+  id: "task-list",
+  type: "entityList",
+  entity: "task",
+  columns: ["title", "status"],
+  fillHeight: false, // the page scrolls instead of the table
+  searchPlaceholder: "tasks:list.search",
+});
+```
+
 ## fillHeight
 
 Declarative screens fill the height of the shell content. The body (table, form sections, tab content) scrolls inside; the toolbar stays on top and the pager or action bar stays pinned at the bottom. A list with 3 rows and one with 300 rows show the pager at the same position.
@@ -275,28 +299,66 @@ expandableRow: {
 
 ## List filters and row actions
 
+A list screen with chip filters and a button on each row. `status` is a `select` field with `filterable: true`:
+
 ```ts illustration
-facets: {
-  status: {
-    display: "chips",
-    showCounts: true,
-    hideEmpty: true,
-    extraOptions: [{ id: "all", label: "campaigns.filter.all", values: [] }],
+r.screen({
+  id: "campaign-list",
+  type: "entityList",
+  entity: "campaign",
+  columns: ["title", "status"],
+  facets: {
+    status: {
+      display: "chips",
+      showCounts: true,
+      hideEmpty: true,
+      extraOptions: [{ id: "all", label: "campaigns.filter.all", values: [] }],
+    },
   },
-},
-defaultFilters: { status: ["open"] },
-rowActionMode: "adaptive",
-rowActions: [{ id: "mark-posted", label: "campaigns.action.mark-posted", handler: "...", display: "button" }],
+  defaultFilters: { status: ["open"] },
+  rowActionMode: "adaptive",
+  rowActions: [
+    {
+      kind: "writeHandler",
+      id: "mark-posted",
+      label: "campaigns.action.mark-posted",
+      handler: "campaigns:write:campaign:mark-posted",
+      display: "button",
+    },
+  ],
+});
 ```
 
-- Chips are single choice: a click sets the chip's `values`, an empty `values` clears the facet. An `extraOptions` entry sits at the start unless `position: "end"`.
-- Counts come from the list query itself: one grouped request (`aggregate: { groupBy: <field> }`) per counted facet, with the other facets, the search and the active named filter applied and the facet's own selection left out. A chip's count is the sum of its values' groups; a chip without values counts every row. If the answer is cut at 200 groups, the chips show no number. They refetch after every write the list starts (row action, toolbar action, drawer, expanded row) and follow the entity's live events like the rows do. `hideEmpty` needs the counts and keeps a chip visible while it is selected.
-- `defaultFilters` applies only while the URL has no value for that field. Choosing "no filter" is stored in the URL as `~`, so the default does not come back. `facets: { field: false }` hides the control but keeps the filter active.
-- With `display` set, the row-action column keeps that action inline next to the kebab even in the adaptive layout. Without `display`, nothing changes. `rowActionMode: "inline"` shows every action inline.
-- The native app draws the first `display: "button"` action a row offers as a button at the end of the row. The other `display` values change nothing there; every action stays in the row menu and, on the iPhone, the swipe.
+| Option | What it does |
+| --- | --- |
+| `facets.<field>.display` | `"select"` (default): dropdown with checkboxes. `"chips"`: one chip per option, single choice. `"range"`: "from" and "to" inputs for number fields. |
+| `facets.<field>.showCounts` | Shows the number of matching rows on each chip. |
+| `facets.<field>.hideEmpty` | Hides chips with no matching rows. A selected chip stays visible. |
+| `facets.<field>.extraOptions` | Adds choices of your own, at the start unless `position: "end"`. `values: []` means no filter. |
+| `facets.<field>.narrowPlacement` | `"behind-filter"`: on phone width the facet opens behind the filter icon. |
+| `facets.<field>: false` | Hides the control. The filter stays active through `defaultFilters` and the URL. |
+| `defaultFilters` | Preselected values per field. Applies only while the URL has no value for that field. |
+| `rowActionMode` | `"adaptive"` (default): one primary action as a link, the rest in the row menu. `"inline"`: every action inline. `"menu"`: every action in the row menu. |
+| `rowActions[].display` | How an inline action looks: `"button"`, `"link"`, `"icon"`, `"responsive"` or `"text"`. |
+
+Chips and counts:
+
+- A click on a chip sets its `values`. A chip with empty `values` clears the facet.
+- Counts come from the list query itself: one grouped request (`aggregate: { groupBy: <field> }`) per counted facet, with the other facets, the search and the active named filter applied and the facet's own selection left out. A chip's count is the sum of its values' groups. A chip without values counts every row. If the answer is cut at 200 groups, the chips show no number. `hideEmpty` needs the counts.
+- Counts refetch after every write the list starts (row action, toolbar action, drawer, expanded row) and follow the entity's live events like the rows do.
+- Choosing "no filter" is stored in the URL as `~`, so the default does not come back.
+
+Row actions:
+
+- With `display` set, the row-action column keeps that action inline next to the menu even in the adaptive layout.
 - `display: "responsive"` shows a button with icon and label in the table (768px and up) and only the icon in the narrow card layout, with the label as accessible name and tooltip. An action without a resolvable `icon` stays a labelled button. `"button"`, `"link"` and `"icon"` keep their look on every width.
 - Below 768px, icon-only row actions and the expand arrow have a 44px touch target.
-- relatedList and expandableRow group through `table.grouping: { field, label?, labels?, collapsedWhen? }`. Groups, counts and header measures come from the server, so the bound query must accept `aggregate`. Every group gets a header; without `label` or a `labels` entry it shows the group value. An expandableRow takes only `table.grouping` with a fixed `field`, no `userChoice`. The old `groupBy` key is a boot error. `rowTone` is a field condition plus a tone, for example `{ field: "status", eq: "failed", tone: "bad" }`.
+- The native app draws the first `display: "button"` action a row offers as a button at the end of the row. The other `display` values change nothing there. Every action stays in the row menu and, on the iPhone, the swipe.
+
+Groups and row tones:
+
+- relatedList and expandableRow group through `table.grouping: { field, label?, labels?, collapsedWhen? }`. Groups, counts and header measures come from the server, so the bound query must accept `aggregate`. Every group gets a header. Without `label` or a `labels` entry it shows the group value. An expandableRow takes only `table.grouping` with a fixed `field`, no `userChoice`. The old `groupBy` key is a boot error.
+- `rowTone` is a field condition plus a tone, for example `{ field: "status", eq: "failed", tone: "bad" }`.
 - A DataTable primitive that has no support for `serverGroups`, `rowTone` or `filterFacets[].chips` (for example a native renderer) shows the flat list and the default facet control.
 
 ## Named list filters and dashboard tiles

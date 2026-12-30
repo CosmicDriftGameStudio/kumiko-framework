@@ -1,6 +1,7 @@
 import {
   LETTER_FORM_REQUIREMENTS,
   LetterAddressSchema,
+  selectLetterProviderOrFailure,
   sendLetter,
 } from "@cosmicdrift/kumiko-bundled-features/letter-foundation";
 import { defineFeature, type FeatureDefinition } from "@cosmicdrift/kumiko-framework/engine";
@@ -19,6 +20,21 @@ export function createStatementsFeature(): FeatureDefinition {
   return defineFeature("statements", (r) => {
     r.describe("Sample app feature: sends a statement PDF as a letter through letter-foundation.");
     r.requires({ features: ["letter-foundation"] });
+
+    r.writeHandler({
+      name: "letter-options",
+      schema: z.object({}),
+      access: { roles: ["TenantAdmin"] },
+      handler: async (_event, ctx) => {
+        // #region capabilities
+        const selected = await selectLetterProviderOrFailure(ctx);
+        if (!selected.isSuccess) return selected;
+        const { capabilities } = selected.data.plugin;
+        // capabilities.shippingModes, capabilities.envelopes, capabilities.maxSheets
+        // #endregion capabilities
+        return { isSuccess: true, data: capabilities };
+      },
+    });
 
     r.writeHandler({
       name: "send-statement-letter",

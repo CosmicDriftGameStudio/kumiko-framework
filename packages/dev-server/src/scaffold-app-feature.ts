@@ -96,15 +96,15 @@ function renderFeature(name: string): string {
   const camel = kebabToCamel(name);
   return `// ${name} feature — scaffolded by \`kumiko add feature\`. Edit freely.
 //
-// Konvention (Referenz: bundled-features, z.B. tenant/):
-//   feature.ts  — NUR Registrierung (r.entity / r.screen / r.queryHandler / …)
-//   schema/     — Entity-Definitionen
-//   handlers/   — eine Datei pro Handler (defineQueryHandler / defineWriteHandler)
-//   lib/        — reine Domain-Logik
-//   web/        — Client-Seite (index.ts, ein Screen pro Datei)
-//   i18n.ts     — Server-Translation-Keys
+// Convention (reference: the bundled features, e.g. tenant/):
+//   feature.ts  — registration only (r.entity / r.screen / r.queryHandler / …)
+//   schema/     — entity definitions
+//   handlers/   — one file per handler (defineQueryHandler / defineWriteHandler)
+//   lib/        — pure domain logic
+//   web/        — client side (index.ts, one screen per file)
+//   i18n.ts     — server translation keys
 //
-// Doc-Pointer: https://docs.kumiko.rocks/en/patterns/ for the \`r.*\` API.
+// Docs: https://docs.kumiko.rocks/en/patterns/ for the \`r.*\` API.
 
 import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { ${constName(name)} } from "./constants";
@@ -114,9 +114,9 @@ import { ${camel}ItemEntity } from "./schema";
 export const ${camel}Feature = defineFeature(${constName(name)}, (r) => {
   r.entity(${camel}ItemEntity);
 
-  // Deklarativer List-Screen — CRUD-Query kommt aus der Entity.
-  // Für query-getriebene Tabellen: type "projectionList"; für
-  // Kennzahlen-Grids: type "dashboard".
+  // Declarative list screen; its CRUD query comes from the entity.
+  // For query-driven tables use type "projectionList", for metric
+  // grids type "dashboard".
   r.screen({
     id: "items",
     type: "entityList",
@@ -143,9 +143,9 @@ function renderConstants(name: string): string {
 
 function renderI18n(name: string): string {
   const camel = kebabToCamel(name);
-  return `// Server-seitige Translation-Keys (r.translations). Screen-Titel und
-// Field-Labels folgen den Framework-Konventionen — der Boot-Validator
-// prüft die Abdeckung.
+  return `// Server-side translation keys (r.translations). Screen titles and
+// field labels follow the framework conventions; the boot validator
+// checks that none is missing.
 
 export const ${camel}TranslationKeys = {
   "screen:items.title": { de: "Einträge", en: "Items" },
@@ -156,8 +156,8 @@ export const ${camel}TranslationKeys = {
 
 function renderEntity(name: string): string {
   const camel = kebabToCamel(name);
-  return `// Entity-Definition — Felder, Annotationen, Transitions.
-// Starter: eine Text-Spalte. Ersetze sie durch deine Domain.
+  return `// Entity definition: fields, annotations, transitions.
+// Starter: one text column. Replace it with your domain.
 import { createEntity, createTextField } from "@cosmicdrift/kumiko-framework/engine";
 
 export const ${camel}ItemEntity = createEntity({
@@ -181,10 +181,10 @@ function renderSchemaIndex(name: string): string {
 
 function renderWebIndex(name: string): string {
   const camel = kebabToCamel(name);
-  return `// Client-Seite des Features: translations, components (custom-Screens),
-// columnRenderers. In src/app/client.tsx bei
-// createKumikoApp({ clientFeatures: [...] }) einhängen — das passiert
-// NICHT automatisch. Screens: eine Datei pro Screen in diesem Ordner.
+  return `// Client side of the feature: translations, components (custom screens),
+// columnRenderers. Add it to createKumikoApp({ clientFeatures: [...] }) in
+// src/app/client.tsx; that does NOT happen automatically. Screens: one file
+// per screen in this folder.
 
 import type { ClientFeatureDefinition } from "@cosmicdrift/kumiko-renderer/web";
 
@@ -201,7 +201,7 @@ import { validateBoot } from "@cosmicdrift/kumiko-framework/engine";
 import { ${camel}Feature } from "../feature";
 
 describe("${name} feature", () => {
-  test("boots: Entity, Screens und i18n-Coverage validieren", () => {
+  test("boots: entity, screens and translations are valid", () => {
     expect(() => validateBoot([${camel}Feature])).not.toThrow();
   });
 });

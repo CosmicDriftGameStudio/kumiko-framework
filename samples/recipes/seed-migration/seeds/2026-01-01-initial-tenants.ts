@@ -14,19 +14,15 @@ import type { SeedMigration } from "@cosmicdrift/kumiko-framework/es-ops";
 export default {
   description: "initial demo tenants (alice-corp, beta-inc)",
   run: async (ctx) => {
-    // Idempotency check: if tenants already exist (e.g. via an auth.admin
-    // seed), skip this migration. Prevents a conflict on re-boot if
-    // someone deleted the marker manually.
+    // Checked per tenant: writes made before a failure stay saved, and the
+    // next boot runs this file again.
     const existing = await ctx.findTenants();
-    if (existing.some((t) => t.tenantKey === "alice-corp")) return;
-
-    await ctx.systemWriteAs("tenant:write:create", {
-      name: "Alice Corp",
-      tenantKey: "alice-corp",
-    });
-    await ctx.systemWriteAs("tenant:write:create", {
-      name: "Beta Inc",
-      tenantKey: "beta-inc",
-    });
+    for (const tenant of [
+      { name: "Alice Corp", key: "alice-corp" },
+      { name: "Beta Inc", key: "beta-inc" },
+    ]) {
+      if (existing.some(({ tenantKey }) => tenantKey === tenant.key)) continue;
+      await ctx.systemWriteAs("tenant:write:create", tenant);
+    }
   },
 } satisfies SeedMigration;

@@ -1,4 +1,4 @@
-# API docs
+# Generate API documentation from your app
 
 API documentation for personal access tokens, generated from the app itself. A ticketing
 feature exposes its ticket handlers through token scopes; `kumiko api-docs` turns the

@@ -6,7 +6,7 @@ Public endpoints (anonymous role) for shop / CMS-style apps. Tenant resolution v
 
 ## README
 
-# Anonymous Access
+# Public API without login example
 
 Public endpoints without a logged-in user.
 

@@ -332,6 +332,14 @@ describe("runDevApp with auth", () => {
 });
 
 describe("runDevApp without auth", () => {
+  test("labels the process itself, so a dev start does not ask for an instance id", async () => {
+    const warnings = await consoleOutput("warn", () =>
+      runDev({ env: { KUMIKO_INSTANCE_ID: undefined } }),
+    );
+
+    expect(warnings).not.toContain("KUMIKO_INSTANCE_ID");
+  });
+
   test("mail and fileStorage mount their providers", async () => {
     const { stack } = await runDev({
       features: [

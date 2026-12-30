@@ -45,6 +45,7 @@ export function createInvoiceTransitionHandlers(events: InvoiceEvents) {
   //     The amount is reduced from the event stream, so the check stays
   //     consistent with everything else (no out-of-band DB query).
 
+  // #region mark-paid
   const invoiceMarkPaid = defineWriteHandler({
     name: "invoice:mark-paid",
     schema: z.object({ id: z.uuid() }),
@@ -68,10 +69,14 @@ export function createInvoiceTransitionHandlers(events: InvoiceEvents) {
         payload: {},
         expectedVersion: streamVersion,
       });
+      ctx.lifecycle.afterCommit?.(async () =>
+        ctx.obs.log?.info("invoice paid", { id: event.payload.id }),
+      );
 
       return successResult(event.payload.id, "paid", state.status);
     },
   });
+  // #endregion mark-paid
 
   // --- updateStatus: relies on the pipeline's auto transition guard.
   //     Routes the requested status to the matching domain event so the audit

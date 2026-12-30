@@ -9,6 +9,7 @@ handbook text.
 
 - **Feature** — `createHandbookKnowledgeFeature({ pages, access, publicPath })`.
   No entity, no migration; `access` decides which roles see the tools.
+- **readerAccess** — roles for the people-facing catalog and page-html; defaults to `access`.
 - **list-pages** — catalog of id, kind, title and questions in the caller's language.
 - **read-page** — one page body; the language falls back to the handbook's default
   language, long pages are cut with a visible notice, unknown ids are `not_found`.

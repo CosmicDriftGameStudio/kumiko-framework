@@ -6,7 +6,7 @@ Crypto-shredding: PII fields encrypted per subject key; forgetting the subject e
 
 ## README
 
-# Crypto-shredding (mini HR)
+# Crypto shredding example for GDPR erasure
 
 Make GDPR forget a key-erase instead of a data-hunt. Fields annotated as PII
 are encrypted under a per-subject key (DEK); forgetting the subject erases

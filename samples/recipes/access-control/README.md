@@ -1,4 +1,4 @@
-# Access Control
+# Role based access control (RBAC) example
 
 Default-deny access rules and FK indices via relations.
 

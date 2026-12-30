@@ -109,7 +109,7 @@ describe("buildAppSchema — Settings-Hub placement", () => {
       "a never-generated audience warns",
       "user",
       { authoringWarnings: true },
-      [expect.stringMatching(/config:nav:audience-user.*nie generiert/)],
+      [expect.stringMatching(/config:nav:audience-user.*never generated/)],
     ],
     ["a generated audience does not", "tenant", { authoringWarnings: true }, []],
     ["authoring warnings are off by default", "user", {}, []],
@@ -118,7 +118,7 @@ describe("buildAppSchema — Settings-Hub placement", () => {
     try {
       appSchemaOf(placing(scope), options);
       const messages = consoleCallsFromNamespace(warn, "kumiko").map((call) => String(call[0]));
-      expect(messages.filter((message) => message.includes("nie generiert"))).toEqual(
+      expect(messages.filter((message) => message.includes("never generated"))).toEqual(
         expected as string[],
       );
     } finally {

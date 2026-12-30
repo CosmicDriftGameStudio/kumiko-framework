@@ -1,0 +1,8 @@
+{
+  "name": "@cosmicdrift/kumiko-sample-public-pages",
+  "description": "Brand a public page once with defineAppTheme.",
+  "private": true,
+  "dependencies": {
+    "@cosmicdrift/kumiko-renderer": "workspace:*"
+  }
+}

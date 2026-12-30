@@ -2,47 +2,43 @@
 
 # seed-migration
 
-ES-Operations seed-migrations — file-based diff-and-apply für Aggregate-Updates die idempotent-Seeder nicht erfassen.
+Seed migrations: one-time, file-based updates to existing records that idempotent seeds skip.
 
 ## README
 
-# Seed-Migration
+# Data migration for event sourcing example
 
-File-based migrations for Event-Sourcing operations — like `kumiko schema apply`, but for aggregate-state-changes after the initial seed.
+File-based migrations for Event-Sourcing operations — like `bunx kumiko-schema apply`, but for aggregate-state-changes after the initial seed.
 
 ## What it shows
 
-- **`seedsDir`-Option** in `runProdApp({ seedsDir: "./seeds" })` — beim Boot werden pending Files in chronologischer Reihenfolge angewendet und in `kumiko_es_operations` markiert.
-- **`SeedMigration`-Interface** — default-Export einer seed-File mit `description` + `run(ctx)`. ctx liefert `systemWriteAs` (System-User bypassed Access-Check) + `systemQueryAs` (registrierte Query-Handler als System-User, statt Raw-SQL auf `read_`-Tabellen) + Read-Helpers (`findUserByEmail`, `findMembershipsOfUser`, `findTenants`, `findTemplateResources`).
-- **Idempotency** — Marker landet nach Erfolg in der Tracking-Tabelle, zweiter Boot skipped applied Seeds.
-- **Tx-Atomicity** — Jede Migration läuft in eigener Transaction; Failure rollt zurück + bricht Boot ab (kein Partial-Apply).
-- **Chronologische File-IDs** — Filename `<date>-<slug>.ts` (z.B. `2026-05-20-fix-admin-roles.ts`) ist die ID.
+- **`seedsDir`** in `runProdApp({ seedsDir: "./seeds" })`: on boot, pending files run in date order and are recorded in `kumiko_es_operations`.
+- **`SeedMigration`**: a seed file exports a `description` and `run(ctx)`. `ctx` offers `systemWriteAs` and `systemQueryAs`, which call your registered handlers as the system user, and the read helpers `findUserByEmail`, `findMembershipsOfUser`, `findTenants` and `findTemplateResources`.
+- **Runs once**: the record is written after success, so the next boot skips the file.
+- **Not atomic**: a failure stops the boot. What `systemWriteAs` wrote before it stays saved, only the record is missing, so the next boot runs the file again. Check before every write whether it is still needed, as both example seeds do.
+- **The file name is the id**: `<date>-<slug>.ts`, for example `2026-05-20-fix-admin-roles.ts`.
+- **Tenant streams**: pass the tenant as the third argument, `ctx.systemWriteAs(qn, payload, tenantId)`, when the record lives in a tenant. Without it the write fails with `version_conflict`.
+- **Check before the run**: the runner compares every handler name in the seed files with the registry, so a typo is found before the first write.
 
-### Phase 1.5 hinzugefügt
+Your Docker image has to contain the seed files, see `packages/framework/src/es-ops/README.md`.
 
-- **`tenantIdOverride`** in `ctx.systemWriteAs(qn, payload, tenantId)` — Pflicht wenn das Aggregate in einem Tenant-Stream lebt (sonst `version_conflict`).
-- **Dry-Run-Validator** — Runner parsed seed-files vor Run + checked alle handler-QNs gegen registry. camelCase-typos & andere QN-Drift werden BEFORE the write erkannt.
-- **`scripts/smoke.ts`** — copy-paste-Template für lokalen Pre-Push-Smoke. Bun-runnable, validiert Module-Load + QN-Resolution + Access offline. **Pflicht-Pattern vor Push.**
-- **Docker-COPY-Pflicht** dokumentiert in `framework/src/es-ops/README.md`.
+## Check your seeds before you push
 
-## Lokaler Smoke vor Push (Pflicht)
+`scripts/smoke.ts` is a template for a check without a database. It loads each file and checks that the handlers exist and are accessible. Replace the `features` array in it with the features of your app.
 
 ```bash
-# Im App-Root:
 bun samples/recipes/seed-migration/scripts/smoke.ts --seeds-dir ./seeds
 ```
 
-Erwarteter Output:
-
 ```
 seed: 2026-05-20-fix-admin-roles.ts
-  ✓ loads: "ergänze TenantAdmin-Rolle"
+  ✓ loads: "add TenantAdmin role"
   ✓ "tenant:write:update-member-roles" registered + accessible
 
 ✓ all 1 seed-file(s) pass smoke.
 ```
 
-Bei typo / drift fail-t mit klarer message + exit-code 1 — CI nutzt es als prä-build-step. App-Author muss in `smoke.ts` den `features`-Array gegen die eigene App-Feature-Set tauschen (siehe TODO im File).
+On a mistake it names the problem and exits with code 1, so CI can run it too.
 
 ### Archive template rows
 
@@ -72,45 +68,41 @@ const events = await ctx.systemQueryAs(
 
 ## When to reach for it
 
-Du hast einen idempotent-Seeder der bei initialer Erstellung „Insert wenn nicht existiert" macht (z.B. `auth.admin.memberships`), und dann ändern sich die Soll-Daten — neue Rolle, anderer Tier, korrigierte Bezeichnung. Idempotent-Seeder skippen die existing Rows → DB driftet vom Code-Stand ab.
-
-Seed-Migrations sind der saubere Fix: ein File schreibt das gewünschte Update einmalig in den Event-Store, Projection läuft automatisch.
+A seeder that inserts only what is missing leaves existing records alone. When the wanted data changes later, such as a new role or a corrected name, the database drifts away from your code. A seed migration writes that correction once, as normal events, and the projections follow.
 
 ## Don't reach for it when
 
-- **Initial Seeding** (erste Daten beim leeren Stack). Dafür gibt es `r.config({seeds})` + `options.seeds`-Array — idempotent-by-design durch deterministische Aggregate-IDs.
-- **Schema-Migrations**. Dafür gibt es `kumiko schema generate`. Seed-migrations sind
-  Data-Layer, nicht Schema-Layer.
-- **Read-only Operationen / Reports**. Dafür gibt es App-spezifische Routes / Queries.
+- **You need first data on an empty system.** Use `r.config({ seeds })` and the `options.seeds` array, which insert only what is missing.
+- **You change the schema.** Use `bunx kumiko-schema generate`. Seed migrations change data, not the schema.
+- **You only want to read.** Use a query handler.
 
 ## How it works
 
-1. Bei `runProdApp`-Boot scannt das Framework `seedsDir` nach `*.ts`-Files.
-2. SELECT `id` FROM `kumiko_es_operations` WHERE `operation_type='seed-migration'` → applied-Set.
-3. Pending = files-on-disk **minus** applied-set, sortiert chronologisch.
-4. Pro pending: Tx auf, `migration.run(ctx)` (kann beliebige Handler via `systemWriteAs` rufen), Marker einfügen, Tx commit.
-5. Failure → Tx rollback, kein Marker, Boot bricht ab. Operator fixt + Retry.
+1. On boot, `runProdApp` lists the `*.ts` files in `seedsDir`.
+2. It reads the finished ones from `kumiko_es_operations` (`operation_type = 'seed-migration'`).
+3. What is left is pending, in date order.
+4. For each pending file it calls `migration.run(ctx)` and then writes the record. Every `systemWriteAs` saves on its own.
+5. On failure it writes no record and stops the boot. Fix the file and start again: it runs from the top and must skip what is already done.
 
 ## CLI
 
 ```bash
-# Scaffold neue Migration mit Datum-Prefix
+# Create a migration with today's date
 bunx kumiko ops seed:new fix-admin-roles
-# → seeds/2026-05-20-fix-admin-roles.ts
 
-# Was applied, was pending
+# See what ran and what is pending
 bunx kumiko ops seed:status
-
-# Anwenden: der nächste App-Boot wendet ausstehende Seeds an
 ```
 
-## Skippable im Notfall
+The next boot runs what is pending.
 
-Wenn eine kaputte Migration den Boot blockiert: setze `skippable: true` im seed-File und beim nächsten Boot `KUMIKO_SKIP_ES_OPS_<sanitized-id>=1` env-var. Marker wird nicht geschrieben → beim nächsten Boot ohne Flag würde der Seed wieder laufen. NICHT als Standard-Workflow — Recovery-only.
+## Skip a broken migration
+
+If a broken migration blocks the boot, set `skippable: true` in the seed file and start once with the environment variable `KUMIKO_SKIP_ES_OPS_<sanitized-id>=1`. No record is written, so the next boot without the variable runs the file again. Use this for recovery only.
 
 ## See also
 
-- **Driver-Use-Case:** `seeds/2026-02-01-fix-admin-roles.ts` in this recipe
+- **Example:** `seeds/2026-02-01-fix-admin-roles.ts` in this recipe
 
 ## Source files
 
@@ -206,8 +198,8 @@ for (const file of seedFiles) {
     continue;
   }
 
-  // 2 + 3. QN-Resolution + Access (regex-based, gleiche Logik wie runner's
-  // dry-run-validator). Pattern matched inline-string-QNs:
+  // 2 + 3. QN resolution and access, regex-based like the runner's dry-run
+  // validator. Only inline string QNs are matched:
   const source = readFileSync(filePath, "utf-8");
   const qnPattern = /systemWriteAs\s*\(\s*["']([^"']+)["']/g;
   const qns = new Set<string>();
@@ -263,20 +255,16 @@ import type { SeedMigration } from "@cosmicdrift/kumiko-framework/es-ops";
 export default {
   description: "initial demo tenants (alice-corp, beta-inc)",
   run: async (ctx) => {
-    // Idempotency check: if tenants already exist (e.g. via an auth.admin
-    // seed), skip this migration. Prevents a conflict on re-boot if
-    // someone deleted the marker manually.
+    // Checked per tenant: writes made before a failure stay saved, and the
+    // next boot runs this file again.
     const existing = await ctx.findTenants();
-    if (existing.some((t) => t.tenantKey === "alice-corp")) return;
-
-    await ctx.systemWriteAs("tenant:write:create", {
-      name: "Alice Corp",
-      tenantKey: "alice-corp",
-    });
-    await ctx.systemWriteAs("tenant:write:create", {
-      name: "Beta Inc",
-      tenantKey: "beta-inc",
-    });
+    for (const tenant of [
+      { name: "Alice Corp", key: "alice-corp" },
+      { name: "Beta Inc", key: "beta-inc" },
+    ]) {
+      if (existing.some(({ tenantKey }) => tenantKey === tenant.key)) continue;
+      await ctx.systemWriteAs("tenant:write:create", tenant);
+    }
   },
 } satisfies SeedMigration;
 ```
@@ -296,16 +284,16 @@ export default {
 import type { SeedMigration } from "@cosmicdrift/kumiko-framework/es-ops";
 
 export default {
-  description: "ergänze TenantAdmin-Rolle für admin@example.com auf allen Memberships",
+  description: "add TenantAdmin role to every membership of admin@example.com",
   run: async (ctx) => {
     const admin = await ctx.findUserByEmail("admin@example.com");
-    if (!admin) return; // idempotent: admin nicht (mehr) vorhanden
+    if (!admin) return; // idempotent: no such admin (anymore)
 
     for (const m of await ctx.findMembershipsOfUser(admin.id)) {
-      if (m.roles.includes("TenantAdmin")) continue; // bereits korrigiert
+      if (m.roles.includes("TenantAdmin")) continue; // already fixed
 
       await ctx.systemWriteAs(
-        "tenant:write:update-member-roles", // kebab-case QN — wird vom Dry-Run-Validator gecheckt
+        "tenant:write:update-member-roles", // kebab-case QN, checked by the dry-run validator
         {
           userId: admin.id,
           tenantId: m.tenantId,
@@ -322,4 +310,74 @@ export default {
     }
   },
 } satisfies SeedMigration;
+```
+
+### src/__tests__/boot.integration.test.ts
+
+```ts
+import { expect, test } from "bun:test";
+import { createConfigFeature } from "@cosmicdrift/kumiko-bundled-features/config";
+import { createTenantFeature, tenantTable } from "@cosmicdrift/kumiko-bundled-features/tenant";
+import { createUserFeature } from "@cosmicdrift/kumiko-bundled-features/user";
+import { selectMany } from "@cosmicdrift/kumiko-framework/db";
+import { setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import { bootApp } from "../boot.ts";
+
+const DB = `kumiko_seedboot_${Date.now().toString(36)}`;
+const stack = setupTestStackForSuite(() => ({
+  features: [createConfigFeature(), createUserFeature(), createTenantFeature()],
+  dbName: DB,
+  rowLevelSecurity: "off",
+}));
+
+test("booting the app applies the seed migrations", async () => {
+  const handle = await bootApp({
+    migrations: false,
+    rowLevelSecurity: "off",
+    autoListen: false,
+    kmsMode: { plaintextReason: "test: seed migrations, not crypto" },
+    envSource: {
+      DATABASE_URL: (process.env["TEST_DATABASE_URL"] ?? "").replace(/\/[^/]+$/, `/${DB}`),
+      REDIS_URL: process.env["REDIS_URL"] ?? "redis://localhost:16379",
+      JWT_SECRET: "test-seed-migration-secret-32-chars!",
+      PORT: "0",
+    },
+  });
+
+  // Stopped here because the suite drops the database before file-level hooks run.
+  try {
+    const tenants = await selectMany<{ key: string }>(stack.db, tenantTable, {});
+    expect(tenants.map((tenant) => tenant.key).sort()).toEqual(["alice-corp", "beta-inc"]);
+  } finally {
+    await handle.stop();
+  }
+});
+```
+
+### src/boot.ts
+
+```ts
+import { join } from "node:path";
+import { createConfigFeature } from "@cosmicdrift/kumiko-bundled-features/config";
+import { createTenantFeature } from "@cosmicdrift/kumiko-bundled-features/tenant";
+import { createUserFeature } from "@cosmicdrift/kumiko-bundled-features/user";
+import { composeEnvSchema } from "@cosmicdrift/kumiko-framework/env";
+import {
+  type RunProdAppOptions,
+  runProdApp,
+} from "@cosmicdrift/kumiko-server-runtime/run-prod-app";
+
+// #region boot
+const features = [createConfigFeature(), createUserFeature(), createTenantFeature()];
+
+export function bootApp(options: Omit<RunProdAppOptions, "features" | "envSchema" | "seedsDir">) {
+  return runProdApp({
+    ...options,
+    features,
+    envSchema: composeEnvSchema({ features }),
+    // Pending files in this folder run once, during boot.
+    seedsDir: join(import.meta.dir, "../seeds"),
+  });
+}
+// #endregion boot
 ```

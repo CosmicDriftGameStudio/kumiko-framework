@@ -1,23 +1,32 @@
-# Cross-Feature Reactions
+# Domain events between features example
 
-A handler emits a typed domain event onto the aggregate stream, and an
-async MultiStreamProjection reacts. Since Sprint E this is the
-Marten-gold-standard path for cross-feature reactions — the old
-`ctx.emit` + `r.postEvent` branch was removed in E.2.
+One feature writes an order and publishes a domain event. A second feature
+reacts to it without importing any code of the first.
+
+| File                                   | Feature          | Does                                         |
+| -------------------------------------- | ---------------- | -------------------------------------------- |
+| [`src/feature.ts`](src/feature.ts)     | `pubsubOrders`   | saves the order and publishes `order-placed` |
+| [`src/reactions.ts`](src/reactions.ts) | `orderReactions` | consumes the event: projections and a job    |
+
+The reacting feature declares `r.requires({ features: ["pubsubOrders"] })` and
+subscribes to the event by its full name,
+`pubsub-orders:event:order-placed`. Because it does not import the event
+definition, it states the payload fields it needs in its own zod schema and
+parses the payload with it. TypeScript does not check the two against each
+other, the integration test does.
 
 ## What the sample shows
 
-Three building blocks:
+Four building blocks:
 
-- **`r.defineEvent("name", zodSchema)`** declares the name and payload.
-  The qualified name (e.g. `pubsub-orders:event:order-placed`) comes
-  back as `.name` — pass it directly to `ctx.events.append`. Events that
-  aren't registered are rejected by `ctx.events.append` at the emit site.
+- **`r.defineEvent("name", zodSchema, { piiFields })`** declares the name
+  and payload. It returns the event definition with the qualified name
+  (`pubsub-orders:event:order-placed`) as `.name`.
 
-- **`ctx.events.append({ aggregateId, aggregateType, type, payload })`**
-  appends the event onto the aggregate stream within the same TX.
-  Version lineage is continued automatically — no synthetic
-  `"pubsub"` stream anymore, the event truly lives on the aggregate.
+- **`emitEvent(ctx, orderPlaced, { aggregateId, aggregateType, payload, expectedVersion })`**
+  appends the event to the aggregate's stream in the same transaction as the
+  write and checks the payload type at compile time. `ctx.events.append` is
+  the untyped form; pass `orderPlaced.name` as its `type`.
 
 - **`r.multiStreamProjection({ name, apply })`** declares a consumer.
   The event dispatcher walks the `events` table via cursor and
@@ -26,8 +35,9 @@ Three building blocks:
   external system). With `table`, the apply materializes a persistent
   read model.
 
-- **`r.job(name, { trigger: { on: event.name, catchUp: true } }, run)`**
-  runs a job per stored event. With `catchUp` the job owns its own
+- **`r.job({ name, trigger: { on, catchUp: true }, handler })`**
+  runs a job per stored event. Another feature passes the full event name
+  as `on`. With `catchUp` the job owns its own
   consumer cursor (`job:<jobQn>`) that starts at the beginning of the
   event store, so a job added to a running app also processes the
   events from before its deploy. Each event enqueues at most one run.
@@ -39,34 +49,27 @@ Three building blocks:
 HTTP → writeHandler
          ↓ TX begin
          orderExecutor.create(...)     ← business row + auto-event (pubsubOrder.created, v1)
-         ctx.events.append({...})        ← domain event (pubsub-orders:event:order-placed, v2)
+         emitEvent(ctx, orderPlaced)     ← domain event (pubsub-orders:event:order-placed, v2)
          ↓ TX commit
          (async, post-commit)
          event-dispatcher runOnce
          ↓ per-consumer cursor advance
-         MSP apply → capture side effect
+         orderReactions: MSP apply → capture side effect
 ```
-
-## Migration note
-
-`r.postEvent` was removed in Sprint E.2. `ctx.events.append` +
-`r.multiStreamProjection` is the unified Marten API for CRUD events,
-domain events, and cross-feature reactions.
 
 ## Test
 
 The integration test pins three guarantees:
 
 1. **TX atomicity** — after commit the event row sits in the `events`
-   table on the aggregate stream (not on a synthetic `"pubsub"`
-   stream).
+   table on the aggregate stream.
 2. **MSP delivery** — `runOnce()` delivers the event to the handler
    with the correct `tenantId` + payload.
 3. **Rollback safety** — when the write fails, neither the business
    row nor the event row nor the MSP side effect exists.
 
 ```bash
-bun kumiko test integration samples/cross-feature-events
+bun kumiko test integration samples/recipes/cross-feature-events
 ```
 
 4. **Catch-up job** — `catch-up-job.integration.test.ts` places orders

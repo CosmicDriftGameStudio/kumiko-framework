@@ -1,4 +1,4 @@
-# Anonymous Access
+# Public API without login example
 
 Public endpoints without a logged-in user.
 

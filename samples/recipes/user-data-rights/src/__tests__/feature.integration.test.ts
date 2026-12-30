@@ -27,6 +27,7 @@ import {
 } from "@cosmicdrift/kumiko-bundled-features/user-data-rights";
 import { createTenantDb, insertOne, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { EXT_USER_DATA, type UserDataDeleteHook } from "@cosmicdrift/kumiko-framework/engine";
+import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import {
   colleagueOf,
@@ -37,6 +38,7 @@ import {
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { unsafeCreateEntityTable } from "@cosmicdrift/kumiko-testing/stack";
 import { muteEntity, mutesTable, type NoteRow, notesFeature, notesTable } from "../feature";
+import { privacyOpsFeature } from "../operator-screens";
 
 const stack = setupTestStackForSuite(() => ({
   features: [
@@ -47,6 +49,7 @@ const stack = setupTestStackForSuite(() => ({
     createComplianceProfilesFeature(),
     createUserDataRightsFeature(),
     notesFeature,
+    privacyOpsFeature,
   ],
 }));
 beforeAll(() => unsafeCreateEntityTable(stack.db, tenantMembershipEntity));
@@ -174,4 +177,16 @@ test("a tenant admin arms Alice's deletion; after the grace period the forget cr
 
   await runForgetCron(inMinutes(91 * 24 * 60));
   expect(await selectMany(stack.db, notesTable, { authorId: alice.id })).toEqual([]);
+});
+
+describe("operator screens", () => {
+  test("the app nav points at a mounted screen only a SystemAdmin can fill", async () => {
+    const nav = stack.registry.getNav("privacy-ops:nav:download-attempts");
+    expect(stack.registry.getScreen(nav?.screen ?? "")).toBeDefined();
+
+    const query = "user-data-rights:query:download-attempt:list";
+    await stack.http.queryOk(query, {}, createTestUser({ roles: ["SystemAdmin"] }));
+    const denied = await stack.http.queryErr(query, {}, createTestUser({ roles: ["Admin"] }));
+    expect(denied.code).toBe("access_denied");
+  });
 });

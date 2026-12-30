@@ -1,0 +1,12 @@
+{
+  "name": "@cosmicdrift/kumiko-sample-tenant-scoped-seed",
+  "description": "Starter rows for every new tenant, written in the transaction that creates it.",
+  "private": true,
+  "dependencies": {
+    "@cosmicdrift/kumiko-bundled-features": "workspace:*",
+    "@cosmicdrift/kumiko-framework": "workspace:*"
+  },
+  "devDependencies": {
+    "@cosmicdrift/kumiko-testing": "workspace:*"
+  }
+}
