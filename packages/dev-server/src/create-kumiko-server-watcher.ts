@@ -162,16 +162,19 @@ export function probeFilesystemClockMs(probeParentDir: string = tmpdir()): numbe
   }
 }
 
-// A deleted or renamed file is a real change, so a failing stat counts as changed.
-export function isUnchangedSinceWatchStart(
-  absolutePath: string,
-  watchStartedAtMs: number,
-): boolean {
-  try {
-    return statSync(absolutePath).mtimeMs < watchStartedAtMs;
-  } catch {
-    return false;
-  }
+// The watcher also raises events without a save: late ones on macOS, and on Linux one per file
+// whose owner or mode changes, which a codespace does to the whole checkout. Each would cost a
+// rebuild and a page reload, so only a save not seen before counts.
+export function createSaveDetector(watchStartedAtMs: number): (absolutePath: string) => boolean {
+  const lastSeen = new Map<string, number>();
+  return (absolutePath) => {
+    const mtimeMs = statSync(absolutePath, { throwIfNoEntry: false })?.mtimeMs;
+    // A deleted or renamed file is a real change.
+    if (mtimeMs === undefined) return true;
+    const isNewSave = mtimeMs >= watchStartedAtMs && mtimeMs !== lastSeen.get(absolutePath);
+    lastSeen.set(absolutePath, mtimeMs);
+    return isNewSave;
+  };
 }
 
 // Because Bun caches module imports, a server-side change needs a process
@@ -181,15 +184,14 @@ async function handleWatchedChange(
   dir: string,
   filename: string,
   entrySourceFiles: ReadonlySet<string>,
-  watchStartedAtMs: number,
+  isNewSave: (absolutePath: string) => boolean,
 ): Promise<void> {
   const action = classifyWatchedChange(dir, filename, entrySourceFiles);
   // skip: file change classified as ignore (test/css/json), nothing to rebuild
   if (action === "ignore") return;
+  // skip: nothing was saved, so a restart or a page reload would come from nowhere
+  if (!isNewSave(resolve(dir, filename))) return;
   if (action === "restart") {
-    // skip: macOS FSEvents also reports metadata and late events without a content change;
-    // restarting would kill a directly started server (no kumiko-dev wrapper) for nothing.
-    if (isUnchangedSinceWatchStart(resolve(dir, filename), watchStartedAtMs)) return;
     logInfo(
       `[kumiko-server] schema change in ${filename} — restarting (Bun caches imports, hot reload is not enough here). ` +
         "The kumiko-dev wrapper (package.json's `dev` script) respawns automatically " +
@@ -220,12 +222,12 @@ export function startDevFileWatchers(deps: DevFileWatcherDeps): void {
   const dirs = [...entryDirs, ...expandWatchPatterns(deps.watchDirs ?? [])];
   // The probe sits on the watched filesystem: tmpdir() may be another mount with another clock.
   // It is removed before the watchers start, so it raises no change event.
-  const watchStartedAtMs = probeFilesystemClockMs(dirs[0]);
+  const isNewSave = createSaveDetector(probeFilesystemClockMs(dirs[0]));
   for (const dir of dirs) {
     void watchDir(
       dir,
       (filename) => {
-        void handleWatchedChange(deps, dir, filename, entrySourceFiles, watchStartedAtMs);
+        void handleWatchedChange(deps, dir, filename, entrySourceFiles, isNewSave);
       },
       deps.signal,
       deps.watchDirectory ?? watch,
