@@ -3,7 +3,7 @@
   "description": "Service desk whose tickets an in-app AI agent can search, close on approval, and never purge.",
   "private": true,
   "scripts": {
-    "demo": "FILE_STORAGE_PROVIDER=${FILE_STORAGE_PROVIDER:-inmemory} bun --preload @cosmicdrift/kumiko-testing/preload/env src/app/server.ts"
+    "demo": "FILE_STORAGE_PROVIDER=${FILE_STORAGE_PROVIDER:-inmemory} bun --preload @cosmicdrift/kumiko-testing/preload/env ../../../node_modules/.bin/kumiko-dev src/app/server.ts"
   },
   "dependencies": {
     "@cosmicdrift/kumiko-ai-agent": "workspace:*",

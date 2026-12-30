@@ -251,6 +251,8 @@ export type TestStackOptions = {
   /** Time source of the stack's rate-limit resolver, so tests can freeze the
    *  clock instead of racing the window. Default: system time. */
   rateLimitNowMs?: () => number;
+  /** Forwarded to buildServer's `ServerOptions.instanceId`. */
+  instanceId?: string;
   /** Forwarded to buildServer's top-level `ServerOptions.trustedProxyHops`
    *  — see there. Default 0. */
   trustedProxyHops?: number;

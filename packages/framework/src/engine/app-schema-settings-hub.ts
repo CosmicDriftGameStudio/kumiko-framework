@@ -116,10 +116,9 @@ function warnUnplacedAudiences(unplaced: readonly string[]): void {
   // skip: every audience placed — nothing to warn about
   if (unplaced.length === 0) return;
   log.warn(
-    `Settings-Hub: ${unplaced.join(", ")} nicht in einer App-Workspace platziert — ` +
-      `erscheint im Standalone-"Einstellungen"-Tab. Referenziere ` +
-      `${unplaced.map(hubNavQn).join(", ")} ` +
-      `in einer r.workspace.nav, um die Gruppe inline zu zeigen.`,
+    `Settings-Hub: ${unplaced.join(", ")} not placed in an app workspace, so it shows in the ` +
+      `standalone "Settings" tab. To show the group inline, reference ` +
+      `${unplaced.map(hubNavQn).join(", ")} in an r.workspace.nav.`,
   );
 }
 
@@ -127,8 +126,8 @@ function warnDanglingAudienceRefs(dangling: readonly string[]): void {
   // skip: no dangling refs — nothing to warn about
   if (dangling.length === 0) return;
   log.warn(
-    `Settings-Hub: ${dangling.map(hubNavQn).join(", ")} in einer Workspace referenziert, aber nie generiert — ` +
-      `keine Config-Keys für diesen Scope registriert. Tippfehler oder ` +
-      `vorzeitige Referenz? Der Eintrag rendert sonst unsichtbar.`,
+    `Settings-Hub: ${dangling.map(hubNavQn).join(", ")} is referenced in a workspace but never ` +
+      `generated, because no config keys are registered for this scope. The entry renders ` +
+      `invisibly. Fix the typo or remove the reference.`,
   );
 }

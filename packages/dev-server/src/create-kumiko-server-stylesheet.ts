@@ -130,8 +130,8 @@ async function startTailwindPipeline(
   const cliPath = resolveTailwindCli({ bun: bunResolver, cwd: process.cwd() });
   if (cliPath === undefined) {
     logError(
-      "[kumiko-server] @tailwindcss/cli nicht auflösbar — booting ohne CSS-Pipeline. " +
-        "`bun install` und Restart, um Styles zu aktivieren.",
+      "[kumiko-server] @tailwindcss/cli cannot be resolved — booting without the CSS pipeline. " +
+        "Run `bun install` and restart to enable styles.",
     );
     return undefined;
   }
@@ -148,7 +148,7 @@ async function startTailwindPipeline(
   try {
     await runTailwindOneShotBuild(bunPath, cliPath, entryCss, outPath);
   } catch (err) {
-    logError("[kumiko-server] tailwind one-shot-build fehlgeschlagen — booting ohne CSS:", err);
+    logError("[kumiko-server] tailwind one-shot build failed — booting without CSS:", err);
     return undefined;
   }
   if (!watch) {

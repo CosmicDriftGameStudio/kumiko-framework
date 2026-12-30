@@ -69,9 +69,9 @@ function registerImplicitProjection(
 ): void {
   if (state.projectionMap.has(projection.name)) {
     throw new Error(
-      `Implicit projection "${projection.name}" kollidiert mit einer explizit registrierten r.projection. ` +
-        `Implicit-Projections werden für jede r.entity mit "-entity"-Suffix angelegt — ` +
-        `benenne deine explicit projection um (z.B. "<entity>-summary") um die Kollision aufzulösen.`,
+      `Implicit projection "${projection.name}" collides with an explicitly registered r.projection. ` +
+        `Every r.entity gets an implicit projection with the "-entity" suffix. ` +
+        `Rename your explicit projection (e.g. "<entity>-summary") to resolve the collision.`,
     );
   }
   state.projectionMap.set(projection.name, projection);

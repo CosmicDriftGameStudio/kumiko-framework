@@ -1,0 +1,46 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+const KUMIKO_DEV = resolve(import.meta.dir, "../../bin/kumiko-dev.ts");
+let dir: string;
+let server: string;
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "kumiko-dev-bin-"));
+  server = join(dir, "src", "server.ts");
+  mkdirSync(join(dir, "src"));
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+function kumikoDev(bunFlags: readonly string[] = [], serverArgs: readonly string[] = []) {
+  const command = [process.execPath, ...bunFlags, KUMIKO_DEV, "src/server.ts", ...serverArgs];
+  return Bun.spawn(command, { cwd: dir, stdout: "pipe", stderr: "pipe" });
+}
+
+test("the server process gets the preload and its own arguments", async () => {
+  writeFileSync(join(dir, "preload.ts"), "globalThis.preloaded = true;");
+  writeFileSync(server, "console.log(globalThis.preloaded, ...process.argv.slice(2));");
+  const run = kumikoDev(["--preload", "./preload.ts"], ["--port", "1"]);
+  expect(await new Response(run.stdout).text()).toBe("true --port 1\n");
+});
+
+test("a server that never came up exits with its code", async () => {
+  writeFileSync(server, "process.exit(3);");
+  expect(await kumikoDev().exited).toBe(3);
+});
+
+test("a server broken by an edit starts again once the file is fixed", async () => {
+  // Exit 75 is what the dev server raises when a watched file changed.
+  const breaksItself = `require("node:fs").writeFileSync(import.meta.path, "a typo"); process.exit(75);`;
+  writeFileSync(server, breaksItself);
+  const run = kumikoDev();
+  let errors = "";
+  for await (const chunk of run.stderr) {
+    errors += new TextDecoder().decode(chunk);
+    if (errors.includes("when a file in src is saved")) break;
+  }
+  writeFileSync(server, 'console.log("fixed");');
+  expect(await new Response(run.stdout).text()).toEndWith("starting again…\nfixed\n");
+});

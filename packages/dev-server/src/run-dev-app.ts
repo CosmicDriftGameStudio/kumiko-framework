@@ -149,7 +149,7 @@ export type RunDevAppOptions = AppRuntimeOptions & {
    *  a pseudo-user with the `anonymous` role when the handler includes that
    *  role in `access.roles`. */
   readonly anonymousAccess?: CreateKumikoServerOptions["anonymousAccess"];
-  /** File-Storage-Provider — aktiviert die Upload-Routes (/api/files) +
+  /** File storage provider; enables the upload routes (/api/files) and
    *  `ctx.services.files`. Demos: `{ storageProvider: createInMemoryFileProvider() }`. */
   readonly files?: CreateKumikoServerOptions["files"];
   /** Composed env schema (see `RunProdAppOptions["envSchema"]`). When set, the env is validated

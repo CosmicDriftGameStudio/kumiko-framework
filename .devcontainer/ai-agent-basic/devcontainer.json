@@ -1,0 +1,28 @@
+{
+  "name": "Kumiko: service desk with AI assistant",
+  "image": "mcr.microsoft.com/devcontainers/base:2.2.7-bookworm",
+  "features": {
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {}
+  },
+  "hostRequirements": { "cpus": 2, "memory": "4gb" },
+  "remoteEnv": {
+    "PATH": "/home/vscode/.bun/bin:${containerEnv:PATH}",
+    "PUPPETEER_SKIP_DOWNLOAD": "true"
+  },
+  "onCreateCommand": "curl -fsSL https://bun.sh/install | bash -s bun-v1.4.5",
+  "updateContentCommand": "bun install --frozen-lockfile",
+  "postStartCommand": "docker compose up -d --wait postgres redis && (cd samples/recipes/ai-agent-basic && setsid nohup bun run demo > /tmp/service-desk.log 2>&1 &) && curl -fso /dev/null --retry 90 --retry-delay 1 --retry-all-errors http://localhost:4190",
+  "waitFor": "postStartCommand",
+  "forwardPorts": [4190],
+  "portsAttributes": {
+    "4190": {
+      "label": "Service desk demo",
+      "onAutoForward": "openBrowser"
+    }
+  },
+  "customizations": {
+    "codespaces": {
+      "openFiles": ["samples/recipes/ai-agent-basic/README.md"]
+    }
+  }
+}

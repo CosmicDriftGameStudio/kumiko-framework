@@ -64,7 +64,7 @@ function scriptedCall(request: ChatRequest): ChatResponse | undefined {
 
 const fixedAnswer = createMockProvider({
   defaultResponse: {
-    text: 'This demo runs on a mock model, so no real LLM call was made. To try an approval, open a ticket and send "Close this ticket". Mount ai-provider-anthropic or ai-provider-openai-compat for real LLM calls.',
+    text: 'This demo runs on a mock model, so no real LLM call was made. To try an approval, open a ticket and send "Close this ticket". For real answers, add your API key under "AI providers" in the menu.',
     toolCalls: [],
     usage: { inputTokens: 0, outputTokens: 0 },
     stopReason: "end_turn",

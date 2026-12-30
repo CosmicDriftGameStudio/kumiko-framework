@@ -52,6 +52,8 @@ export function buildDevServerOptions(deps: {
   );
   return {
     features: config.features,
+    // A random id per boot would leave orphaned cursor rows and warn on every dev start.
+    instanceId: config.envSource["KUMIKO_INSTANCE_ID"] || "dev",
     ...pickDevClientOptions(options),
     ...(extraContext !== undefined && { extraContext }),
     ...pickDevServiceOptions(options),

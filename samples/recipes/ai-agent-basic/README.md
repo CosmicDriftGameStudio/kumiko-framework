@@ -1,5 +1,29 @@
 # AI agent with human in the loop example
 
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/CosmicDriftGameStudio/kumiko-framework?devcontainer_path=.devcontainer%2Fai-agent-basic%2Fdevcontainer.json&quickstart=1)
+
+Click the badge, then **Create codespace**. The app starts by itself and is ready when the editor opens. If no browser tab opens, choose the **Ports** tab and click the address of port 4190.\
+Sign in as `admin@service-desk.test` / `service-desk-demo`, open a ticket, open the assistant and send "Close this ticket".\
+You need a GitHub account; the codespace uses your own free quota. No AI key and no local install.\
+It stops by itself after 30 minutes without use. Delete it when you are done: [github.com/codespaces](https://github.com/codespaces), **...** next to the codespace, **Delete**.
+
+### Change something
+
+Open `src/screens.ts`, find `columns: ["subject", "status"]` in the ticket list and add `"number"`. Save: after a few seconds the page reloads. Sign in again and the list has a third column. Each save restarts the server with fresh demo data, so tickets and an AI provider you added are gone.
+
+| You want to change          | File                                                           |
+| --------------------------- | -------------------------------------------------------------- |
+| Columns and form fields     | `src/screens.ts`                                               |
+| The fields of a ticket      | `src/entities.ts`                                              |
+| What the assistant may do   | `src/feature.ts`, `src/handlers/`, `src/tenant-permissions.ts` |
+| What the approval card says | `resolveToolCallNotes` in `src/mount.ts`                       |
+
+In a codespace the server writes its log to `/tmp/service-desk.log`; `tail -f /tmp/service-desk.log` in the terminal follows it. If the page stays away after a save, the log names the error; fix it, save again and the server comes back.
+
+This is a development server with a throwaway database. How an app is built, deployed and checked in production is shown in the [production guide](https://docs.kumiko.rocks/en/guides/prod-bootstrap/).
+
+## The app
+
 A small service desk whose tickets an AI agent can search and, with a human
 in the loop, close, but never purge. The domain feature stays ordinary
 Kumiko; what makes it agent-usable is that each handler says what it does and
@@ -124,7 +148,7 @@ Without it there is no limit.
 ## Approving a proposal
 
 Every write the agent proposes lands on a card titled "What will happen". Each
-step shows the handler title and a "Details" toggle with the input; "Apply"
+step shows the handler title and, where the input holds more than ids, a toggle with the values; "Apply"
 runs the plan, "Change something" sends it back to the agent, and "Run without
 asking from now on" stores an `always` rule where the handler allows one. The
 card describes consequences, never a risk level.
@@ -135,8 +159,8 @@ the proposed call and may return:
 
 - `title`: an i18n key or literal of up to 80 characters. It replaces the
   handler title on the plan step, the confirmation card, the checklist and the
-  lists of open and failed steps, so "Close ticket" can read "Close T-1041:
-  Printer on floor 3".
+  lists of open and failed steps, so "Close ticket" can read "Close T-1042"
+  as in this sample.
 - `consequence`: `kinds` from `public`, `costs` and `irreversible` plus a
   `text` of up to 300 characters that the user reads. A call with a
   consequence gets its own confirmation card, is never approved automatically
