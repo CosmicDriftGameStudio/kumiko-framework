@@ -54,6 +54,10 @@ export const Routes = {
   clientErrors: "/client-errors",
 } as const;
 
+// The query a sign-in page asks before anyone is signed in: which sign-in methods and mail flows exist.
+// The auth middleware answers it without a session even in an app without anonymousAccess.
+export const LOGIN_OPTIONS_QUERY = "auth-email-password:query:login-options";
+
 // Routes that must be reachable WITHOUT a valid JWT.
 // The auth middleware skips these paths.
 export const PUBLIC_API_PATHS: ReadonlySet<string> = new Set([

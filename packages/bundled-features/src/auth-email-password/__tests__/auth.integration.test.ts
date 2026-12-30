@@ -185,6 +185,29 @@ describe("the cookie session of a browser", () => {
   });
 });
 
+describe("the login page of an app without anonymousAccess", () => {
+  const { stack: closed } = authStackForSuite({
+    mails: true,
+    auth: {
+      passwordReset: {
+        hmacSecret: "login-options-test-secret-at-least-32-bytes",
+        tokenTtlMinutes: 15,
+        appUrl: "https://app.example.com/reset-password",
+      },
+    },
+  });
+  const loginOptions = { type: AuthQueries.loginOptions, payload: {} };
+
+  test.each([
+    ["without a session", undefined],
+    ["with a dead session cookie", { Cookie: "kumiko_auth=not-a-real-jwt" }],
+  ])("learns that a password reset is offered, %s", async (_label, headers) => {
+    const response = await closed.http.raw("POST", "/api/query", loginOptions, headers);
+    expect(response.status).toBe(200);
+    expect((await response.json()).data).toMatchObject({ passwordReset: true });
+  });
+});
+
 describe("the login page on a host that resolves no tenant", () => {
   const { stack: apex } = authStackForSuite({
     mails: true,

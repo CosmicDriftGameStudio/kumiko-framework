@@ -3,8 +3,10 @@
 
 import { describe, expect, test } from "bun:test";
 import { Hono } from "hono";
+import { SYSTEM_TENANT_ID } from "../../engine/types/identifiers.ts";
 import type { SessionUser } from "../../engine/types/index.ts";
 import { TestUsers, testTenantId } from "../../seeding/seed-users.ts";
+import { LOGIN_OPTIONS_QUERY, TENANT_HEADER_NAME } from "../api-constants.ts";
 import {
   type AuthClaimsResolver,
   authMiddleware,
@@ -58,6 +60,36 @@ describe("transport selection", () => {
     const res = await app.request("/api/ping", { headers });
     expect(res.status).toBe(httpStatus);
     expect(await res.json()).toMatchObject({ error: { code, httpStatus } });
+  });
+});
+
+describe("the login options of an app without anonymousAccess", () => {
+  const app = new Hono();
+  app.use("/api/*", authMiddleware(jwt, { isTenantlessAnonymousHandler: () => true }));
+  app.post("/api/*", (c) => c.json({ userId: getUser(c).id, tenantId: getUser(c).tenantId }));
+  const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
+    app.request(path, { method: "POST", body: JSON.stringify(body), headers });
+  const loginOptions = { type: LOGIN_OPTIONS_QUERY, payload: {} };
+
+  test("are answered as a visitor of the system tenant, whatever tenant the request names", async () => {
+    const res = await post("/api/query", loginOptions, { [TENANT_HEADER_NAME]: testTenantId(3) });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ userId: "anonymous", tenantId: SYSTEM_TENANT_ID });
+  });
+
+  test.each([
+    ["another flagged query", "/api/query", { type: "shop:query:lookup", payload: {} }],
+    ["a flagged write", "/api/write", { type: "shop:write:intake", payload: {} }],
+    ["a write under the name of the query", "/api/write", loginOptions],
+    ["the query inside a batch", "/api/query-batch", { queries: [loginOptions] }],
+  ])("open nothing else: %s stays closed", async (_label, path, body) => {
+    const res = await post(path, body);
+    expect(res.status).toBe(401);
+    expect(await res.json()).toMatchObject({ error: { code: "missing_token" } });
+  });
+
+  test("still refuse an invalid bearer token", async () => {
+    expect((await post("/api/query", loginOptions, bearer("not-a-real-jwt"))).status).toBe(401);
   });
 });
 
