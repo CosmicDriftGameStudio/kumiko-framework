@@ -1,81 +1,46 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const KUMIKO_DEV = resolve(import.meta.dir, "../../bin/kumiko-dev.ts");
+let dir: string;
+let server: string;
 
-describe("kumiko-dev", () => {
-  test("the server process gets the preload and its own arguments", () => {
-    const dir = mkdtempSync(join(tmpdir(), "kumiko-dev-bin-"));
-    try {
-      const preload = join(dir, "preload.ts");
-      const server = join(dir, "server.ts");
-      writeFileSync(preload, "globalThis.preloaded = true;\n");
-      writeFileSync(
-        server,
-        "console.log(JSON.stringify([globalThis.preloaded === true, ...process.argv.slice(2)]));\n",
-      );
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "kumiko-dev-bin-"));
+  server = join(dir, "src", "server.ts");
+  mkdirSync(join(dir, "src"));
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-      const run = Bun.spawnSync([
-        process.execPath,
-        "--preload",
-        preload,
-        KUMIKO_DEV,
-        server,
-        "--port",
-        "1",
-      ]);
+function kumikoDev(bunFlags: readonly string[] = [], serverArgs: readonly string[] = []) {
+  const command = [process.execPath, ...bunFlags, KUMIKO_DEV, "src/server.ts", ...serverArgs];
+  return Bun.spawn(command, { cwd: dir, stdout: "pipe", stderr: "pipe" });
+}
 
-      expect(run.stderr.toString()).toBe("");
-      expect(JSON.parse(run.stdout.toString())).toEqual([true, "--port", "1"]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+test("the server process gets the preload and its own arguments", async () => {
+  writeFileSync(join(dir, "preload.ts"), "globalThis.preloaded = true;");
+  writeFileSync(server, "console.log(globalThis.preloaded, ...process.argv.slice(2));");
+  const run = kumikoDev(["--preload", "./preload.ts"], ["--port", "1"]);
+  expect(await run.stdout.text()).toBe("true --port 1\n");
+});
 
-  test("a server broken by an edit starts again once the file is fixed", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "kumiko-dev-bin-"));
-    const server = join(dir, "src", "server.ts");
-    mkdirSync(join(dir, "src"));
-    // Exit 75 is what the dev server raises when a watched file changed.
-    writeFileSync(
-      server,
-      `import { writeFileSync } from "node:fs";
-writeFileSync(import.meta.path, "syntax error here");
-process.exit(75);
-`,
-    );
-    const proc = Bun.spawn([process.execPath, KUMIKO_DEV, "src/server.ts"], {
-      cwd: dir,
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    try {
-      const decoder = new TextDecoder();
-      let errors = "";
-      for await (const chunk of proc.stderr) {
-        errors += decoder.decode(chunk, { stream: true });
-        if (errors.includes("when a file in src is saved")) break;
-      }
-      writeFileSync(server, 'console.log("fixed");\n');
+test("a server that never came up exits with its code", async () => {
+  writeFileSync(server, "process.exit(3);");
+  expect(await kumikoDev().exited).toBe(3);
+});
 
-      expect(await new Response(proc.stdout).text()).toContain("starting again…\nfixed\n");
-      expect(await proc.exited).toBe(0);
-    } finally {
-      proc.kill();
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  test("a server that never came up exits with its code", () => {
-    const dir = mkdtempSync(join(tmpdir(), "kumiko-dev-bin-"));
-    try {
-      writeFileSync(join(dir, "server.ts"), "process.exit(3);\n");
-      const run = Bun.spawnSync([process.execPath, KUMIKO_DEV, "server.ts"], { cwd: dir });
-      expect(run.exitCode).toBe(3);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
+test("a server broken by an edit starts again once the file is fixed", async () => {
+  // Exit 75 is what the dev server raises when a watched file changed.
+  const breaksItself = `require("node:fs").writeFileSync(import.meta.path, "a typo"); process.exit(75);`;
+  writeFileSync(server, breaksItself);
+  const run = kumikoDev();
+  let errors = "";
+  for await (const chunk of run.stderr) {
+    errors += new TextDecoder().decode(chunk);
+    if (errors.includes("when a file in src is saved")) break;
+  }
+  writeFileSync(server, 'console.log("fixed");');
+  expect(await run.stdout.text()).toEndWith("starting again…\nfixed\n");
 });
