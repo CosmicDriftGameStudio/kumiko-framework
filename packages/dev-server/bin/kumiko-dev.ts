@@ -79,8 +79,8 @@ const spawnServer = (): void => {
     const allowed = crashTracker.noteCrash(now);
     if (!allowed) {
       process.stderr.write(
-        `[kumiko-dev] ${MAX_CRASHES} Crashes in ${CRASH_WINDOW_MS / 1000}s — aufgeben (exit ${code}). ` +
-          "Fehler oben fixen und bun dev erneut starten.\n",
+        `[kumiko-dev] ${MAX_CRASHES} crashes in ${CRASH_WINDOW_MS / 1000}s — giving up (exit ${code}). ` +
+          "Fix the error above and start the dev server again.\n",
       );
       process.exit(code);
       return;
