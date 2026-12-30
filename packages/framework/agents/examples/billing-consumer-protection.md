@@ -144,7 +144,6 @@ import {
 } from "@cosmicdrift/kumiko-bundled-features/billing-foundation";
 import { createTierResolver } from "@cosmicdrift/kumiko-bundled-features/tier-engine";
 
-// #region tier-resolver
 const TIER_CAPS = { free: { seats: 1 }, pro: { seats: 25 } };
 type Tier = keyof typeof TIER_CAPS;
 
@@ -153,10 +152,8 @@ const { resolveTier } = createTierResolver<Tier, { seats: number }>({
   isTierName: (value): value is Tier => value in TIER_CAPS,
   defaultTier: "free",
 });
-// #endregion tier-resolver
 
 export const billingFeature = createBillingFoundationFeature({
-  // #region plan-catalog
   baseUrl: "https://app.example.com",
   catalog: {
     plans: ["pro"],
@@ -167,7 +164,6 @@ export const billingFeature = createBillingFoundationFeature({
     successPath: "/billing-plans",
     cancelPath: "/billing-plans",
   },
-  // #endregion plan-catalog
   consumerProtection: {
     termsTextBlock: "billing-terms",
     vatNote: { de: "Preise inkl. USt.", en: "Prices include VAT." },

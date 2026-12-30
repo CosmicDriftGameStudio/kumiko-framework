@@ -28,11 +28,6 @@ The test signs a report with its own certificate, so no Scaleway account is need
 // A signed "mailbox not found" report arrives, and the next mail to that address is not sent.
 
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { execFileSync } from "node:child_process";
-import { createSign } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import {
   createChannelEmailFeature,
   createInMemoryTransport,
@@ -59,28 +54,12 @@ import {
   createTestEnvelopeCipher,
   setupTestStackForSuite,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { MAIL_TOPIC_ARN, mailFeedbackRoutes, shopFeature } from "../feature";
+import { mailFeedbackRoutes, shopFeature } from "../feature";
+import { certificates, signedReport } from "./scaleway-stand-in";
 
 const TENANT = testTenantId(1);
 const admin = createTestUser({ id: 1, roles: ["Admin"], tenantId: TENANT });
 const transport = createInMemoryTransport();
-
-// Stands in for Scaleway: an own root certificate and a signing certificate issued by it.
-const pkiDir = mkdtempSync(join(tmpdir(), "mail-feedback-sample-"));
-const openssl = (...args: string[]) =>
-  execFileSync("openssl", args, { cwd: pkiDir, stdio: "pipe" });
-const pem = (file: string) => readFileSync(join(pkiDir, file), "utf8");
-writeFileSync(
-  join(pkiDir, "ca.cnf"),
-  "[req]\ndistinguished_name=dn\nx509_extensions=ca\nprompt=no\n[dn]\nCN=root\n[ca]\nbasicConstraints=critical,CA:TRUE\n",
-);
-const newKey = ["-newkey", "rsa:2048", "-nodes"];
-openssl("req", "-x509", ...newKey, "-keyout", "root.key", "-out", "root.pem", "-config", "ca.cnf");
-openssl("req", ...newKey, "-keyout", "leaf.key", "-out", "leaf.csr", "-subj", "/CN=leaf");
-openssl(
-  ...["x509", "-req", "-in", "leaf.csr", "-CA", "root.pem", "-CAkey", "root.key"],
-  ...["-CAcreateserial", "-days", "1", "-out", "leaf.pem"],
-);
 
 configureBlindIndexKey(Buffer.alloc(32, 7).toString("base64"));
 
@@ -100,8 +79,8 @@ const stack = setupTestStackForSuite(() => ({
     shopFeature,
   ],
   extraRoutes: mailFeedbackRoutes({
-    trustedCaPems: pem("root.pem"),
-    fetchCertificate: async () => pem("leaf.pem"),
+    trustedCaPems: certificates.root,
+    fetchCertificate: async () => certificates.leaf,
   }),
   extraContext: (deps) =>
     createDeliveryTestContext(deps, {
@@ -126,10 +105,57 @@ beforeAll(async () => {
 
 afterAll(() => {
   configureBlindIndexKey(undefined);
-  rmSync(pkiDir, { recursive: true, force: true });
 });
 
-function signedReport(attemptId: string): string {
+const ship = (orderId: string) =>
+  stack.http.writeOk("shop:write:order:ship", { orderId, customerId }, admin);
+
+test("a missing mailbox is recorded and gets no more mail", async () => {
+  await ship("A-1");
+  const attemptId = transport.sent[0]?.headers?.["X-Kumiko-Attempt"] ?? "";
+
+  const response = await stack.app.request("/api/mail-feedback/scaleway", {
+    method: "POST",
+    body: signedReport(attemptId),
+  });
+  expect(await response.json()).toEqual({ status: "recorded" });
+
+  await ship("A-2");
+  expect(transport.sent).toHaveLength(1);
+});
+```
+
+### src/__tests__/scaleway-stand-in.ts
+
+```ts
+import { execFileSync } from "node:child_process";
+import { createSign } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { MAIL_TOPIC_ARN } from "../feature";
+
+// Stands in for Scaleway: an own root certificate and a signing certificate issued by it.
+const pkiDir = mkdtempSync(join(tmpdir(), "mail-feedback-sample-"));
+const openssl = (...args: string[]) =>
+  execFileSync("openssl", args, { cwd: pkiDir, stdio: "pipe" });
+const pem = (file: string) => readFileSync(join(pkiDir, file), "utf8");
+writeFileSync(
+  join(pkiDir, "ca.cnf"),
+  "[req]\ndistinguished_name=dn\nx509_extensions=ca\nprompt=no\n[dn]\nCN=root\n[ca]\nbasicConstraints=critical,CA:TRUE\n",
+);
+const newKey = ["-newkey", "rsa:2048", "-nodes"];
+openssl("req", "-x509", ...newKey, "-keyout", "root.key", "-out", "root.pem", "-config", "ca.cnf");
+openssl("req", ...newKey, "-keyout", "leaf.key", "-out", "leaf.csr", "-subj", "/CN=leaf");
+openssl(
+  ...["x509", "-req", "-in", "leaf.csr", "-CA", "root.pem", "-CAkey", "root.key"],
+  ...["-CAcreateserial", "-days", "1", "-out", "leaf.pem"],
+);
+export const certificates = { root: pem("root.pem"), leaf: pem("leaf.pem") };
+const signingKey = pem("leaf.key");
+rmSync(pkiDir, { recursive: true, force: true });
+
+export function signedReport(attemptId: string): string {
   const fields = {
     Message: JSON.stringify({
       id: "evt-1",
@@ -149,26 +175,9 @@ function signedReport(attemptId: string): string {
     ...fields,
     SignatureVersion: "1",
     SigningCertURL: "https://messaging.s3.fr-par.scw.cloud/fr-par/sns/cert-1.pem",
-    Signature: createSign("RSA-SHA1").update(signed).sign(pem("leaf.key"), "base64"),
+    Signature: createSign("RSA-SHA1").update(signed).sign(signingKey, "base64"),
   });
 }
-
-const ship = (orderId: string) =>
-  stack.http.writeOk("shop:write:order:ship", { orderId, customerId }, admin);
-
-test("a missing mailbox is recorded and gets no more mail", async () => {
-  await ship("A-1");
-  const attemptId = transport.sent[0]?.headers?.["X-Kumiko-Attempt"] ?? "";
-
-  const response = await stack.app.request("/api/mail-feedback/scaleway", {
-    method: "POST",
-    body: signedReport(attemptId),
-  });
-  expect(await response.json()).toEqual({ status: "recorded" });
-
-  await ship("A-2");
-  expect(transport.sent).toHaveLength(1);
-});
 ```
 
 ### src/feature.ts
