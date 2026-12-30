@@ -1,5 +1,6 @@
 ---
 "@cosmicdrift/kumiko-dev-server": patch
+"@cosmicdrift/kumiko-framework": patch
 ---
 
 The dev server reloads the page only after a file was saved. On Linux it also reacted to changed file permissions, so a page in a fresh codespace kept reloading.
