@@ -16,8 +16,10 @@ const DEFAULT_HEIGHT = 192;
 const PLOT_GRID_CLASS = "grid grid-cols-[auto_minmax(0,1fr)] gap-2";
 const Y_GUTTER_MIN_WIDTH_CLASS = "min-w-12";
 const MAX_X_LABELS = 8;
-// What fits side by side below the @md container width of a line chart.
-const MAX_NARROW_X_LABELS = 4;
+// Below the @md container width a line chart still has this much plot at a 390px screen.
+const NARROW_PLOT_WIDTH = 240;
+const X_LABEL_CHAR_WIDTH = 6.5;
+const X_LABEL_GAP = 12;
 
 export type NumericPoint = { readonly x: number; readonly y: number };
 export type NumericAxis = {
@@ -286,7 +288,10 @@ export function NumericLineChart({
   const yOf = (y: number): number => (1 - share(yExtent, y)) * height;
   const formatX = formatterOf(xAxis);
   const formatY = formatterOf(yAxis);
-  const narrowLabelStep = Math.ceil(xTicks.length / MAX_NARROW_X_LABELS);
+  const longestXLabel = Math.max(0, ...xTicks.map((tick) => formatX(tick).length));
+  const narrowLabelStep = Math.ceil(
+    (xTicks.length * (longestXLabel * X_LABEL_CHAR_WIDTH + X_LABEL_GAP)) / NARROW_PLOT_WIDTH,
+  );
   const drawableReferences = referenceLines.filter(
     (line) => line.axis === "y" || (line.value >= xDomain.min && line.value <= xDomain.max),
   );

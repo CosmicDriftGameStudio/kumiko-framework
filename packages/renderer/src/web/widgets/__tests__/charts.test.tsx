@@ -392,7 +392,10 @@ describe("NumericLineChart", () => {
     screen.getByText("Sale");
   });
 
-  test("narrow containers keep every second x label of six, wide ones all", () => {
+  test.each([
+    ["short labels all fit", (year: number) => String(year), []],
+    ["long labels keep every second", (year: number) => `Year ${year}`, [2035, 2045, 2055]],
+  ])("narrow containers: %s, wide ones show all", (_, format, expectedHidden) => {
     render(
       <NumericLineChart
         ariaLabel="Years"
@@ -406,14 +409,14 @@ describe("NumericLineChart", () => {
             ],
           },
         ]}
-        xAxis={{ ticks: 8 }}
+        xAxis={{ ticks: 8, format }}
         yAxis={{ ticks: 3 }}
       />,
     );
     const hiddenWhenNarrow = [2030, 2035, 2040, 2045, 2050, 2055].filter((year) =>
-      screen.getByText(String(year)).classList.contains("hidden"),
+      screen.getByText(format(year)).classList.contains("hidden"),
     );
-    expect(hiddenWhenNarrow).toEqual([2035, 2045, 2055]);
+    expect(hiddenWhenNarrow).toEqual(expectedHidden);
   });
 
   test("a pointer move shows the tooltip for the nearest x and leaving hides it", () => {
