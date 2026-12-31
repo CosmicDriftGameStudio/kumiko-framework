@@ -2,6 +2,8 @@
 "@cosmicdrift/kumiko-renderer": patch
 "@cosmicdrift/kumiko-guards": patch
 "@cosmicdrift/kumiko-bundled-features": patch
+"@cosmicdrift/kumiko-dev-server": patch
+"create-kumiko-app": patch
 ---
 
 Fixes found while following the guides in fresh apps.
@@ -39,4 +41,11 @@ feature: managed-pages
 type: fix
 title: A new page can be saved without a description or preview image
 detail: The form sent null for empty fields, which the create handler rejects. managedPagesClient now also brings the labels of the document editor.
+-->
+
+<!-- kumiko-changes
+feature: dev-server
+type: improvement
+title: A new app has a user menu with sign-out in the header
+detail: The generated src/client.tsx renders UserMenu next to the assistant button.
 -->

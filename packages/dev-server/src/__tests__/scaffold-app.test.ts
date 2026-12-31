@@ -293,6 +293,7 @@ describe("the default app", () => {
     const client = app.text("src/client.tsx");
     expect(client).toContain("createKumikoApp");
     expect(client).toContain("emailPasswordClient");
+    expect(client).toContain("headerActions={<UserMenu />}");
     expect(client).toContain("DefaultAppShell");
     expect(client).toContain("shell: AppShell");
     expect(client).toContain("function AppShell(");

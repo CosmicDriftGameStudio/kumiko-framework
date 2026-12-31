@@ -43,7 +43,7 @@ describe("create-kumiko-app and the AI assistant", () => {
     const read = await scaffold("ai-app");
     const client = read("src/client.tsx");
     expect(client).toContain('from "@cosmicdrift/kumiko-ai-agent/web";');
-    expect(client).toContain("headerActions={<AgentTrigger />}");
+    expect(client).toContain("<AgentTrigger />\n          <UserMenu />");
     expect(client).toContain("<AgentLayer />");
     expect(client).toContain("aiAgentClient()]");
     expect(read("src/styles.css")).toContain(
