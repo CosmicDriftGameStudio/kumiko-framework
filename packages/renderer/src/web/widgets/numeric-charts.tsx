@@ -19,7 +19,7 @@ const MAX_X_LABELS = 8;
 // Below the @md container width a line chart still has this much plot at a 390px screen.
 const NARROW_PLOT_WIDTH = 240;
 const X_LABEL_CHAR_WIDTH = 6.5;
-const X_LABEL_GAP = 12;
+const X_LABEL_GAP = 4;
 
 export type NumericPoint = { readonly x: number; readonly y: number };
 export type NumericAxis = {
@@ -288,10 +288,18 @@ export function NumericLineChart({
   const yOf = (y: number): number => (1 - share(yExtent, y)) * height;
   const formatX = formatterOf(xAxis);
   const formatY = formatterOf(yAxis);
-  const longestXLabel = Math.max(0, ...xTicks.map((tick) => formatX(tick).length));
-  const narrowLabelStep = Math.ceil(
-    (xTicks.length * (longestXLabel * X_LABEL_CHAR_WIDTH + X_LABEL_GAP)) / NARROW_PLOT_WIDTH,
-  );
+  // The label at the right edge sits left of its tick, so two neighbors need one and a half widths.
+  const narrowLabelSpace =
+    1.5 * X_LABEL_CHAR_WIDTH * Math.max(0, ...xTicks.map((tick) => formatX(tick).length)) +
+    X_LABEL_GAP;
+  const [firstTick, secondTick] = xTicks;
+  const narrowLabelStep =
+    firstTick === undefined || secondTick === undefined
+      ? 1
+      : Math.ceil(
+          narrowLabelSpace /
+            (NARROW_PLOT_WIDTH * (share(xDomain, secondTick) - share(xDomain, firstTick))),
+        );
   const drawableReferences = referenceLines.filter(
     (line) => line.axis === "y" || (line.value >= xDomain.min && line.value <= xDomain.max),
   );
@@ -308,7 +316,9 @@ export function NumericLineChart({
       xLabels={xTicks.map((tick, index) => ({
         label: formatX(tick),
         position: share(xDomain, tick),
-        ...(index % narrowLabelStep !== 0 && { className: "hidden @md:block" }),
+        ...((xTicks.length - 1 - index) % narrowLabelStep !== 0 && {
+          className: "hidden @md:block",
+        }),
       }))}
       plotProps={plotProps}
       overlay={

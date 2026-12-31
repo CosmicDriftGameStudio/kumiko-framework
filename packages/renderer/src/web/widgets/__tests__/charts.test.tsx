@@ -393,8 +393,9 @@ describe("NumericLineChart", () => {
   });
 
   test.each([
-    ["short labels all fit", (year: number) => String(year), []],
-    ["long labels keep every second", (year: number) => `Year ${year}`, [2035, 2045, 2055]],
+    ["short labels all fit", (year: number) => `Y${year - 2025}`, []],
+    ["years keep every second up to the last", (year: number) => String(year), [2030, 2040, 2050]],
+    ["long labels keep every third", (year: number) => `in ${year} AD`, [2030, 2035, 2045, 2050]],
   ])("narrow containers: %s, wide ones show all", (_, format, expectedHidden) => {
     render(
       <NumericLineChart
