@@ -90,6 +90,59 @@ describe("readStaticFile / serveDiskFile", () => {
   });
 });
 
+describe("buildStaticFallback precompressed assets", () => {
+  const PATH = "/assets/client-abc.js";
+  const ORIGINAL = "console.log('original')";
+  const BROTLI = "brotli-bytes";
+
+  function writeAsset(withBrotli = true) {
+    staticDir.write({
+      "assets/client-abc.js": ORIGINAL,
+      ...(withBrotli && { "assets/client-abc.js.br": BROTLI }),
+    });
+  }
+
+  function fetchAsset(acceptEncoding: string) {
+    return fallback()(get(PATH, { "accept-encoding": acceptEncoding }));
+  }
+
+  test("br accepted → the .br bytes with the original content-type, immutable", async () => {
+    writeAsset();
+    const res = await fetchAsset("gzip, br");
+    expect(await res.text()).toBe(BROTLI);
+    expect(res.headers.get("content-encoding")).toBe("br");
+    expect(res.headers.get("vary")).toBe("Accept-Encoding");
+    expect(res.headers.get("content-type")).toBe("text/javascript; charset=utf-8");
+    expect(res.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+  });
+
+  test.each(["gzip", "gzip, br;q=0", "x-br"])(
+    "accept-encoding %s → original bytes, still varies",
+    async (acceptEncoding) => {
+      writeAsset();
+      const res = await fetchAsset(acceptEncoding);
+      expect(await res.text()).toBe(ORIGINAL);
+      expect(res.headers.get("content-encoding")).toBeNull();
+      expect(res.headers.get("vary")).toBe("Accept-Encoding");
+    },
+  );
+
+  test("no .br file → original bytes, still varies", async () => {
+    writeAsset(false);
+    const res = await fetchAsset("br");
+    expect(await res.text()).toBe(ORIGINAL);
+    expect(res.headers.get("content-encoding")).toBeNull();
+    expect(res.headers.get("vary")).toBe("Accept-Encoding");
+  });
+
+  test("the two encodings carry different ETags", async () => {
+    writeAsset();
+    const compressed = await fetchAsset("br");
+    const identity = await fetchAsset("identity");
+    expect(compressed.headers.get("etag")).not.toBe(identity.headers.get("etag"));
+  });
+});
+
 describe("buildStaticFallback hostDispatch", () => {
   test.each<["html" | "not-found"]>([["html"], ["not-found"]])(
     "hostDispatch %s pointing at a missing file → 500",

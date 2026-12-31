@@ -131,15 +131,51 @@ function isInsideBundledAssetsDir(staticDir: string, filePath: string): boolean 
   return target === bundledDir || target.startsWith(bundledDir + sep);
 }
 
-export function serveDiskFile(req: Request, pathname: string, file: StaticFile): Response {
+export function serveDiskFile(
+  req: Request,
+  pathname: string,
+  file: StaticFile,
+  extraHeaders?: Record<string, string>,
+): Response {
   return cachedResponse(req, {
     // @cast-boundary bun-types — Response BodyInit narrowing
     body: file.bytes as unknown as BodyInit,
     etag: computeWeakEtag(file.mtimeMs, file.bytes.byteLength),
     cache: staticCachePolicy(pathname),
-    headers: { "content-type": file.mime },
+    headers: { "content-type": file.mime, ...extraHeaders },
     lastModified: new Date(file.mtimeMs),
   });
+}
+
+function acceptsBrotli(req: Request): boolean {
+  const header = req.headers.get("accept-encoding") ?? "";
+  return header.split(",").some((entry) => {
+    const [coding, ...params] = entry.split(";").map((part) => part.trim().toLowerCase());
+    return coding === "br" && !params.some((param) => /^q\s*=\s*0(\.0*)?$/.test(param));
+  });
+}
+
+const VARY_ACCEPT_ENCODING = { vary: "Accept-Encoding" };
+
+async function serveStaticPath(
+  req: Request,
+  pathname: string,
+  filePath: string,
+): Promise<Response | undefined> {
+  const isAssetPath = pathname.startsWith(`/${ASSETS_DIR}/`);
+  if (isAssetPath && acceptsBrotli(req)) {
+    const brotli = await readStaticFile(`${filePath}.br`);
+    if (brotli) {
+      return serveDiskFile(
+        req,
+        pathname,
+        { ...brotli, mime: mimeTypeFor(filePath) },
+        { ...VARY_ACCEPT_ENCODING, "content-encoding": "br" },
+      );
+    }
+  }
+  const file = await readStaticFile(filePath);
+  return file && serveDiskFile(req, pathname, file, isAssetPath ? VARY_ACCEPT_ENCODING : undefined);
 }
 
 function serveHtmlFile(
@@ -336,12 +372,10 @@ export function buildStaticFallback(
     if (!isIndexRequest) {
       const relPath = url.pathname.slice(1);
       const filePath = `${staticDir}/${relPath}`;
-      const file = isInsideBundledAssetsDir(staticDir, filePath)
+      const served = isInsideBundledAssetsDir(staticDir, filePath)
         ? undefined
-        : await readStaticFile(filePath);
-      if (file) {
-        return serveDiskFile(req, url.pathname, file);
-      }
+        : await serveStaticPath(req, url.pathname, filePath);
+      if (served) return served;
     }
 
     // Root or SPA route — hostDispatch applies here when set.

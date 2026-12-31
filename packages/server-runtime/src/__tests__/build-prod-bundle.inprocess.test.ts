@@ -4,6 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { brotliDecompressSync } from "node:zlib";
 import {
   assertRendererWebShellPresent,
   buildProdBundle,
@@ -57,6 +58,17 @@ describe("buildProdBundle in-process (Bun.build)", () => {
     expect(asset).toContain('"hi"');
     // zod reads its config on first schema build: the flag must run before any bundled code.
     expect(asset.startsWith(ZOD_JITLESS_BANNER)).toBe(true);
+  });
+
+  test("a bundle gets a .br sibling that decompresses to the original bytes", async () => {
+    const bigClient = `document.title = ${JSON.stringify("kumiko ".repeat(400))};`;
+    writeApp(app, { ...minimalApp, "src/client.ts": bigClient });
+
+    const result = await buildProdBundle({ cwd: app.path(), stylesheet: false });
+
+    const assetPath = app.path("dist", result.manifest["client.js"] ?? "");
+    const compressed = readFileSync(`${assetPath}.br`);
+    expect(brotliDecompressSync(compressed)).toEqual(readFileSync(assetPath));
   });
 
   test("missing index.html → error with template snippet", async () => {
