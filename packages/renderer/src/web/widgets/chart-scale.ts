@@ -22,6 +22,37 @@ export function niceTicks(min: number, max: number, tickCount: number): readonly
   return Array.from({ length }, (_, i) => Number((start + i * step).toFixed(decimals)));
 }
 
+const ROUND_STEP_MULTIPLIERS = [1, 2, 2.5, 3, 4, 5, 10] as const;
+// Five labels first; four or six only when they end lower.
+const ROUND_INTERVAL_COUNTS = [4, 5, 3] as const;
+const MAX_UNIT_STEPS = 5;
+
+function roundStepAtLeast(raw: number, wholeNumbers: boolean): number {
+  const magnitude = 10 ** Math.floor(Math.log10(raw));
+  const step = ROUND_STEP_MULTIPLIERS.map((multiplier) => multiplier * magnitude).find(
+    (candidate) => candidate >= raw * (1 - 1e-9) && (!wholeNumbers || Number.isInteger(candidate)),
+  );
+  return step ?? 10 * magnitude;
+}
+
+/** Round ticks from 0 to the lowest round top that covers `dataMax`, usually 4 to 6 of them. */
+export function roundAxisTicks(dataMax: number, wholeNumbers: boolean): readonly number[] {
+  const max = dataMax > 0 ? dataMax : 1;
+  let best: { readonly step: number; readonly intervals: number } | undefined;
+  // Small counts read 0, 1, 2, 3: more labels would need fractions.
+  if (wholeNumbers && max <= MAX_UNIT_STEPS) best = { step: 1, intervals: Math.ceil(max) };
+  else {
+    for (const intervals of ROUND_INTERVAL_COUNTS) {
+      const step = roundStepAtLeast(max / intervals, wholeNumbers);
+      if (best === undefined || step * intervals < best.step * best.intervals * (1 - 1e-9)) {
+        best = { step, intervals };
+      }
+    }
+  }
+  const { step, intervals } = best ?? { step: max, intervals: 1 };
+  return Array.from({ length: intervals + 1 }, (_, i) => Number((i * step).toPrecision(12)));
+}
+
 // Floors and reads NaN as the minimum; niceTicks rounds instead.
 function clampTickCount(requested: number): number {
   return Math.min(MAX_TICKS, Math.max(MIN_TICKS, Math.floor(requested) || MIN_TICKS));

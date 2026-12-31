@@ -129,10 +129,10 @@ function renderMarkerPins(m: StackedAreaModel, markers: readonly ChartMarker[]):
 }
 
 export function renderStackedAreaPlot(m: StackedAreaModel): ReactNode {
-  const { todayFraction, markers } = m.win;
+  const { todayMarkFraction, markers } = m.win;
   return (
     <>
-      {todayFraction !== undefined && renderTodayLabel(m, todayFraction)}
+      {todayMarkFraction !== undefined && renderTodayLabel(m, todayMarkFraction)}
       {renderPlotSvg(m)}
       {m.props.scrollable ? renderScrollableAxis(m) : renderTickedAxis(m)}
       {renderTooltipOverlay(m)}

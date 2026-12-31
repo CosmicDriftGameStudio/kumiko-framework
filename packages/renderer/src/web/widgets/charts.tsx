@@ -97,7 +97,6 @@ export function StatusBarChart({
         role="img"
         aria-label={ariaLabel}
       >
-        <title>{ariaLabel}</title>
         {entries.map((entry, idx) => {
           const x = idx * (barWidth + barGap);
           const level = Math.max(0, Math.min(1, entry.level));
@@ -381,7 +380,6 @@ export function TimeseriesChart({
       aria-label={ariaLabel}
       aria-describedby={hasReferenceLines ? descId : undefined}
     >
-      <title>{ariaLabel}</title>
       {hasReferenceLines && <desc id={descId}>{drawableLines.map((l) => l.label).join(", ")}</desc>}
       <defs>
         <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">

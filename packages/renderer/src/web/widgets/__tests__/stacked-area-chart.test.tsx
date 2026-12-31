@@ -188,6 +188,17 @@ describe("StackedAreaChart window", () => {
     expect(screen.queryByTestId("area-range")).toBeNull();
   });
 
+  test("a window that does not contain today draws no today line and no label", () => {
+    render(<StackedAreaChart {...threeYears} ranges={ranges} brush />);
+    screen.getByTestId("chart-today-line");
+    screen.getByTestId("chart-today-label");
+    const startHandle = screen.getByRole("slider", { name: "Window start" });
+    fireEvent.keyDown(startHandle, { key: "ArrowRight" });
+    expect(screen.queryByTestId("chart-today-line")).toBeNull();
+    expect(screen.queryByTestId("chart-today-label")).toBeNull();
+    screen.getByTestId("chart-forecast-region");
+  });
+
   test("a controlled window renders no switch and only reports changes", () => {
     const changes: unknown[] = [];
     render(
@@ -265,7 +276,7 @@ describe("StackedAreaChart date format, start window, y scale and marker legend"
   test("a window with smaller values lowers the y ticks", () => {
     render(<StackedAreaChart {...threeYears} brush />);
     screen.getByText("50");
-    screen.getByText("25");
+    screen.getByText("10");
   });
 
   test("markerLegend legend shows unnumbered pins and legend entries instead of the list", () => {

@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useId, useRef } from "react";
+import { bucketIndexAtFraction } from "../../app/chart-viewport.ts";
 import {
   renderBrushBar,
   renderLegend,
@@ -9,7 +10,7 @@ import {
 import { bucketTotals, buildStackedAreaGeometry } from "./stacked-area-geometry.ts";
 import type { StackedAreaModel } from "./stacked-area-model.ts";
 import { resolveStackedAreaProps, type StackedAreaChartProps } from "./stacked-area-props.ts";
-import { useStackedAreaTooltip } from "./use-stacked-area-tooltip.ts";
+import { useChartTooltip } from "./use-chart-tooltip.ts";
 import { useStackedAreaWindow } from "./use-stacked-area-window.ts";
 
 export type { StackedAreaChartProps } from "./stacked-area-props.ts";
@@ -22,7 +23,11 @@ export function StackedAreaChart(rawProps: StackedAreaChartProps): ReactNode {
   const clipId = useId();
   const scrollRef = useRef<HTMLDivElement>(null);
   const win = useStackedAreaWindow(props);
-  const tooltip = useStackedAreaTooltip(win.times);
+  // Keyed by time, not index: a shifted window must not retarget the card to another bucket.
+  const tooltip = useChartTooltip(
+    win.times,
+    (fraction) => win.times[bucketIndexAtFraction(win.times, win.visibleWindow, fraction)],
+  );
   const { times, todayFraction } = win;
   const bucketCount = times.length;
 

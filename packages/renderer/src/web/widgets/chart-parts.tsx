@@ -21,14 +21,23 @@ export function ChartSwatch({
       />
     );
   }
+  // A dashed border this short renders as one unbroken stroke, so the dashes are painted.
+  if (swatch === "dashed-line") {
+    return (
+      <span
+        aria-hidden="true"
+        className={cn("h-0.5 w-4", className)}
+        style={{
+          backgroundImage: `repeating-linear-gradient(to right, ${color} 0 4px, transparent 4px 6px)`,
+        }}
+      />
+    );
+  }
   return (
     <span
       aria-hidden="true"
-      className={cn("w-3 border-t-2", className)}
-      style={{
-        borderColor: color,
-        borderTopStyle: swatch === "dashed-line" ? "dashed" : "solid",
-      }}
+      className={cn("w-4 border-t-2", className)}
+      style={{ borderColor: color }}
     />
   );
 }
@@ -48,6 +57,7 @@ export function ChartLegend({
     /** Display-ready text next to the label, e.g. "yesterday 412"; shown instead of `total`, after the label and a comma. */
     readonly valueText?: string;
     readonly swatch?: ChartSwatchKind;
+    readonly className?: string;
   }[];
   readonly formatValue: (value: number) => string;
 }): ReactNode {
@@ -57,7 +67,7 @@ export function ChartLegend({
         <li
           key={item.key}
           data-testid={`chart-legend-${item.testIdKey ?? item.key}`}
-          className="flex items-center gap-1.5"
+          className={cn("flex items-center gap-1.5", item.className)}
         >
           <ChartSwatch color={item.color} swatch={item.swatch ?? "area"} />
           <span>

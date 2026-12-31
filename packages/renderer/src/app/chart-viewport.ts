@@ -43,17 +43,16 @@ export function addUtcMonths(atMs: number, months: number): number {
 }
 
 // Same window as a "1/3/5 years" switch over a plan: `months` ahead of today,
-// pulled back when the data ends earlier, never before the first bucket.
-// An anchor so far before the data that the window ends ahead of the first
-// bucket falls back to the full window instead of an inverted one.
+// pulled back when the data ends earlier. Today outside the data counts as the
+// nearest data edge, so the window keeps its length.
 export function rangeWindow(
   months: number,
   anchorMs: number,
   firstMs: number,
   lastMs: number,
 ): ChartWindow {
-  const endMs = Math.min(lastMs, addUtcMonths(anchorMs, months));
-  if (endMs < firstMs) return { startMs: firstMs, endMs: lastMs };
+  const fromMs = clampMs(anchorMs, firstMs, lastMs);
+  const endMs = Math.min(lastMs, addUtcMonths(fromMs, months));
   return { startMs: Math.max(firstMs, addUtcMonths(endMs, -months)), endMs };
 }
 
