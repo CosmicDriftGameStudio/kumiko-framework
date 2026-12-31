@@ -34,6 +34,7 @@
 //       <chunk>-<hash>.js     ← split chunks
 //       styles-<hash>.css     ← Tailwind output
 //       <asset>-<hash>.<ext>  ← imported file-loader assets
+//       <file>.br             ← Brotli sibling of each compressible file
 //     kumiko-bundled-assets/  ← package.json "kumiko.assets", never served over HTTP
 //     manifest.json           ← logical → hashed-URL mapping
 //     csp-hashes.json         ← sha256 of every inline <script> in the HTML above
@@ -49,7 +50,9 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { promisify } from "node:util";
+import { brotliCompress, constants as zlibConstants } from "node:zlib";
 import { isPlainObject, parseJsonOrThrow } from "@cosmicdrift/kumiko-framework/utils";
 import { escapeHtmlAttr } from "@cosmicdrift/kumiko-renderer/headless";
 import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
@@ -167,6 +170,10 @@ const ASSET_LOADERS = {
   ".otf": "file",
 } as const;
 
+const BROTLI_EXTENSIONS: ReadonlySet<string> = new Set([".js", ".mjs", ".css", ".svg", ".json"]);
+const BROTLI_MIN_BYTES = 1024;
+const compressBrotli = promisify(brotliCompress);
+
 export async function buildProdBundle(options: BuildProdBundleOptions = {}): Promise<BuildResult> {
   const cwd = resolve(options.cwd ?? process.cwd());
   const outDir = resolve(cwd, options.outDir ?? "dist");
@@ -209,6 +216,7 @@ export async function buildProdBundle(options: BuildProdBundleOptions = {}): Pro
   if (clientEntries.length > 0) {
     Object.assign(manifest, await buildClientBundles(clientEntries, assetsDir));
   }
+  await writeBrotliSiblings(assetsDir);
 
   // 5. Public-folder rsync, without the entries' HTML templates: those are
   //    rendered separately.
@@ -813,6 +821,27 @@ async function buildClientBundles(
     urls[entry.manifestKey] = `/${ASSETS_DIR}/${basenameOf(match.path)}`;
   }
   return urls;
+}
+
+// ponytail: brotli only, every browser that runs the app accepts it; add gzip siblings when a client without br matters
+async function writeBrotliSiblings(assetsDir: string): Promise<void> {
+  const compressible = readdirSync(assetsDir, { withFileTypes: true }).filter(
+    (entry) => entry.isFile() && BROTLI_EXTENSIONS.has(extname(entry.name)),
+  );
+  await Promise.all(
+    compressible.map(async (entry) => {
+      const filePath = join(assetsDir, entry.name);
+      const content = await readFile(filePath);
+      if (content.byteLength < BROTLI_MIN_BYTES) return;
+      const compressed = await compressBrotli(content, {
+        params: {
+          [zlibConstants.BROTLI_PARAM_QUALITY]: zlibConstants.BROTLI_MAX_QUALITY,
+          [zlibConstants.BROTLI_PARAM_SIZE_HINT]: content.byteLength,
+        },
+      });
+      await writeFile(`${filePath}.br`, compressed);
+    }),
+  );
 }
 
 function basenameOf(p: string): string {
