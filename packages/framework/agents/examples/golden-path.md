@@ -56,7 +56,11 @@ let admin = createTestUser({ roles: ["Admin"], tenantId: testTenantId(nextTenant
 let agent = createTestUser({ id: 2, roles: ["User"], tenantId: testTenantId(nextTenant) });
 
 beforeAll(async () => {
-  stack = await setupTestStack({ features: [ticketingFeature], systemHooks: [] });
+  stack = await setupTestStack({
+    features: [ticketingFeature],
+    systemHooks: [],
+    validateBoot: "full",
+  });
 });
 
 afterAll(async () => {
@@ -247,7 +251,12 @@ export const ticketEntity = createEntity({
   name: "ticket",
   table: "read_golden_path_tickets",
   fields: {
-    title: createTextField({ personal: false, reason: "is_business_data", required: true }),
+    title: createTextField({
+      personal: false,
+      reason: "is_business_data",
+      required: true,
+      sortable: true,
+    }),
     isClosed: createBooleanField({ default: false }),
   },
 });
@@ -300,6 +309,15 @@ export const ticketingFeature = defineFeature("ticketing", (r) => {
     type: "entityList",
     entity: "ticket",
     columns: ["title", "isClosed"],
+    defaultSort: { field: "title", dir: "asc" },
+  });
+
+  r.translations({
+    keys: {
+      "screen:ticket-list.title": { en: "Tickets" },
+      "ticketing:entity:ticket:field:title": { en: "Title" },
+      "ticketing:entity:ticket:field:isClosed": { en: "Closed" },
+    },
   });
 });
 ```

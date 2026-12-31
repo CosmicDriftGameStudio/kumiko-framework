@@ -24,6 +24,7 @@ beforeAll(async () => {
       ...loginFeatures,
     ],
     anonymousAccess: { defaultTenantId: testTenantId(1) },
+    validateBoot: "full",
   });
 });
 
@@ -38,9 +39,9 @@ test("the login page is offered password, code and passkey sign-in", async () =>
   });
 });
 
-test("both second factors are offered", async () => {
+test("the authenticator app is offered as second factor", async () => {
   expect(await stack.http.queryOk(AuthMfaQueries.mfaOptions, {}, TestUsers.user)).toEqual({
-    factors: ["totp", "email"],
+    factors: ["totp"],
   });
 });
 

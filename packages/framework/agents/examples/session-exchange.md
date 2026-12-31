@@ -290,6 +290,7 @@ export const demoExchangeFeature = defineFeature("demo-exchange", (r) => {
     name: "code",
     schema: z.object({ email: z.email(), code: z.string().min(1) }),
     access: { roles: ["anonymous"] },
+    rateLimit: { per: "ip", limit: 10, windowSeconds: 60 },
     escapeHatch: {
       grants: ["systemIdentity"],
       reason:

@@ -12,7 +12,11 @@ let admin = createTestUser({ roles: ["Admin"], tenantId: testTenantId(nextTenant
 let agent = createTestUser({ id: 2, roles: ["User"], tenantId: testTenantId(nextTenant) });
 
 beforeAll(async () => {
-  stack = await setupTestStack({ features: [ticketingFeature], systemHooks: [] });
+  stack = await setupTestStack({
+    features: [ticketingFeature],
+    systemHooks: [],
+    validateBoot: "full",
+  });
 });
 
 afterAll(async () => {

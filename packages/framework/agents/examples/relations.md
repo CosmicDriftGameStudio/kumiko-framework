@@ -47,7 +47,7 @@ let stack: TestStack;
 const admin = TestUsers.admin;
 
 beforeAll(async () => {
-  stack = await setupTestStack({ features: [relationsFeature] });
+  stack = await setupTestStack({ features: [relationsFeature], validateBoot: "full" });
 });
 
 afterAll(async () => {
@@ -186,7 +186,8 @@ const adminWrite = { access: { roles: ["Admin"] } } as const;
 const openRead = {
   access: {
     openToAll: {
-      reason: "any signed-in user may read a task by id; writes are still gated by adminWrite",
+      reason:
+        "any signed-in user may read teams, members and tasks; writes are still gated by adminWrite",
     },
   },
 } as const;
@@ -194,7 +195,6 @@ const createOnly = {
   update: false,
   delete: false,
   restore: false,
-  list: false,
   detail: false,
 } as const;
 
@@ -222,15 +222,18 @@ export const relationsFeature = defineFeature("org", (r) => {
     onDelete: "cascade",
   });
 
+  // A reference field needs the list handler of its target: the picker reads it.
   // onDelete runs automatically in the delete lifecycle: deleting a team is refused while
   // members exist, deleting a member removes its tasks.
   r.crud(teamEntity, {
     write: adminWrite,
+    read: openRead,
     verbs: createAndDelete,
     registerEntity: false,
   });
   r.crud(memberEntity, {
     write: adminWrite,
+    read: openRead,
     verbs: createAndDelete,
     registerEntity: false,
   });
