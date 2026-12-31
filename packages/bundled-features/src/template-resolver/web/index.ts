@@ -48,6 +48,7 @@ export {
   MAIL_DOCUMENT_BLOCKS,
   PDF_DOCUMENT_BLOCKS,
 } from "./document-toolbar-blocks.ts";
+export { defaultTranslations as documentEditorTranslations } from "./i18n.ts";
 export { MAIL_TONES, type MailTone } from "./mail-constants.ts";
 export {
   HEX_COLOR_PATTERN,

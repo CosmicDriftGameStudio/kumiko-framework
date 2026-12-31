@@ -5,8 +5,10 @@
 
 import { mergeTranslations, type TranslationsByLocale } from "@cosmicdrift/kumiko-renderer";
 import type { ClientFeatureDefinition } from "@cosmicdrift/kumiko-renderer/web";
-import { defaultTranslations as documentEditorTranslations } from "../../template-resolver/web/i18n.ts";
-import { WebPreviewRenderer } from "../../template-resolver/web/index.ts";
+import {
+  documentEditorTranslations,
+  WebPreviewRenderer,
+} from "../../template-resolver/web/index.ts";
 import { PAGE_EDIT_SCREEN_ID } from "./constants.ts";
 import { defaultTranslations } from "./default-translations.ts";
 import { PageEditScreen } from "./page-edit-screen.tsx";
