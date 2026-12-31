@@ -51,10 +51,11 @@ so the read model is current when the write returns. A rebuild of the ticket tab
 
 ## 5. Screen
 
-`r.screen({ id, type: "entityList", entity, columns })`
+`r.screen({ id, type: "entityList", entity, columns, defaultSort })`
 declares the list
 page. The renderer builds it from the declaration; there is no JSX. Boot
-validation checks that the columns exist on the entity.
+validation checks that the columns exist on the entity and that
+`r.translations({ keys })` names the page title and every column.
 
 ## 6. Test
 

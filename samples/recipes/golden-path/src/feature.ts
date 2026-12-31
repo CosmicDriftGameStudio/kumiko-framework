@@ -14,7 +14,12 @@ export const ticketEntity = createEntity({
   name: "ticket",
   table: "read_golden_path_tickets",
   fields: {
-    title: createTextField({ personal: false, reason: "is_business_data", required: true }),
+    title: createTextField({
+      personal: false,
+      reason: "is_business_data",
+      required: true,
+      sortable: true,
+    }),
     isClosed: createBooleanField({ default: false }),
   },
 });
@@ -67,5 +72,14 @@ export const ticketingFeature = defineFeature("ticketing", (r) => {
     type: "entityList",
     entity: "ticket",
     columns: ["title", "isClosed"],
+    defaultSort: { field: "title", dir: "asc" },
+  });
+
+  r.translations({
+    keys: {
+      "screen:ticket-list.title": { en: "Tickets" },
+      "ticketing:entity:ticket:field:title": { en: "Title" },
+      "ticketing:entity:ticket:field:isClosed": { en: "Closed" },
+    },
   });
 });

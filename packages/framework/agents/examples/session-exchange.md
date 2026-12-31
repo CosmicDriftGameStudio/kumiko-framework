@@ -99,6 +99,7 @@ const linkedExchangeFeature = defineFeature("linked-exchange", (r) => {
     name: "exchange",
     schema: z.object({ userId: z.string() }),
     access: { roles: ["anonymous"] },
+    rateLimit: { per: "ip", limit: 10, windowSeconds: 60 },
     escapeHatch: {
       grants: ["systemIdentity"],
       reason:
@@ -129,6 +130,7 @@ beforeAll(async () => {
       loginErrorStatusMap: { [INVALID_CREDENTIALS_REASON]: 401 },
       loginRateLimit: null,
     },
+    validateBoot: "full",
   });
 
   await unsafePushTables(stack.db, { configValuesTable, tenantMembershipsTable });
@@ -290,6 +292,7 @@ export const demoExchangeFeature = defineFeature("demo-exchange", (r) => {
     name: "code",
     schema: z.object({ email: z.email(), code: z.string().min(1) }),
     access: { roles: ["anonymous"] },
+    rateLimit: { per: "ip", limit: 10, windowSeconds: 60 },
     escapeHatch: {
       grants: ["systemIdentity"],
       reason:

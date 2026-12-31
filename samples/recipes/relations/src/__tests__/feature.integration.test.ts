@@ -12,7 +12,7 @@ let stack: TestStack;
 const admin = TestUsers.admin;
 
 beforeAll(async () => {
-  stack = await setupTestStack({ features: [relationsFeature] });
+  stack = await setupTestStack({ features: [relationsFeature], validateBoot: "full" });
 });
 
 afterAll(async () => {
