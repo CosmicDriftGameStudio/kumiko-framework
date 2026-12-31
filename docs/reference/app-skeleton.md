@@ -16,8 +16,8 @@ evidence: "kumiko new app scaffold, packages/dev-server/src/managed-files/regist
 | `Dockerfile`, CI workflows, hooks, test configs, `bin/kumiko.ts`, `kumiko/schema.ts` | no, the framework updates them |
 
 ```bash
-kumiko check managed       # show where managed files differ
-kumiko sync-managed --write   # restore them
+bunx kumiko check managed       # show where managed files differ
+bunx kumiko sync-managed --write   # restore them
 ```
 
 ## Keep your own change to a managed file
@@ -44,7 +44,7 @@ export default defineAppConfig({
 An app with `personal-access-tokens` can write its API documentation. With `apiDocs.baseUrl` set in `kumiko.config.ts`, one command does it:
 
 ```bash
-kumiko api-docs
+bunx kumiko api-docs
 ```
 
 ## Details
