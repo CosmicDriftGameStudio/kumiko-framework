@@ -184,7 +184,7 @@ function ReferenceLabel({
   return (
     <span
       className={cn(
-        "pointer-events-none absolute rounded bg-background/80 px-1 text-[11px] text-muted-foreground",
+        "pointer-events-none absolute rounded bg-background px-1 text-[11px] text-muted-foreground",
         className,
       )}
       style={style}
