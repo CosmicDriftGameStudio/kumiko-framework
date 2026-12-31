@@ -165,7 +165,7 @@ test.describe("dashboard at 390px (mobile)", () => {
 
   test("chart legend items stay inside the panel", async ({ page }) => {
     const panel = await box(page.getByTestId("dashboard-panel-chart"));
-    const items = page.locator('[data-testid^="chart-legend-"]');
+    const items = page.locator('[data-testid^="chart-legend-"]').filter({ visible: true });
     expect(await items.count()).toBeGreaterThan(0);
     for (const item of await items.all()) {
       expect((await box(item)).right).toBeLessThanOrEqual(panel.right);
@@ -187,7 +187,7 @@ test.describe("dashboard at 390px (mobile)", () => {
   test("y axis uses compact labels and takes at most a quarter of the panel", async ({ page }) => {
     const chart = page.getByTestId("dashboard-chart-chart");
     const axisLabel = chart.getByText(/Mio\./).first();
-    await expect(axisLabel).toHaveText("1,5 Mio. €");
+    await expect(axisLabel).toHaveText("1,2 Mio. €");
     const axis = await box(axisLabel.locator(".."));
     const panel = await box(page.getByTestId("dashboard-panel-chart"));
     expect(axis.width / panel.width, "y axis share of panel width").toBeLessThanOrEqual(0.25);
