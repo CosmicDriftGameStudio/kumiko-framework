@@ -6,9 +6,39 @@ evidence: "packages/bundled-features/src/subscription-paddle/feature.ts, constan
 
 # Billing: plans, Paddle, one-off packs and the plan switch
 
-![Plan cards Free, Starter at 9 euros and Pro at 19 euros per month, each with the note plus VAT, and an Enterprise contact card](/screenshots/billing/plan-cards-price-note.png)
+Your app can sell subscriptions: customers see plan cards, pay at Stripe or Paddle and get the plan.
 
-Two files and four lines add subscriptions with Stripe to an app from the [Quickstart](/en/quickstart/quickstart/). This is the first file, `src/billing.ts`. It maps your Stripe price to a plan and describes the plan cards:
+Five steps and a local test. This excerpt of `src/billing.ts` names your Stripe price ([whole file](#billing-file)):
+
+```ts illustration source="samples/recipes/compose-stacks/src/billing.ts#price" {2}
+export const billing: RunProdAppOptions["billing"] = {
+  stripe: { priceToTier: { price_pro_monthly: "pro" } }, // your price id from Stripe
+  defaultTier: "free",
+};
+```
+
+## Add it to your app
+
+This adds Stripe to an app from the [Quickstart](/en/quickstart/quickstart/).
+
+1. Create `src/billing.ts`. Copy the [whole file](#billing-file). Besides the price, you change the limits of each plan:
+
+```ts illustration source="samples/recipes/compose-stacks/src/billing.ts#limits"
+const TIER_CAPS = { free: { seats: 1 }, pro: { seats: 25 } };
+type Tier = keyof typeof TIER_CAPS;
+
+// Reads the plan that a purchase stored.
+const { resolveTier } = createTierResolver<Tier, { seats: number }>({
+  capsForTier: (tier) => TIER_CAPS[tier],
+  isTierName: (value): value is Tier => value in TIER_CAPS,
+  defaultTier: "free",
+});
+```
+
+<a id="billing-file"></a>
+
+<details>
+<summary>The full file src/billing.ts: price, plan limits and plan cards</summary>
 
 ```ts illustration source="samples/recipes/compose-stacks/src/billing.ts#billing"
 import { aiAgentTenantDataFeature } from "@cosmicdrift/kumiko-ai-agent";
@@ -70,25 +100,25 @@ export const billing: RunProdAppOptions["billing"] = {
 };
 ```
 
-The rest of the setup is in [Add it to your app](#add-it-to-your-app). Then [try a purchase on your machine](#test-locally).
+</details>
 
-The `billing` option takes Stripe or Paddle; Mollie is mounted as a feature with `createSubscriptionMollieFeature`.
+In the file, `successPath` and `cancelPath` say where Stripe sends the customer back. If your app uses workspaces, set both to `/<workspace>/billing-plans`.
 
-| I want to… | Section |
-| --- | --- |
-| set it up | [Add it to your app](#add-it-to-your-app) |
-| try a purchase on your machine | [Test locally](#test-locally) |
-| choose a payment provider | [Providers](#providers-and-what-they-support) |
-| let Paddle handle invoices and VAT | [Paddle](#paddle) |
-| show prices and a contact card | [Plan cards](#plan-cards) |
-| let customers switch the plan | [Plan switch](#plan-switch-with-gross-amounts) |
-| charge per seat or unit | [Quantity positions](#quantity-positions-stripe) |
-| sell credits once | [One-off packs](#one-off-packs) |
-| sell to consumers in the EU | [Billing consumer protection](billing-consumer-protection.md) |
+2. Create `src/features/plans/feature.ts`. Copy the [whole file](#plans-file). It adds the menu entry and its texts:
 
-## Add it to your app
+```ts illustration source="samples/recipes/compose-stacks/src/plans-feature.ts#nav"
+r.nav({
+  id: "plans",
+  label: "plans:nav.plans",
+  screen: "billing-foundation:screen:billing-plans",
+  access: { roles: ["TenantAdmin"] },
+});
+```
 
-1. **Menu entry and texts.** Save this as `src/features/plans/feature.ts`. It links to the plans screen that comes with billing:
+<a id="plans-file"></a>
+
+<details>
+<summary>The full file src/features/plans/feature.ts</summary>
 
    ```ts illustration source="samples/recipes/compose-stacks/src/plans-feature.ts#plans-feature"
    import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
@@ -113,9 +143,12 @@ The `billing` option takes Stripe or Paddle; Mollie is mounted as a feature with
    });
    ```
 
-2. **Features.** Add both to `APP_FEATURES` in `src/run-config.ts`:
+</details>
+
+3. Add both to `APP_FEATURES` in `src/run-config.ts`:
 
    ```ts illustration
+   // src/run-config.ts
    import { billingFeatures } from "./billing";
    import { plansFeature } from "./features/plans/feature";
 
@@ -126,9 +159,10 @@ The `billing` option takes Stripe or Paddle; Mollie is mounted as a feature with
    ] as const;
    ```
 
-3. **Server.** Pass `billing` in `bin/server.ts` (used by `bun dev`) and in `bin/main.ts` (production). It adds Stripe and its webhook route. For the test on your machine, the login also needs the role `SystemAdmin`, because only that role sees the Stripe settings:
+4. Pass `billing` in `bin/server.ts` and `bin/main.ts`. This adds Stripe and its webhook route (the address Stripe reports payments to). For the local test, also give the login the role `SystemAdmin` in `bin/server.ts`:
 
-   ```ts illustration
+   ```ts illustration {5,9}
+   // bin/server.ts (bin/main.ts takes billing the same way, in runProdApp)
    import { billing } from "../src/billing";
 
    await runDevApp({
@@ -143,14 +177,71 @@ The `billing` option takes Stripe or Paddle; Mollie is mounted as a feature with
    });
    ```
 
-   The role is set when the account is first created. If you started the app before, reset the local database with `docker compose down -v`, then `docker compose up -d --wait`. This deletes your local data.
-4. **Web client.** Add `billingFoundationClient()` from `@cosmicdrift/kumiko-bundled-features/billing-foundation/web` to `clientFeatures` in `src/client.tsx`.
+   The role is set only when the account is created. If you started the app before, the role is missing: reset the local database with `docker compose down -v`, then `docker compose up -d --wait`. **This deletes your local data.**
 
-If your app uses workspaces, `successPath` and `cancelPath` are `/<workspace>/billing-plans`.
+5. Add `billingFoundationClient()` from `@cosmicdrift/kumiko-bundled-features/billing-foundation/web` to `clientFeatures` in `src/client.tsx`.
 
 ## Test locally
 
 You need a Stripe account in test mode and the [Stripe CLI](https://docs.stripe.com/stripe-cli).
+
+1. Create a product with one active recurring price. Put its id in place of `price_pro_monthly`.
+2. Forward Stripe's webhooks, then start the app in a second terminal with the `whsec_...` secret it prints:
+
+```bash
+stripe listen --forward-to localhost:4173/webhooks/subscription/stripe
+```
+
+```bash
+STRIPE_API_KEY=sk_test_... STRIPE_WEBHOOK_SECRET=whsec_... bun dev
+```
+
+3. Sign in. Open **Stripe** under **Platform**, set **Live billing** to **On** and save. It is the on/off switch for selling, with test keys too. Leave the two key fields empty.
+4. Open **Plans**, choose Pro and pay with the test card `4242 4242 4242 4242`.
+
+The plans screen then shows Pro as your plan. Reload if it still shows the old one.
+
+## Go live with Stripe
+
+Set `baseUrl`, add the webhook in Stripe, enter the keys and turn **Live billing** on. Billing has its own tables: generate and apply a migration first.
+
+## Sell something else
+
+| I want | Read |
+| --- | --- |
+| Paddle to handle invoices and VAT | [Paddle](#paddle) |
+| Seats or add-ons | [quantity positions](#quantity-positions-stripe) |
+| Credit packs sold once | [one-off packs](#one-off-packs) |
+| To sell to consumers in the EU | [Billing consumer protection](billing-consumer-protection.md) |
+
+## Details
+
+<details>
+<summary>Payment providers: Stripe, Paddle and Mollie, and what each supports</summary>
+
+The `billing` option takes Stripe or Paddle; Mollie is mounted as a feature with `createSubscriptionMollieFeature`.
+
+What each plugin hands to `billing-foundation`, read from the plugin objects in `subscription-stripe`, `subscription-mollie` and `subscription-paddle`. A cell with a dash means the plugin does not provide it.
+
+| Capability | Stripe | Mollie | Paddle |
+|---|---|---|---|
+| Webhook verification and checkout | yes | yes | yes |
+| Customer portal | yes | - (Mollie has none) | yes |
+| Cancel and resume a subscription | yes | - (cancel in the Mollie dashboard or a route of your own) | yes |
+| One-off packs (`oneOffPriceIds`) | yes | - | yes |
+| Plan switch | through a Customer Portal session | - | in the app, with a preview of the proration |
+| Quantity positions (`quantityPriceIds`) | yes | - | - |
+| Live price lookup and subscription sync | yes | - | yes |
+| Merchant of record | - | - | yes, Paddle issues invoice and VAT |
+
+</details>
+
+<a id="providers-and-what-they-support"></a>
+
+<details>
+<summary>Local test in full, and what to do when it does not work</summary>
+
+If your app uses workspaces, `successPath` and `cancelPath` are `/<workspace>/billing-plans`.
 
 1. Create a product with one active recurring price in Stripe test mode. Put its id in place of `price_pro_monthly`. A plan with no active price, or more than one, shows no price and cannot be bought.
 2. Forward Stripe's webhooks to your app:
@@ -179,7 +270,10 @@ If it does not work:
 | Pro has no price or cannot be bought | The id in `priceToTier` does not belong to one active recurring price of this Stripe account. |
 | `stripe listen` shows 401 | The `whsec_...` secret is not the one that this `stripe listen` printed. |
 
-## Go live with Stripe
+</details>
+
+<details>
+<summary>Go live: every step</summary>
 
 - Set `baseUrl` in `src/billing.ts` to the public address of your app.
 - Billing brings its own tables. `bun dev` creates them by itself. For production, run `bunx kumiko-schema generate add-billing`, commit the migration and [apply it with the new image](/en/platform/update-production-install/#update-a-solo-install).
@@ -189,22 +283,12 @@ If it does not work:
 
 [Plans and Stripe checkout](/en/show-pony/15-plans-and-stripe/) shows billing in a complete app.
 
-## Providers and what they support
+</details>
 
-What each plugin hands to `billing-foundation`, read from the plugin objects in `subscription-stripe`, `subscription-mollie` and `subscription-paddle`. A cell with a dash means the plugin does not provide it.
+<a id="paddle"></a>
 
-| Capability | Stripe | Mollie | Paddle |
-|---|---|---|---|
-| Webhook verification and checkout | yes | yes | yes |
-| Customer portal | yes | - (Mollie has none) | yes |
-| Cancel and resume a subscription | yes | - (cancel in the Mollie dashboard or a route of your own) | yes |
-| One-off packs (`oneOffPriceIds`) | yes | - | yes |
-| Plan switch | through a Customer Portal session | - | in the app, with a preview of the proration |
-| Quantity positions (`quantityPriceIds`) | yes | - | - |
-| Live price lookup and subscription sync | yes | - | yes |
-| Merchant of record | - | - | yes, Paddle issues invoice and VAT |
-
-## Paddle
+<details>
+<summary>Paddle: setup, keys, webhooks</summary>
 
 Paddle sells to the customer in its own name and issues the invoice and the VAT. Mount it through the boot option:
 
@@ -232,7 +316,16 @@ await runProdApp({
 
 All of them are runtime config, so keys rotate and production goes live without a redeploy. Paddle.js can send any `customData` from the browser, so a webhook counts only for a checkout the server opened itself: billing-foundation records every checkout in a ledger and ignores payments and new subscriptions for transactions it does not list.
 
-## Plan cards
+</details>
+
+<a id="plan-cards"></a>
+
+<a id="blocked-plans"></a>
+
+<details>
+<summary>Plan cards: price note, contact card, plans a customer cannot take yet</summary>
+
+![Plan cards Free, Starter at 9 euros and Pro at 19 euros per month, each with the note plus VAT, and an Enterprise contact card](/screenshots/billing/plan-cards-price-note.png)
 
 `catalog.priceNoteKey` puts a small note under every price. Use it when the catalog prices are net:
 
@@ -251,7 +344,7 @@ createBillingFoundationFeature({
 
 The key belongs to the app's i18n. Without it the cards show no note.
 
-### Blocked plans
+**Blocked plans**
 
 A plan the tenant cannot take yet carries `blockedReasons`, a list of ready-made text. The card lists the reasons and disables its button. `catalog.fit` fills them from the stock caps the app already declares for its write guards. `defineBillingPlanFit` returns a function from tier to its limit checks:
 
@@ -274,7 +367,12 @@ For each tier except the current one the billing plans query counts every spec's
 
 A blocked card disables its `cta` button. A `ctaLink` is not rendered as a link while the card is blocked; it becomes a disabled button with the link's label. The compact variant does not list the reasons; it shows them as a tooltip on the disabled button.
 
-## Plan switch with gross amounts
+</details>
+
+<a id="plan-switch-with-gross-amounts"></a>
+
+<details>
+<summary>Plan switch with amounts including tax</summary>
 
 With Paddle the switch happens in the app. Before the customer confirms, `plan-switch-preview` asks Paddle for the proration:
 
@@ -282,7 +380,12 @@ With Paddle the switch happens in the app. Before the customer confirms, `plan-s
 
 The dialog shows the amount due now with its tax, the credit for the unused time and the new recurring price as Paddle will charge it, tax included. The preview carries `amountDueNow`, `tax`, `credit`, `recurringAmount` and `recurringTax`, all in the smallest currency unit; a provider without a tax figure reports `null` and the dialog leaves the tax part out. The switch becomes active when Paddle's `subscription.updated` webhook arrives.
 
-## Quantity positions (Stripe)
+</details>
+
+<a id="quantity-positions-stripe"></a>
+
+<details>
+<summary>Quantity positions: charge per seat or unit (Stripe)</summary>
 
 A subscription can hold more than the plan price, for example seats or add-ons. Mount `subscription-stripe` with `quantityPriceIds` (the prices allowed as quantity positions, kept out of `priceToTier`). The webhook and the sync job project every item into `SubscriptionView.items` (`{ priceId, quantity }`); the tier follows the plan position only.
 
@@ -291,7 +394,12 @@ A subscription can hold more than the plan price, for example seats or add-ons. 
 - Declare instead of call: pass `desiredQuantities: async (ctx) => [{ priceId, quantity }]` to `createBillingFoundationFeature` and the foundation does the rest. It sets the positions when a subscription becomes active (`subscription-created`, or a `subscription-updated` that moves the status to `active` or `trialing` from another one, such as `incomplete` after 3DS or `past_due` after a payment problem) and compares them every day, in its own maintenance job, with the provider state stored by the status sync. Only differing positions are sent; equal quantities cause no provider call. A difference found in the daily run is logged as a warning (tenant, price, desired, actual) and corrected. Each tenant runs on its own with retries, so one failing account blocks no other. Name every quantity price your app uses, with `0` when it has none: only named positions are touched, so a surplus position at the provider that you do not name is never corrected. An update that only changes quantities does not trigger a comparison, so a handler that calls `setSubscriptionQuantities` inside its own transaction is not overwritten by its own echo; the daily run corrects drift. Without `desiredQuantities` nothing changes. A provider without `setQuantities`, billing that is not live, or a price outside `quantityPriceIds` is not retried: the run ends with `applied: false` (the last case also logs a warning).
 - A plan switch swaps only the plan position. Mollie and Paddle do not implement quantity positions. On Stripe, a subscription with several positions cannot switch plans online: `switch-plan` rejects it with `billing-foundation.errors.planSwitchWithQuantities` and the customer has to go through support.
 
-## One-off packs
+</details>
+
+<a id="one-off-packs"></a>
+
+<details>
+<summary>One-off packs: who may buy and how to grant the credits</summary>
 
 A one-off checkout (mode `payment`) is open only for prices in the provider's `oneOffPriceIds`; an empty list closes them all. Without a further gate every listed price is open to any TenantAdmin. `authorizeOneOffCheckout` adds the app's own rule, for example "credit packs only on a paid plan":
 
@@ -323,7 +431,12 @@ r.job({
 });
 ```
 
-## Caps without a limit
+</details>
+
+<a id="caps-without-a-limit"></a>
+
+<details>
+<summary>Usage cards that hide the limit</summary>
 
 `cap-overview` shows a card per cap with usage, limit and a progress bar. For a cap whose limit should stay private, or a pure usage meter, set `showLimit: false`:
 
@@ -335,6 +448,13 @@ r.job({
 
 The card then shows the counter only. The limit is not sent to the client at all; enforcement stays with `cap-counter`. To show selected caps on a dashboard, use the cap cards panel with `capKeys`; see the screen layout reference.
 
-## Coming from Dodo
+</details>
+
+<a id="coming-from-dodo"></a>
+
+<details>
+<summary>Coming from Dodo</summary>
 
 `subscription-dodo` was removed after 0.393.0. Replace `createSubscriptionDodoFeature` with `createSubscriptionPaddleFeature` (or `billing.dodo` with `billing.paddle`), the `DODO_PAYMENTS_*` env vars with the Paddle ones, and create the prices again in the Paddle catalog. Subscription prices need quantity minimum and maximum 1. Existing Dodo subscriptions are not migrated; a subscription stays with the provider stored on it.
+
+</details>

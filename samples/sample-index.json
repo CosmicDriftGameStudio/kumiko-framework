@@ -558,7 +558,7 @@
         "recipes-system-check"
       ],
       "hasVisualOutput": true,
-      "readmeSummary": "Mounts the system check screen and adds one live probe with `r.probe`. Use it when an admin needs to know whether an outside service works right now, not only whether its settings are filled in."
+      "readmeSummary": "<!-- show: src/feature.ts#probe -->"
     },
     "renderer-foundation": {
       "samples": [

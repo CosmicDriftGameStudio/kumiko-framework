@@ -6,6 +6,52 @@ evidence: "kumiko new app scaffold, packages/dev-server/src/managed-files/regist
 
 # App skeleton
 
+`kumiko new app <name>` (and `bun create kumiko-app`) writes a ready app. This page tells you which files you may change.
+
+| File | You may change it? |
+| --- | --- |
+| `bin/main.ts`, `src/features/`, `src/client.tsx` | yes, they are yours |
+| `bin/server.ts`, `bin/env-schema.ts` | yes, written once |
+| `biome.json`, `tsconfig.json`, `kumiko.config.ts` | yes, but keep the framework preset |
+| `Dockerfile`, CI workflows, hooks, test configs, `bin/kumiko.ts`, `kumiko/schema.ts` | no, the framework updates them |
+
+```bash
+kumiko check managed       # show where managed files differ
+kumiko sync-managed --write   # restore them
+```
+
+## Keep your own change to a managed file
+
+Put this on line 2. The check lists the file and the sync leaves it alone.
+
+```text
+# kumiko-managed: local <reason>
+```
+
+## Set up kumiko.config.ts
+
+```ts illustration {2}
+// kumiko.config.ts, with the imports the scaffold wrote
+export default defineAppConfig({
+  features: composeFeatures([...APP_FEATURES], { includeBundled: HAS_AUTH }),
+  client: { entries: ["src/client.tsx"] },
+  ports: { dev: 4173, e2e: 4174, infra: { postgres: 15440, meilisearch: 17710 } },
+});
+```
+
+## Generate API docs
+
+An app with `personal-access-tokens` can write its API documentation. With `apiDocs.baseUrl` set in `kumiko.config.ts`, one command does it:
+
+```bash
+kumiko api-docs
+```
+
+## Details
+
+<details>
+<summary>Owners and every scaffolded file</summary>
+
 `kumiko new app <name>` (and `bun create kumiko-app`) writes the files below. The
 "Owner" column says who changes a file afterwards:
 
@@ -39,6 +85,11 @@ evidence: "kumiko new app scaffold, packages/dev-server/src/managed-files/regist
 | `e2e/_helpers/`, `src/__tests__/_setup.ts` | app | Shared e2e helpers and integration stack setup |
 | `kumiko.json` | app | Repo manifest: kind, source roots, `uiRoots` |
 
+</details>
+
+<details>
+<summary>Local changes, unmarked files and monorepos</summary>
+
 A deliberate change to a managed file stays when line 2 reads
 `# kumiko-managed: local <reason>`. The check then skips the file and lists it
 with the reason; the sync leaves it alone. A file without any marker is never
@@ -48,9 +99,17 @@ An app below another repo's git root (a monorepo subfolder) does not manage
 `.github/workflows` and `.husky`, because Git and GitHub read them only at the
 repo root.
 
+</details>
+
+<details>
+<summary>Settings of the managed CI workflow</summary>
+
 `.github/workflows/ci.yml` takes its knobs from `package.json#kumiko.deploy`: `infraRef` pins the infra tag (default: the tag of the installed framework), `visibility: "public"` renders the self-contained variant for public repos, `docStatusGuard: false` turns the doc-status guard off, `e2eShards` splits e2e into shards, `e2eChromiumFull: true` runs e2e in full Chromium and `buildLayerCache: true` lets the image build keep a layer cache (set it when the build actually hits it; an own `infraRef` must then be `reusables-v3.3.0` or later). The services follow `ports.infra` in `kumiko.config.ts` (`s3` adds MinIO, `meilisearch` adds Meilisearch). Checks run on the PR, the merge push only builds the image. Jobs only one app needs are named `app-<name>` in the same file; they survive the sync and are no drift.
 
-## kumiko.config.ts
+</details>
+
+<details>
+<summary>Full config example and every key</summary>
 
 ```ts illustration
 import { defineAppConfig } from "@cosmicdrift/kumiko-framework/config";
@@ -79,7 +138,10 @@ export default defineAppConfig({
 Until an app calls `defineAppConfig`, the `managed` and `scripts` steps of
 `kumiko check` only warn.
 
-## API docs
+</details>
+
+<details>
+<summary>API docs command, checks and limits</summary>
 
 An app that mounts `personal-access-tokens` can generate its API documentation:
 `kumiko api-docs [--out <dir>] [--locales en,de] [--check]` writes Markdown pages
@@ -92,6 +154,11 @@ files and `--check` would then report them as changed. Known gap: the check for 
 that have at least one handler in a scope, so a domain with no scope entry at all is not
 reported. The command mounts the bundled features only with `includeBundled: true`, so
 an app that needs `auth-foundation` for the token feature lists it in `features`.
+
+</details>
+
+<details>
+<summary>All apiDocs options</summary>
 
 `apiDocs` in `kumiko.config.ts` takes:
 
@@ -106,6 +173,11 @@ an app that needs `auth-foundation` for the token feature lists it in `features`
 - `examplesDir` (default `api-examples`), recorded request and response pairs. Record
   them in an integration test with `recordApiExample` from
   `@cosmicdrift/kumiko-testing/api-examples` and `KUMIKO_RECORD_API_EXAMPLES=1`.
+
+</details>
+
+<details>
+<summary>Public webhook events</summary>
 
 A scope's `events` list its public webhook events (exact names, read level suffices): a
 contract from `r.defineWebhookEvent({ name, description, payload, version })` or an entity
@@ -128,7 +200,10 @@ agents, storage keys, fields with restricted read access, or system-written plai
 
 The recipe `samples/recipes/api-docs` shows the whole loop with a committed golden.
 
-## Script standard
+</details>
+
+<details>
+<summary>Required package.json scripts</summary>
 
 `kumiko check scripts` requires these `package.json` scripts: `dev`, `build`,
 `start`, `typecheck`, `lint`, `check`, `test`, `test:unit`, `test:integration`,
@@ -136,3 +211,5 @@ The recipe `samples/recipes/api-docs` shows the whole loop with a committed gold
 `e2e:real`, `screenshots`, `prepare`. `test:verbose`, `test:bunfig`,
 `test:lib-coverage` and `shots` are listed as known extras, everything else as app
 extras.
+
+</details>

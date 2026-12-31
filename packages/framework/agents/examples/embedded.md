@@ -8,6 +8,8 @@ Embedded fields on entities. Structured JSON without the JSON part.
 
 # Invoice style line items example
 
+<!-- show: src/entities/invoice.ts#lines -->
+
 Keep owned, fixed-shape data with its parent entity instead of giving every
 nested value its own aggregate. This recipe covers both a single embedded
 object and an embedded list rendered by a declarative `entityEdit` screen.
@@ -511,6 +513,7 @@ export const invoiceEntity = createEntity({
       reason: "is_business_data",
       searchable: true,
     }),
+    // #region lines
     lines: createEmbeddedListField(
       {
         product: { type: "reference", entity: "product", required: true },
@@ -527,6 +530,7 @@ export const invoiceEntity = createEntity({
         totals: ["amount"],
       },
     ),
+    // #endregion lines
   },
 });
 

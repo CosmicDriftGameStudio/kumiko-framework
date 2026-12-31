@@ -8,18 +8,18 @@ import {
   userOfNewTenant,
   waitFor,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { pubsubOrderFeature } from "../feature";
+import { ordersFeature } from "../feature";
 import { invoicedOrderIds, orderReactionsFeature } from "../reactions";
 
 const customer = userOfNewTenant(["Customer"]);
 const stack = setupTestStackForSuite(() => ({
-  features: [pubsubOrderFeature, orderReactionsFeature],
+  features: [ordersFeature, orderReactionsFeature],
   jobs: { consumerLane: "worker", queueNamePrefix: `cross-feature-events-${generateId()}` },
 }));
 
 async function placeOrder(name: string): Promise<string> {
   const order = { customer: name, product: "Widget" };
-  const type = "pubsub-orders:write:order:place";
+  const type = "orders:write:order:place";
   return (await stack.http.writeOk<{ id: string }>(type, order, customer)).id;
 }
 

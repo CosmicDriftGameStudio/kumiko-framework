@@ -6,22 +6,28 @@ issue: 3309
 
 # Public pages: theme, shell and building blocks
 
-How to build a branded public page (landing, sign-in, wizard, result screen)
-from the framework's building blocks. Start with the two declarative pieces,
-`defineAppTheme` and `createPublicSurface`; the imperative blocks below plug
-into them. Rebuilding any of these blocks in app code is an anti-pattern: the
-framework versions carry the tokens, safe-area handling, accessibility and
-tests.
+Your app can have branded public pages: landing, sign-in, wizard or result screen, built from ready blocks.
 
-Everything below is exported from `@cosmicdrift/kumiko-renderer/web` unless
-noted. The prop types of the primitives live in `@cosmicdrift/kumiko-renderer`.
+```tsx illustration {5,8}
+import { emailPasswordClient, SignupScreen } from "@cosmicdrift/kumiko-bundled-features/auth-email-password/web";
+import { createStaticLocaleResolver } from "@cosmicdrift/kumiko-renderer";
+import { createPublicSurface } from "@cosmicdrift/kumiko-renderer/web";
 
-## Theme with `defineAppTheme`
+createPublicSurface({
+  locale: createStaticLocaleResolver({ locale: "en" }),
+  clientFeatures: [emailPasswordClient()],
+  routes: [{ path: "/signup", component: <SignupScreen loginHref="/login" /> }],
+  fallback: <SignupScreen loginHref="/login" />,
+});
+```
 
-The app declares its brand once as data. The Tailwind plugin turns it into CSS
-variables that beat the framework's palette.
+This is the whole client entry of the page. Visitors see it without login and without your admin navigation. All blocks come from `@cosmicdrift/kumiko-renderer/web` and are web only.
 
-```ts illustration source="samples/recipes/public-pages/src/theme.ts#theme"
+## Set your brand colors
+
+Put this into `theme.ts`, next to your stylesheet:
+
+```ts illustration source="samples/recipes/public-pages/src/theme.ts#theme" {5}
 import { createThemePlugin, defineAppTheme } from "@cosmicdrift/kumiko-renderer/web/theme-plugin";
 
 export const theme = defineAppTheme({
@@ -36,7 +42,7 @@ export const theme = defineAppTheme({
 export default createThemePlugin(theme);
 ```
 
-This is `theme.ts` from `samples/recipes/public-pages`.
+Then load it in `styles.css`:
 
 ```css illustration
 /* styles.css */
@@ -44,6 +50,64 @@ This is `theme.ts` from `samples/recipes/public-pages`.
 @plugin "./theme.ts";
 @source "./src";
 ```
+
+## Add header and footer
+
+`PublicShell` comes in three layouts. `routes` is your list from above, `Logo` your own component.
+
+| Variant | Use for | Extra prop |
+| --- | --- | --- |
+| `marketing` | Landing and info pages, full-width content | `notice` (promo-tinted strip above the header) |
+| `focus` | One task in a narrow column (wizard, form) | `progress` (rendered under the header, e.g. a `StepBar` or `ProgressBar`) |
+| `card` | One centered card on a muted background (sign-in, sign-up, deletion) | none |
+
+```tsx illustration {3,4}
+createPublicSurface({
+  routes,
+  shell: ({ children }) => (
+    <PublicShell variant="card" brand={<Logo />}>
+      {children}
+    </PublicShell>
+  ),
+});
+```
+
+## Pick a block
+
+| I want | Use |
+| --- | --- |
+| Steps of a wizard | `StepBar` |
+| Buttons pinned to the bottom | `StickyActionBar` |
+| Copy or share a text | `CopyButton`, `ShareButton` |
+| Guided photo capture | `PhotoSlots` |
+| An upsell offer | `PromoPanel` |
+| Progress | `ProgressBar` |
+| Sie or Du wording | `formality` |
+
+## Details
+
+<details>
+<summary>Do not rebuild these blocks, and where the prop types live</summary>
+
+`defineAppTheme` and `createPublicSurface`; the imperative blocks below plug
+into them. Rebuilding any of these blocks in app code is an anti-pattern: the
+framework versions carry the tokens, safe-area handling, accessibility and
+tests.
+
+Everything below is exported from `@cosmicdrift/kumiko-renderer/web` unless
+noted. The prop types of the primitives live in `@cosmicdrift/kumiko-renderer`.
+
+</details>
+
+<a id="theme-with-defineapptheme"></a>
+
+<details>
+<summary>Theme options and tokens</summary>
+
+The app declares its brand once as data. The Tailwind plugin turns it into CSS
+variables that beat the framework's palette.
+
+This is `theme.ts` from `samples/recipes/public-pages`.
 
 Source: `packages/server-runtime/src/__tests__/renderer-web-css.integration.test.ts`
 
@@ -60,7 +124,12 @@ Source: `packages/server-runtime/src/__tests__/renderer-web-css.integration.test
 Source: `packages/renderer/src/web/theme-plugin.ts`, tested in
 `packages/renderer/src/web/__tests__/theme-plugin.test.ts`
 
-### Migrating from `@theme` / unlayered `:root`/`.dark`
+</details>
+
+<a id="migrating-from-theme--unlayered-rootdark"></a>
+
+<details>
+<summary>Migrating from @theme or :root and .dark overrides</summary>
 
 The old route (override `@theme` values plus unlayered `:root` and `.dark`
 blocks in the app's `styles.css`) is superseded. `@theme` alone cannot win:
@@ -81,7 +150,12 @@ in two modes by hand.
 5. Check light and dark in the browser; both modes now come from the one
    object.
 
-## Public surface
+</details>
+
+<a id="public-surface"></a>
+
+<details>
+<summary>createPublicSurface: behaviour and options</summary>
 
 `createPublicSurface` mounts a schema-less provider chain (locale, formality,
 primitives, dispatcher, feature providers) and renders one route by exact
@@ -89,34 +163,18 @@ primitives, dispatcher, feature providers) and renders one route by exact
 navigation. Feature `gates` are ignored on purpose; an auth gate would lock the
 public page behind login.
 
-```tsx illustration
-import { emailPasswordClient, SignupScreen } from "@cosmicdrift/kumiko-bundled-features/auth-email-password/web";
-import { createStaticLocaleResolver } from "@cosmicdrift/kumiko-renderer";
-import { createPublicSurface } from "@cosmicdrift/kumiko-renderer/web";
-
-createPublicSurface({
-  locale: createStaticLocaleResolver({ locale: "en" }),
-  clientFeatures: [emailPasswordClient()],
-  routes: [{ path: "/signup", component: <SignupScreen loginHref="/login" /> }],
-  fallback: <SignupScreen loginHref="/login" />,
-});
-```
-
 Source: `packages/renderer/e2e/fixtures/signup-page.tsx`
 
 Options: `routes`, `fallback`, `shell`, `formality`, `clientFeatures`, `locale`,
 `primitives`, `dispatcher`, `rootId`. Pass `shell` to wrap every page in the
 chrome from the next section.
 
-## PublicShell
+</details>
 
-One header and footer for anonymous pages. `variant` picks the layout:
+<a id="publicshell"></a>
 
-| Variant | Use for | Extra prop |
-| --- | --- | --- |
-| `marketing` | Landing and info pages, full-width content | `notice` (promo-tinted strip above the header) |
-| `focus` | One task in a narrow column (wizard, form) | `progress` (rendered under the header, e.g. a `StepBar` or `ProgressBar`) |
-| `card` | One centered card on a muted background (sign-in, sign-up, deletion) | none |
+<details>
+<summary>PublicShell: examples per layout</summary>
 
 ```tsx illustration
 <PublicShell variant="marketing" brand={brand} notice="Kostenlos testen">
@@ -134,25 +192,17 @@ One header and footer for anonymous pages. `variant` picks the layout:
 
 Source: `packages/renderer/src/web/widgets/__tests__/public-shell.test.tsx`
 
-Hook it up through the surface, so each route does not repeat it:
-
-```tsx illustration
-createPublicSurface({
-  routes,
-  shell: ({ children }) => (
-    <PublicShell variant="card" brand={<Logo />}>
-      {children}
-    </PublicShell>
-  ),
-});
-```
-
 Source: option shape from `packages/renderer/src/web/app/create-public-surface.tsx`
 
 Web only: `PublicShell` is a renderer/web widget; there is no native version in
 this repo.
 
-## StepBar with back navigation
+</details>
+
+<a id="stepbar-with-back-navigation"></a>
+
+<details>
+<summary>StepBar with back navigation</summary>
 
 Pass `onStepSelect` and completed steps become buttons that jump back. The
 current and upcoming steps stay plain text, unless `selectableSteps="all"`
@@ -176,7 +226,12 @@ Further props: `doneSteps`, `narrowLayout` (`"label"` or `"steps"`),
 `orientation` (`"horizontal"` or `"vertical"`, with `heading`, `description`,
 `subtitles`). Web only (renderer/web widget).
 
-## StickyActionBar
+</details>
+
+<a id="stickyactionbar"></a>
+
+<details>
+<summary>StickyActionBar and the safe area</summary>
 
 Thumb-reach action row. Below the `sm` breakpoint it is fixed to the bottom
 edge and padded by `env(safe-area-inset-bottom)`, plus a spacer so the last
@@ -198,7 +253,12 @@ Web implementation: `packages/renderer/src/web/primitives/sticky-action-bar.tsx`
 It is an optional entry of `PrimitivesRegistry`, so access it through
 `usePrimitives()` and narrow the `undefined`; the web default registry ships it.
 
-## CopyButton, ShareButton, buildWhatsAppShareUrl
+</details>
+
+<a id="copybutton-sharebutton-buildwhatsappshareurl"></a>
+
+<details>
+<summary>CopyButton, ShareButton, buildWhatsAppShareUrl</summary>
 
 - `CopyButton` writes `text` to the clipboard and flips its label to
   `copiedLabel` for two seconds. If the clipboard is denied (insecure context,
@@ -239,7 +299,12 @@ Clipboard and share sheet are browser APIs implemented in
 `className` is merged on web only (the prop docs say native implementations
 ignore it). This repo has no native implementation of them.
 
-## PhotoSlots
+</details>
+
+<a id="photoslots"></a>
+
+<details>
+<summary>PhotoSlots</summary>
 
 Guided photo capture: one tile per requested shot in a two-column grid, each
 its own camera/gallery picker. The app owns storage: `onUpload(slotId, file)`
@@ -266,7 +331,12 @@ in `packages/renderer/src/web/widgets/__tests__/photo-slots.test.tsx`
 Web only (`<input type="file">`, browser-side resize). `capture` opens the camera
 directly on phones. The first slot spans the full row.
 
-## PromoPanel
+</details>
+
+<a id="promopanel"></a>
+
+<details>
+<summary>PromoPanel</summary>
 
 Offer surface for upsells ("create an account"): own tinted panel (tokens
 `promo`, `promo-foreground`, `promo-accent`, `promo-accent-foreground`) so an
@@ -291,7 +361,12 @@ Optional `PrimitivesRegistry` entry; implementation in
 `packages/renderer/src/web/primitives/promo-panel.tsx`. No native
 implementation in this repo.
 
-## Formality (Sie/Du per locale)
+</details>
+
+<a id="formality-siedu-per-locale"></a>
+
+<details>
+<summary>Formal and informal wording per locale</summary>
 
 `createPublicSurface({ formality })` wraps the surface in `FormalityProvider`.
 Default is `"informal"`. Under `"formal"`, `t()` prefers `<locale>-x-formal`
@@ -323,7 +398,12 @@ entry. Otherwise the framework's formal text wins in formal mode, because the
 formal tier is searched before any plain tier. Locales without an `-x-formal`
 variant fall back to the plain text.
 
-## ProgressBar tone
+</details>
+
+<a id="progressbar-tone"></a>
+
+<details>
+<summary>ProgressBar tones and sizes</summary>
 
 `ProgressBar` takes `value` (0..1, clamped) and `tone`: `"default"` (primary),
 `"success"` (`status-ok`), `"warn"`, `"danger"`. Use `success` for a completed
@@ -337,7 +417,12 @@ Source: props from `packages/renderer/src/web/widgets/progress-bar.tsx`
 
 `size="thin"` gives a quiet 4px inline bar. Web only (renderer/web widget).
 
-## `excludeFields` on generic create/update
+</details>
+
+<a id="excludefields-on-generic-createupdate"></a>
+
+<details>
+<summary>excludeFields: collect only part of an entity on a public page</summary>
 
 When a public or wizard flow collects only part of an entity, the generic
 handlers can drop fields with `excludeFields` (`{ create: [...], update: [...] }`
@@ -347,7 +432,12 @@ payload that still carries the field fails validation. It does not hide or lock
 the field in the UI. On generic edit screens, mark the field read-only as well,
 or users can still edit it there.
 
-## Reference
+</details>
+
+<a id="reference"></a>
+
+<details>
+<summary>All blocks with their main props</summary>
 
 | Block | Purpose | Main props |
 | --- | --- | --- |
@@ -368,3 +458,5 @@ Platform: every block above is implemented in `@cosmicdrift/kumiko-renderer/web`
 only. The prop contracts for `StepBar`, `StickyActionBar`, `CopyButton`,
 `ShareButton` and `PromoPanel` live in `@cosmicdrift/kumiko-renderer`, so a
 native renderer can implement them; none exists in this repo.
+
+</details>

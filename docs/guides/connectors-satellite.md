@@ -6,7 +6,33 @@ evidence: "packages/bundled-features/src/connectors/routes.ts, device-auth.ts, h
 
 # Connectors: a satellite delivers files into the app
 
-Use connectors when a program on a customer's machine (the satellite) has to deliver files into your app without a user login.
+A program on your customer's machine (the satellite) can deliver files into your app without a user login.
+
+```ts illustration source="samples/recipes/connector-satellite/src/server.ts#run" {4}
+await runProdApp({
+  features,
+  envSchema: composeEnvSchema({ features }),
+  extraRoutes: createConnectorRoutes(), // /connectors/v1/..., outside /api
+  fileStorage: { provider: "auto" }, // S3 from env; in memory outside production
+  auth: {}, // your login options; auth mounts config, user and tenant
+  // keep your own KMS and env options
+});
+```
+
+A tenant admin pairs the machine once with a short code. Each new file content then appears in the app once, and you can [react to it](#reacting-to-delivered-files).
+
+**Delivered files are not part of the offsite backup.** The only other copy is on the customer's machine.
+
+This goes into `bin/main.ts`. `features` must include `createConnectorsFeature()` and its required features; copy the imports and the list from [the full server setup](#full-setup).
+
+## Pair a machine and send a file
+
+The [kumiko-satellite program](https://github.com/CosmicDriftGameStudio/kumiko-satellite#readme) does this for you; its README covers download, pairing, autostart and update.
+
+<a id="full-setup"></a>
+
+<details>
+<summary>The full server setup with all required features</summary>
 
 ```ts illustration source="samples/recipes/connector-satellite/src/server.ts"
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
@@ -42,7 +68,10 @@ await runProdApp({
 });
 ```
 
-Then pair a machine and send one file. The [kumiko-satellite program](https://github.com/CosmicDriftGameStudio/kumiko-satellite#readme) does this for you; its README covers download, pairing, autostart and update. By hand:
+</details>
+
+<details>
+<summary>The same flow by hand with curl</summary>
 
 ```bash
 BASE=https://app.example.com/connectors
@@ -64,20 +93,41 @@ curl $BASE/v1/files -H "Authorization: Bearer $TOKEN" \
 
 The upload answers `201 {"id": "...", "duplicate": false}`. A tested version of this flow is [`samples/recipes/connector-satellite`](https://github.com/CosmicDriftGameStudio/kumiko-framework/tree/main/samples/recipes/connector-satellite).
 
-| I want to… | Section |
-| --- | --- |
-| implement pairing in my own satellite | [Pairing](#pairing-oauth-device-flow-rfc-8628) |
-| know the pairing limits | [Flood protection](#protection-against-floods) |
-| know upload headers, answers and quota | [Uploading a file](#uploading-a-file) |
-| process a delivered file | [Reacting to files](#reacting-to-delivered-files) |
-| show the device status | [Heartbeat](#heartbeat) |
-| cut a device off | [Revoking](#revoking) |
-| place the admin screens | [Admin screens](#admin-screens) |
-| search delivered files | [Search](#search-in-the-file-tree) |
+</details>
 
-The sections below are the wire protocol for the satellite's author. All paths are relative to the mount point (default `/connectors`).
+## Process a delivered file
 
-## Pairing (OAuth device flow, RFC 8628)
+A job (work that runs in the background) starts when a file arrives. Register it inside your `defineFeature`, where `r` comes from. `readInboundFile` gives you path and bytes.
+
+```ts illustration {4,6}
+import { INBOUND_ITEM_CREATED_EVENT, readInboundFile } from "@cosmicdrift/kumiko-bundled-features/connectors";
+
+r.job({
+  name: "import-delivered-csv",
+  trigger: { on: INBOUND_ITEM_CREATED_EVENT },
+  handler: async (_payload, ctx) => {
+    const itemId = ctx.triggerEvent?.aggregateId;
+    if (itemId === undefined) return;
+    const file = await readInboundFile(ctx, itemId, { maxBytes: 5 * 1024 * 1024 });
+    if (!file.isSuccess) return; // then: file.data.relativePath, file.data.bytes
+  },
+});
+```
+
+**`readInboundFile` does no role check.** Your handler has to restrict who may call it.
+
+## Cut a device off
+
+A tenant admin revokes the connector with `connectors:write:revoke`. The token stops at once; delivered files stay.
+
+## Details
+
+The first blocks below are the wire protocol for the satellite's author; the rest covers storage, events and admin screens. All paths are relative to the mount point (default `/connectors`).
+
+<a id="pairing-oauth-device-flow-rfc-8628"></a>
+
+<details>
+<summary>Pairing: OAuth device flow (RFC 8628) and token answers</summary>
 
 The satellite uses the fixed client id `kumiko-satellite`. It may send it as a form field or as the user of an HTTP Basic header. Another client id is answered with HTTP 401 `{"error":"invalid_client"}`.
 
@@ -98,7 +148,12 @@ Token endpoint answers, all as HTTP 400 `{"error": ...}` except success:
 
 Success is HTTP 200 `{"access_token":"ksat_...","token_type":"Bearer"}`. There is no `expires_in` and no refresh token: the token stays valid until the admin revokes the connector. It is handed out exactly once; the app keeps only its SHA-256. Every response of the two pairing endpoints carries `Cache-Control: no-store`.
 
-## Protection against floods
+</details>
+
+<a id="protection-against-floods"></a>
+
+<details>
+<summary>Pairing limits and proxy setup</summary>
 
 The client id is public, so the pairing start has three limits; beyond the two open-request limits the endpoint answers HTTP 429 `{"error":"slow_down"}` with `Retry-After: 60` and stores nothing. The per-minute limit answers 429 as well. Every 429 from `/v1/device_authorization` carries `Retry-After` (seconds): wait that long before starting again, do not retry at once.
 
@@ -112,7 +167,12 @@ Override them with the route option `pairingLimits: { startsPerMinute, maxOpenPe
 
 The address is the socket peer unless `KUMIKO_TRUSTED_PROXY_HOPS` is set, so a client cannot spoof it through `X-Forwarded-For`. Behind a reverse proxy set that value; otherwise every satellite shares the proxy address and the per-address limits apply to all of them together.
 
-## Uploading a file
+</details>
+
+<a id="uploading-a-file"></a>
+
+<details>
+<summary>Uploading a file: headers, answers, quota</summary>
 
 `POST /v1/files` with `Authorization: Bearer ksat_...` and the raw file bytes as the body.
 
@@ -134,15 +194,25 @@ Answers:
 - `507 storage_quota_exceeded`: the tenant's connector files together would exceed the quota (5 GiB by default; feature option `maxStoredBytesPerTenant` of `createConnectorsFeature()`). Nothing is stored; free space or raise the option, retrying does not help. Parallel uploads can overshoot the quota by their combined size.
 - `409 retry`: the file was delivered and deleted again while the server processed it, so nothing was stored. Send it again.
 
-### Storage and backup
+</details>
+
+<details>
+<summary>Storage, backup and folders</summary>
+
+**Storage and backup**
 
 The delivered bytes are not part of the offsite backup: their storage keys start with `nobackup/<tenantId>/` (exported as `NO_BACKUP_STORAGE_PREFIX` from `@cosmicdrift/kumiko-framework/files`, so the mirror job can exclude it). The data lives on the customer's machine, and the satellite delivers it again when needed. Destroying the tenant deletes these files and the inbound items with it (mount `files-tenant-data`; `createFileRefFromBytes` and `uploadFileBytesBeforeTransaction` take `backup: false` for any other feature that wants the same).
 
-### Folders
+**Folders**
 
 The path's directory part becomes a folder tree per device: a first upload of `Rechnungen/2026/a.pdf` creates the folders `Rechnungen` and `2026`. A path may have at most 20 folder levels and no segment longer than 255 characters (`422 path_rejected` otherwise). Folder names and file paths are stored encrypted.
 
-## Reacting to delivered files
+</details>
+
+<a id="reacting-to-delivered-files"></a>
+
+<details>
+<summary>Reacting to files: events, moves, copies, errors</summary>
 
 A job in an app feature runs when a file arrives: `trigger: { on: INBOUND_ITEM_CREATED_EVENT }` (`inbound-item.created`). The event carries only the item id (`ctx.triggerEvent.aggregateId`); the job fetches the rest with `readInboundFile`, which works in a job and in a write handler.
 
@@ -170,7 +240,12 @@ Per connector and content there is exactly one item and one visible path. Real c
 
 `readInboundFile` answers `{ isSuccess: false, failure: "not-found" }` for an unknown, deleted or other-tenant item and `"too-large"` when the stored size exceeds `maxBytes` (nothing is read then). A failing file store (no storage for the tenant, a blob that is gone although its reference exists) throws instead, so a job retries it. The helper does no role check: connectors shows delivered files to tenant admins only, so a write handler or query that calls it has to restrict its own access to the roles that may see them. It reads through the caller's tenant, so app code never touches the connector tables or the path encryption itself. The job runs at least once per file; a satellite delivering the same content again is the same item (a new path moves it) and fires no second event. On first start after an upgrade the `merge-duplicate-items` job collapses items that older versions stored once per path: the oldest item of each content stays with the path of the most recently touched one, the others are deleted with their bytes.
 
-## Heartbeat
+</details>
+
+<a id="heartbeat"></a>
+
+<details>
+<summary>Heartbeat: device status and retry signal</summary>
 
 `POST /v1/heartbeat` with the bearer token and a JSON body. Answer `200 {"ok":true,"name":"<connector name>"}`. `name` is the name the admin gave when pairing; a satellite can show it ("Paired as ..."), and if it is missing there is none to show. The connector list shows the version, the last time the device was seen (any upload counts as being seen too) and the sync status.
 
@@ -187,16 +262,26 @@ Per connector and content there is exactly one item and one visible path. Real c
 
 **Retry signal.** An admin can press "Retry" on a connector whose sync failed. The satellite only connects outward, so the server answers the next heartbeat with `{"ok":true,"retry":true,"name":"..."}` and clears the flag in the same step: the following heartbeat answers without `retry`. On `retry` the satellite requeues its failed files. An upload does not consume the signal, only a heartbeat does.
 
-## Revoking
+</details>
 
-A TenantAdmin revokes a connector with `connectors:write:revoke`. Its token stops working at once (`401 invalid_token`), already delivered files stay.
+<a id="revoking"></a>
 
-## Admin screens
+<a id="admin-screens"></a>
+
+<details>
+<summary>The four admin screens and how to place them</summary>
 
 The feature ships four TenantAdmin screens. `connector-files` ("Dateien") shows the delivered files as a folder tree: breadcrumb, folders with file count and size over their whole subtree, the files of the open folder, and storage used against the quota. Row actions delete a file or a folder with everything below it, bytes included (a folder is marked "wird gelöscht" at once and no longer counts against the quota; the `delete-folder-tree` job removes everything below it in batches of 100, however many files). Columns Name, Größe and Eingang sort (folders stay first; Größe and Eingang sort in the database, Name within the page only because the name is encrypted). It is a custom screen: mount `connectorsClient()` from `@cosmicdrift/kumiko-bundled-features/connectors/web` in `clientFeatures`, set the quota once with `createConnectorsFeature({ maxStoredBytesPerTenant })` (upload check and screen read the same value), and place it with `r.nav({ id: "connector-files", label, screen: "connectors:screen:connector-files", parent })`. The other three: `connector-list` (connectors with status, last seen and version, a revoke action), `connector-pair` (enter the code; a code with no open request shows a hint) and `connector-confirm` (reached through the pair screen: request time and IP, a name, Confirm). All three are `dormant`: place the list in your admin area with one `r.nav({ id: "connectors", label, screen: "connectors:screen:connector-list", parent })`.
 
 Without `verificationUri`, the satellite is shown `<origin>/connector-pair`, where origin is the origin of `APP_BASE_URL` if set, else the address the satellite reached. Behind a base path pass the full screen URL as `verificationUri` (an absolute URL; a relative value throws when the routes are mounted). The pair screen fills only `userCode` from the link (`linkPrefillFields`).
 
-## Search in the file tree
+</details>
+
+<a id="search-in-the-file-tree"></a>
+
+<details>
+<summary>Searching the file tree</summary>
 
 File and folder names are encrypted, so `inbound-search` decrypts and scans them on the server: part of a name, ignoring case, at least two characters, in the open folder's subtree (or the whole tree). One search reads at most 20 000 names and returns at most 100 hits; hitting either limit answers `truncated: true` and the screen asks to switch into a folder. A hit opens its folder.
+
+</details>

@@ -21,6 +21,7 @@ const features = [
   createConnectorsFeature(),
 ];
 
+// #region run
 await runProdApp({
   features,
   envSchema: composeEnvSchema({ features }),
@@ -29,3 +30,4 @@ await runProdApp({
   auth: {}, // your login options; auth mounts config, user and tenant
   // keep your own KMS and env options
 });
+// #endregion run

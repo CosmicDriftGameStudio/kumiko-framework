@@ -8,6 +8,8 @@ Tenant-owned secrets with envelope encryption, DEK cache, and KEK rotation.
 
 # Encrypted secrets with key rotation example
 
+<!-- show: src/feature.ts#declare -->
+<!-- show: src/feature.ts#read -->
 Tenant-owned secrets with envelope encryption, DEK cache, and KEK rotation.
 
 ## What it shows
@@ -400,6 +402,7 @@ const chargeWrite = defineWriteHandler({
   }),
   access: { roles: ["TenantAdmin", "User"] },
   handler: async (event, ctx) => {
+    // #region read
     const secrets = requireSecretsContext(
       { secrets: ctx.services.secrets, user: ctx.user },
       "billing:write:charge",
@@ -413,6 +416,7 @@ const chargeWrite = defineWriteHandler({
         hint: `TenantAdmin must first set ${STRIPE_API_KEY} via /api/write/secrets:write:set`,
       });
     }
+    // #endregion read
     // reveal() is the explicit un-brand. Everything that comes out stays
     // plaintext string — we're now responsible for not letting it escape
     // into the response. Fingerprint is the deliberate, audited leak.
@@ -465,6 +469,7 @@ export function createBillingFeature(): FeatureDefinition {
     // list known secrets (label + hint) so tenant-admin doesn't have to
     // guess the key name; rotation / audit work by qualified name. The
     // handle's .name is the QN the registrar built for us.
+    // #region declare
     STRIPE_API_KEY = r.secret({
       name: "stripe.apiKey",
       label: { de: "Stripe API-Schlüssel", en: "Stripe API Key" },
@@ -485,6 +490,7 @@ export function createBillingFeature(): FeatureDefinition {
       label: { de: "Webhook-Signaturschlüssel", en: "Webhook signing key" },
       scope: "tenant",
     });
+    // #endregion declare
     r.writeHandler(chargeWrite);
     r.writeHandler(webhookSendTestWrite);
     r.screen({

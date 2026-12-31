@@ -29,11 +29,13 @@ export const opsFeature = defineFeature("ops", (r) => {
       }),
       access: { roles: ["Admin"] },
       handler: async (event, ctx) => {
+        // #region notify
         const notify = ctx.notify as NotifyFn;
         await notify(OPS_ANNOUNCEMENT_TYPE, {
           route: { slack: event.payload.connection },
           data: { title: event.payload.title, body: event.payload.body },
         });
+        // #endregion notify
         return { isSuccess: true, data: { announced: true } };
       },
     }),

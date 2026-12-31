@@ -90,7 +90,7 @@ import type { SourceLocation } from "./source-location.ts";
 // generates them as pure data. Round-trip without code spans.
 // =============================================================================
 
-// `r.entity(name, definition)` — declares an event-sourced entity: field
+// `r.entity(entity)` — declares an event-sourced entity: field
 // schema plus search/sort and PII metadata as one declarative object. The
 // framework derives the aggregate table, CRUD events, and the read-side
 // projection from it at boot. Fully static — the Designer renders it as a
@@ -114,7 +114,7 @@ export type EntityPattern = {
   readonly overridesName?: true;
 };
 
-// `r.relation(entity, relationName, definition)` — attaches a named
+// `r.relation({ entity, name, type, target, ... })` — attaches a named
 // relationship to an entity: `belongsTo`, `hasMany`, or `manyToMany`
 // (discriminated by `type`). Each variant carries the target entity plus
 // its own extras: foreign key or join table, cascade behaviour (`onDelete`
@@ -171,7 +171,7 @@ export type TranslationsPattern = {
   readonly keys: TranslationKeys;
 };
 
-// `r.requires(...featureNames)` — hard dependency on other features; boot
+// `r.requires({ features })` — hard dependency on other features; boot
 // fails when one is missing from the app composition. Callable-plus-
 // namespace: `r.requires.projection(table)` allow-lists a read-side table
 // for pipeline-step writes, `r.requires.step(kind)` opts into Tier-2 step
@@ -182,7 +182,7 @@ export type RequiresPattern = {
   readonly featureNames: readonly string[];
 };
 
-// `r.optionalRequires(...featureNames)` — soft dependency: the feature
+// `r.optionalRequires({ features })` — soft dependency: the feature
 // integrates with the named features when they are mounted but boots fine
 // without them. For cross-cutting integrations (audit, notifications) that
 // degrade gracefully.
@@ -233,7 +233,7 @@ export type UiHintsPattern = {
   readonly source: SourceLocation;
 };
 
-// `r.metric(shortName, options)` — declares a metric under its short name
+// `r.metric({ name, type, ... })` — declares a metric under its short name
 // (without the `kumiko_<feature>_` prefix; the framework qualifies it at
 // boot and validates snake_case + type suffix). Runtime usage:
 // `ctx.obs.metrics.inc("created_total", { status: "new" })`.
@@ -244,7 +244,7 @@ export type MetricPattern = {
   readonly options: MetricOptions;
 };
 
-// `r.secret(shortName, options)` — declares a tenant-scoped secret key,
+// `r.secret({ name, ... })` — declares a tenant-scoped secret key,
 // qualified to `<feature>:secret:<kebab-short>` via the QN helper. Returns a
 // typed handle for `ctx.services.secrets.get`, so feature code never retypes the
 // qualified string — same ergonomics as `r.config` handles.
@@ -255,7 +255,7 @@ export type SecretPattern = {
   readonly options: SecretOptions;
 };
 
-// `r.secretNamespace(shortName, options)` declares a family of tenant-scoped
+// `r.secretNamespace({ name, ... })` declares a family of tenant-scoped
 // secret keys whose suffix is chosen at runtime. A `nameSchema` (Zod
 // expression) or an identifier as options is kept as a raw-ref sentinel and
 // re-emitted verbatim by the renderer.
@@ -266,7 +266,7 @@ export type SecretNamespacePattern = {
   readonly options: SecretNamespaceOptions;
 };
 
-// `r.claimKey(shortName, { type })` — declares a session-claim key,
+// `r.claimKey({ name, type })` — declares a session-claim key,
 // qualified to `<feature>:<shortName>` (no kebab conversion — it would
 // break the claim round-trip), and returns a typed handle for
 // `readClaim(user, handle)`. Declaring keys also enables typo-drift
@@ -279,7 +279,7 @@ export type ClaimKeyPattern = {
   readonly claimType: ClaimKeyType;
 };
 
-// `r.referenceData(entity, rows, options?)` — declares static lookup rows
+// `r.referenceData({ entity, data, upsertKey? })` — declares static lookup rows
 // for an entity, upserted by `seedReferenceData` (the app or dev-server
 // calls it at boot — not the framework itself): insert or update by
 // `upsertKey` — which defaults to the first field of the first row, so
@@ -293,7 +293,7 @@ export type ReferenceDataPattern = {
   readonly upsertKey?: string;
 };
 
-// `r.readsConfig(...qualifiedKeys)` — declares that this feature reads
+// `r.readsConfig({ keys })` — declares that this feature reads
 // config keys owned by other features, in dot notation
 // (`featureName.shortKey`). Boot-validation throws when a declared key does
 // not exist anywhere. Purely declarative beyond that boot-time safety net —
@@ -458,7 +458,7 @@ export type StreamHandlerPattern = {
   readonly escapeHatch?: EscapeHatchDeclaration | RawRefSentinel;
 };
 
-// `r.hook(type, target, fn, options?)` — attaches a lifecycle hook
+// `r.hook({ type, target, handler, phase? })` — attaches a lifecycle hook
 // (`validation`, `preSave`, `postSave`, `preDelete`, `postDelete`,
 // `postQuery`) to one or more target handlers, or — for
 // postSave/preDelete/postDelete/postQuery — to `{ allOf: entityRef }`
@@ -479,7 +479,7 @@ export type HookPattern = {
   readonly escapeHatch?: EscapeHatchDeclaration | RawRefSentinel;
 };
 
-// `r.job(name, options, handler)` — registers a background job, qualified
+// `r.job({ name, trigger, handler, ... })` — registers a background job, qualified
 // to `<feature>:job:<short>` and executed on a BullMQ queue outside the
 // request pipeline. `trigger` is `{ on: handlerRef(s) }` (fires after the
 // handler commits), `{ cron: "..." }`, `{ maintenance: true }` (the app's daily
@@ -497,7 +497,7 @@ export type JobPattern = {
   readonly handlerBody: SourceLocation;
 };
 
-// `r.notification(name, definition)` — declarative notification template,
+// `r.notification({ name, ... })` — declarative notification template,
 // qualified to `<feature>:notify:<short>`. At registry build it becomes an
 // after-commit postSave hook on the trigger handler that calls
 // `ctx.notify(name, { to, data })`: `recipient` picks userId(s), a tenant

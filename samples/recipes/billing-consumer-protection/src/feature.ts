@@ -26,6 +26,7 @@ export const billingFeature = createBillingFoundationFeature({
     cancelPath: "/billing-plans",
   },
   consumerProtection: {
+    // #region basics
     termsTextBlock: "billing-terms",
     vatNote: { de: "Preise inkl. USt.", en: "Prices include VAT." },
     operatorEmail: "billing@example.com",
@@ -34,6 +35,7 @@ export const billingFeature = createBillingFoundationFeature({
       withdrawal: "/legal/withdrawal",
       privacy: "/legal/privacy",
     },
+    // #endregion basics
     // #region provider-texts
     providerTexts: {
       paddle: {

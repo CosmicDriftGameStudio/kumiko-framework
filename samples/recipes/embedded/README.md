@@ -1,5 +1,7 @@
 # Invoice style line items example
 
+<!-- show: src/entities/invoice.ts#lines -->
+
 Keep owned, fixed-shape data with its parent entity instead of giving every
 nested value its own aggregate. This recipe covers both a single embedded
 object and an embedded list rendered by a declarative `entityEdit` screen.

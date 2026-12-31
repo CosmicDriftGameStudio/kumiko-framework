@@ -2,7 +2,9 @@
 import { createReadinessFeature } from "@cosmicdrift/kumiko-bundled-features/readiness";
 import { defineFeature, ProbeFailure } from "@cosmicdrift/kumiko-framework/engine";
 
+// #region screen
 export const readinessFeature = createReadinessFeature({ nav: { order: 90 } });
+// #endregion screen
 
 export const createExchangeRatesFeature = (ping: () => Promise<boolean>) =>
   defineFeature("exchange-rates", (r) => {
@@ -14,6 +16,7 @@ export const createExchangeRatesFeature = (ping: () => Promise<boolean>) =>
         "exchange-rates.probe.down": { en: "The service does not answer" },
       },
     });
+    // #region probe
     r.probe({
       name: "rate-service",
       scope: "tenant",
@@ -25,5 +28,6 @@ export const createExchangeRatesFeature = (ping: () => Promise<boolean>) =>
         return { status: "ok", message: { key: "exchange-rates.probe.up" } };
       },
     });
+    // #endregion probe
   });
 // #endregion mount

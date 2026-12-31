@@ -8,6 +8,9 @@ Passwordless login by mailed code plus passkeys, and createEmailLoginCodeStore f
 
 # Passkey and email code login example
 
+<!-- show: src/login-methods.ts#methods -->
+<!-- show: src/login-methods.ts#passkey -->
+
 **I want to choose how users sign in: a passwordless code by mail, a passkey, or both, and reuse the code building block for my own confirmation flow.**
 
 ## What this shows
@@ -682,17 +685,21 @@ import { createAuthPasskeyFeature } from "@cosmicdrift/kumiko-bundled-features/a
 const secondFactor = createAuthMfaFeature({ issuer: "Example", factors: ["totp"] });
 
 export const loginFeatures = [
+  // #region methods
   createAuthEmailPasswordFeature({
     loginMethods: ["password", "code"],
     loginCode: { appUrl: "https://app.example.eu/login" }, // optional: link next to the code
     mfaStatusChecker: mfaStatusCheckerFromFeature(secondFactor), // asks for the second factor at login
   }),
+  // #endregion methods
   secondFactor,
+  // #region passkey
   createAuthPasskeyFeature({
     rpId: "app.example.eu",
     rpName: "Example",
     origins: ["https://app.example.eu"],
     mfaVerifier: mfaVerifierFromFeature(secondFactor), // and before a passkey is added
   }),
+  // #endregion passkey
 ];
 ```

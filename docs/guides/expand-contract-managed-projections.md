@@ -5,11 +5,56 @@ verified: 2026-12-30
 
 # Expand/Contract for managed-projection changes
 
+Rename or drop a column of an entity table in two releases, so the rebuild cannot break and the first release never shows empty lists.
+
+For a small or empty table without rolling deploys you do not need this: the generated `DROP+CREATE` and rebuild is simpler.
+
+Never write the column directly with SQL: the next rebuild wipes it. The example renames `title` to `subject` on a `ticket`.
+
+## 1. Release N: add the new field
+
+Add `subject` as **nullable**. In the definition of the `ticket` entity (your record type), raise `eventVersion` and copy the old value:
+
+```ts illustration {6,7}
+eventVersion: 2,
+eventMigrations: [
+  {
+    fromVersion: 1,
+    toVersion: 2,
+    transform: (fields) =>
+      fields["title"] === undefined ? fields : { ...fields, subject: fields["title"] },
+  },
+],
+```
+
+A `preSave` hook (your function, run before each save) copies the value on every create and update. Screens keep using `title`. Generate and apply the migration as usual.
+
+`pii` and `encrypted` fields cannot be copied like this: add a new field and re-encrypt with a write handler.
+
+## 2. Check before the next release
+
+When every instance runs release N, rebuild the projection:
+
+```bash
+bun kumiko project rebuild tickets:projection:ticket-entity
+```
+
+Then look for `NULL` in `subject`. Do not continue while there are any.
+
+## 3. Release N+1: remove the old field
+
+Remove `title` and the hook and make `subject` required. Keep `eventVersion` and the copy step, because old events still hold `title`.
+
+The table is recreated and lists stay empty until the rebuild ends, so pick a quiet hour, or leave the field nullable and skip this release.
+
+## Details
+
+<details>
+<summary>When the generator recreates a table and why that is risky</summary>
+
 How to make a destructive change to a managed (`r.entity`/`r.projection`)
 table across two releases instead of one, when a same-release `DROP+CREATE`
 is a risk you want to avoid.
-
-## When this applies
 
 `migrate-generator` classifies a managed-table change as **in-place-unsafe**
 (`managedChangeRequiresRecreate`) for: a dropped column, a new `NOT NULL`
@@ -36,11 +81,12 @@ skip N+1.
 For a small or empty projection without rolling-deploy traffic, the
 `DROP+CREATE` + rebuild the generator already does is simpler. Skip this guide.
 
-### Where the rebuild runs
+</details>
+
+<details>
+<summary>Running the rebuild locally and why SQL backfill does not work</summary>
 
 In production the deploy step runs `schema apply` through your app's `bin/kumiko.ts`, which knows your features, so it rebuilds the tables right there. `bunx kumiko-schema apply` on your machine does not know them: it applies the SQL and only queues the rebuild, so the table stays empty. Run the queued rebuild locally with `bun bin/kumiko.ts schema apply`.
-
-## Managed projections are not a relational table
 
 The classic Expand/Contract recipe (add nullable column, `UPDATE`-backfill
 with SQL, flip `NOT NULL`) assumes you can backfill with a direct write.
@@ -50,11 +96,10 @@ what the *events* carry (see [entity write patterns](../reference/entity-write-p
 direct-write-vs-rebuild failure mode). The backfill has to happen in event
 terms, not in table terms.
 
-## The pattern
+</details>
 
-The example renames `title` to `subject` on a `ticket` entity.
-
-### Release N — Expand
+<details>
+<summary>Release N: full feature code</summary>
 
 Add `subject` as **nullable** next to `title`. This is in place (`ADD COLUMN`, no
 recreate, no rebuild). Raise `eventVersion` and add a step that copies the old
@@ -111,17 +156,16 @@ this release. Generate and apply the migration as usual.
 cannot be derived from the event, write it with real `update()` calls. Never write
 the column directly.
 
-### Verify before N+1
+</details>
+
+<details>
+<summary>Other ways to rebuild the projection</summary>
 
 When every instance runs release N, rebuild the projection. Rows from before the
 release get `subject` this way. The rebuild fills a second table and swaps it in,
 so lists stay filled. The projection of an entity table is named
-`<feature>:projection:<entity>-entity`. Run this in the app directory with the
-app's environment and `DATABASE_URL`:
-
-```bash
-bun kumiko project rebuild tickets:projection:ticket-entity
-```
+`<feature>:projection:<entity>-entity`. Run the rebuild command from above in
+the app directory with the app's environment and `DATABASE_URL`.
 
 In a running app with the `jobs` feature, a `SystemAdmin` can instead call the
 write handler `jobs:write:trigger`:
@@ -135,10 +179,10 @@ from `@cosmicdrift/kumiko-framework/migrations` does the same. It starts that jo
 when `jobs` is mounted and you pass `jobRunner`, and rebuilds right away
 otherwise.
 
-Then query the table for `NULL` in `subject`. Do not continue while there are
-any.
+</details>
 
-### Release N+1 — Contract
+<details>
+<summary>Release N+1: full entity code and the generator checks</summary>
 
 Remove `title` and the hook, make `subject` required, and use `subject` in your
 handlers and screens. Keep `eventVersion` and the step: old events still hold
@@ -171,9 +215,17 @@ rebuild, as described under "When this applies".
 
 `kumiko-schema generate` refuses a single diff that drops and adds columns on an entity table while the entity's `eventVersion` is not higher than in the last `snapshot.json`: a rebuild skips payload keys that are no longer fields, so a rename without an `eventMigrations` step would lose every historical value. Do the rename in one release by raising `eventVersion` with a step that maps the old field to the new one, or split it as above. An unrelated drop and add go into two migrations. A pure drop is accepted, because the values stay in the events.
 
+</details>
+
+<details>
+<summary>Renaming personal data fields</summary>
+
 A rename of a pii field must not happen in a migration, because the ciphertext is bound to the field name and a migration cannot re-seal it: every old value would become unreadable. The boot checks only the declarative form of `r.defineEvent` migrations (`rename: { old: "new" }` naming a `piiFields` entry is a boot error). The `eventMigrations` of an entity are plain functions, so nothing checks them: there it is a rule for you. A step must pass `pii` and `encrypted` fields through under the same key and never rename or derive from them. To change a pii field, add a new pii field and let a write handler or data job re-encrypt the value into it.
 
-## Scope limit
+</details>
+
+<details>
+<summary>Values the events never recorded</summary>
 
 If the value genuinely cannot be derived or backfilled from the event
 stream — the events never recorded it and there's no legitimate way to
@@ -182,9 +234,14 @@ schema-migration problem. Expand/Contract doesn't solve that; you need a
 real backfill source (an external system, a manual data entry pass) before
 any of this applies.
 
-## Unmanaged tables
+</details>
+
+<details>
+<summary>Unmanaged tables</summary>
 
 `r.storeTable` tables are real, non-derived data — the generator never
 recreates them, and the standard relational Expand/Contract (`ADD COLUMN`
 nullable → SQL `UPDATE` backfill → `SET NOT NULL`) applies as-is. No event
 concerns.
+
+</details>

@@ -6,9 +6,66 @@ evidence: "kumiko-framework#3468 (consent gate, consent and cancel dialogs, term
 
 # Billing consumer protection: consent, cancel and termination
 
+If you sell to consumers in the EU, your checkout can record consent, and customers can cancel or terminate.
+
+Turn it on with the `consumerProtection` option of `createBillingFoundationFeature` (your billing setup). Inside it you set your terms, mail address and legal pages:
+
+```ts illustration source="samples/recipes/billing-consumer-protection/src/feature.ts#basics" {1}
+termsTextBlock: "billing-terms",
+vatNote: { de: "Preise inkl. USt.", en: "Prices include VAT." },
+operatorEmail: "billing@example.com",
+legalLinks: {
+  terms: "/legal/terms",
+  withdrawal: "/legal/withdrawal",
+  privacy: "/legal/privacy",
+},
+```
+
+Buyers then tick two consent boxes before checkout and get a contract confirmation mail. Logged-in admins get a cancel dialog, and there are public termination pages. The option requires `baseUrl` and the features `template-resolver`, `delivery`, `user` and `tenant`.
+
+## Show the dialogs
+
+Mount `BillingPlansPanel` from `@cosmicdrift/kumiko-bundled-features/billing-foundation/web`. It shows the consent and cancel dialogs itself.
+
+## Add the public termination pages
+
+In the options of `runProdApp`, add the second route. Both functions come from `@cosmicdrift/kumiko-bundled-features/billing-foundation`:
+
+```ts illustration
+extraRoutes: [createSubscriptionWebhookRoute(), ...createContractTerminationRoutes()],
+```
+
+They live at `/legal/kuendigen` (German) and `/legal/cancel` (English) and work without JavaScript.
+
+## Sell through Paddle
+
+A merchant of record such as Paddle is the contract partner. Say so with `providerTexts`:
+
+```ts illustration source="samples/recipes/billing-consumer-protection/src/feature.ts#provider-texts"
+providerTexts: {
+  paddle: {
+    checkoutNote: {
+      de: "Vertragspartner ist Paddle.",
+      en: "Your contract partner is Paddle.",
+    },
+    vatNote: { de: "Paddle weist die Umsatzsteuer aus.", en: "Paddle charges the VAT." },
+  },
+},
+```
+
+## Details
+
+<details>
+<summary>What the option does without and with it</summary>
+
 `createBillingFoundationFeature` has an optional `consumerProtection` option for apps that sell to consumers in the EU. It adds a recorded consent before checkout, a contract confirmation mail, a cancel dialog for logged-in admins and public termination pages. Without the option none of this exists and billing behaves as before. The option requires `baseUrl` and the features `template-resolver`, `delivery`, `user` and `tenant`.
 
-## Options
+</details>
+
+<a id="options"></a>
+
+<details>
+<summary>All options of consumerProtection</summary>
 
 `ConsumerProtectionOptions`:
 
@@ -23,21 +80,14 @@ evidence: "kumiko-framework#3468 (consent gate, consent and cancel dialogs, term
 
 Locales other than `de` and `en` resolve to English.
 
-### Texts per provider
+</details>
 
-A merchant of record such as Paddle sells to the customer in its own name. The contract partner, the invoice and the VAT then come from the provider, and the customer has to read that before ordering. `providerTexts` sets this per provider name:
+<a id="texts-per-provider"></a>
 
-```ts illustration source="samples/recipes/billing-consumer-protection/src/feature.ts#provider-texts"
-providerTexts: {
-  paddle: {
-    checkoutNote: {
-      de: "Vertragspartner ist Paddle.",
-      en: "Your contract partner is Paddle.",
-    },
-    vatNote: { de: "Paddle weist die Umsatzsteuer aus.", en: "Paddle charges the VAT." },
-  },
-},
-```
+<details>
+<summary>Texts per provider and Paddle catalog settings</summary>
+
+A merchant of record such as Paddle sells to the customer in its own name. The contract partner, the invoice and the VAT then come from the provider, and the customer has to read that before ordering. `providerTexts` sets this per provider name, as shown above.
 
 In the Paddle catalog, create subscription prices with quantity minimum and maximum both 1. For one-off packs, set the quantity limits on purpose: the payment event carries `quantity`, and the app has to multiply the credits it grants by it. The Default Payment Link in the Paddle dashboard must point to `<APP_BASE_URL>/billing/paddle-checkout`.
 
@@ -46,7 +96,12 @@ In the Paddle catalog, create subscription prices with quantity minimum and maxi
 
 Each text needs `de` and `en`. A provider without an entry uses the global texts.
 
-## Consent before checkout
+</details>
+
+<a id="consent-before-checkout"></a>
+
+<details>
+<summary>Consent before checkout: payload, error codes, records, plan switch</summary>
 
 `start-plan-checkout` and `create-checkout-session` require a `consent` payload (`earlyPerformanceRequested`, `withdrawalLossAcknowledged`, `consentTextVersion`, `locale`) and reject unknown fields. The gate runs after the provider, price and subscription checks and before the provider call:
 
@@ -60,7 +115,12 @@ After the provider accepted the checkout, the handler appends `checkout-consent-
 
 A plan switch is a new agreement too. Providers with a hosted switch page (Stripe) collect it there. Providers that switch through the API (Paddle) get a confirmation in the app instead: `plan-switch-preview` returns what is due now, the tax, any credit and the new recurring price, and `switch-plan` then takes the same `consent` payload as a checkout and runs the same gate before it calls the provider. The confirmation mail follows once the provider's webhook reports the switch.
 
-## `BillingPlansPanel` dialogs
+</details>
+
+<a id="billingplanspanel-dialogs"></a>
+
+<details>
+<summary>The three dialogs in detail</summary>
 
 `BillingPlansPanel` from `@cosmicdrift/kumiko-bundled-features/billing-foundation/web` shows both dialogs itself when `billing-plans` returns `consumerProtection`. An app mounts the panel and gets them.
 
@@ -68,7 +128,12 @@ A plan switch is a new agreement too. Providers with a hosted switch page (Strip
 - `PlanSwitchConfirmDialog` opens when an existing subscriber switches plans at a provider without a hosted switch page. It shows the old and the new plan, the amount due now with its tax, a credit if there is one, the new recurring price and the same two checkboxes. The switch button stays disabled until both are ticked.
 - The cancel-contract dialog opens from a button for users who may manage billing, and is hidden once a cancellation is scheduled. It has three steps: choose withdrawal or termination, choose ordinary or extraordinary (a reason is required for extraordinary), then confirm. The receipt shows the request id, the time received and the effective date.
 
-## Several providers
+</details>
+
+<a id="several-providers"></a>
+
+<details>
+<summary>Several providers: webhooks, choice at checkout, existing subscriptions</summary>
 
 An app can mount more than one subscription provider, for example `subscription-stripe` and `subscription-paddle`, or set both under `billing` in `runProdApp`. Every provider that exposes `priceToTier` serves the catalog, unless `catalog.providerName` pins one.
 
@@ -77,20 +142,26 @@ An app can mount more than one subscription provider, for example `subscription-
 - With more than one offered provider the customer first picks a plan as before. The order dialog then shows one card per provider with its name and `checkoutNote`, and the price on each card when the prices differ. If a plan costs different amounts per provider, its plan card shows the lowest one with "from". `start-plan-checkout` then needs `providerName` and rejects a provider that is not offered. With one offered provider nothing changes for the customer.
 - An existing subscription stays with the provider stored on it. Its prices, plan switch, portal, cancellation and sync all go to that provider, also after a second provider is switched on. A switch never moves a subscription to another provider. To change providers the customer cancels and orders again.
 
-## Terminating a contract
+</details>
+
+<a id="terminating-a-contract"></a>
+
+<details>
+<summary>How a termination is recorded and mailed</summary>
 
 Two write handlers record a termination, and both end in a receipt mail to the declarant plus an operator notice for withdrawals and extraordinary terminations.
 
 - `terminate-contract` (logged-in admin, same roles as purchase): the dialog's handler. Termination cancels at period end, withdrawal cancels immediately. The receipt goes to the caller's email.
 - `request-contract-termination` (anonymous, rate limited): used by the public pages. It finds the contract by the declarant's email and answers every outcome the same, so the response does not show whether the email belongs to a customer. A matched request appends `contract-termination-declared`, and the job `cancel-on-public-termination-declared` then asks the provider for `cancel_at_period_end` and appends `contract-termination-requested`. A public withdrawal makes no provider call. In tests, wait for the job with `drainJobs`.
 
-## Public pages
+</details>
+
+<a id="public-pages"></a>
+
+<details>
+<summary>Public pages: paths, layout, form fields, tenant handling</summary>
 
 `createContractTerminationRoutes(options?)` returns the anonymous routes for the German page (`/legal/kuendigen`) and the English page (`/legal/cancel`). The flow is form, review, confirm, without JavaScript. Pass them in `extraRoutes`.
-
-```ts illustration
-extraRoutes: [createSubscriptionWebhookRoute(), ...createContractTerminationRoutes()],
-```
 
 - `paths` overrides the path per locale.
 - `wrapLayout` puts the app layout around every page (form, review, result, 429, error). It gets the HTML body and `alternates`, a locale-to-path map for a language switch built from plain links. The headers stay with the framework: the CSP has `script-src 'none'` and `frame-ancestors 'none'`, so a layout must work without JavaScript. The body sits in `<div data-kumiko-page="contract-termination" data-kumiko-page-step="...">` with `data-kumiko-*` hooks. `data-kumiko-page-step` is one of `form`, `review`, `result`, `rate-limited`, `revoke-confirm` or `revoke-result`, so a layout can show something on some steps only without matching page text.
@@ -99,3 +170,5 @@ extraRoutes: [createSubscriptionWebhookRoute(), ...createContractTerminationRout
 - The confirm POST re-enters `/api/write` and forwards `Host`, `X-Forwarded-Host`, `X-Forwarded-Proto`, `X-Tenant` and the `kumiko_tenant` cookie, so a host-based `tenantResolver` finds the same tenant. The session cookie, `Authorization` and `X-Forwarded-For` are not forwarded.
 
 With `terminationScope: "platform"` the handler also runs on a host that resolves no tenant (a platform apex). It records on the matched tenant's subscription stream.
+
+</details>

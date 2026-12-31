@@ -20,6 +20,7 @@ export const invoiceEntity = createEntity({
       reason: "is_business_data",
       searchable: true,
     }),
+    // #region lines
     lines: createEmbeddedListField(
       {
         product: { type: "reference", entity: "product", required: true },
@@ -36,6 +37,7 @@ export const invoiceEntity = createEntity({
         totals: ["amount"],
       },
     ),
+    // #endregion lines
   },
 });
 

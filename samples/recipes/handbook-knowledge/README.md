@@ -1,5 +1,7 @@
 # Handbook knowledge
 
+<!-- show: src/feature.ts#mount -->
+
 Serves the app's handbook to the AI assistant. `kumiko handbuch knowledge` exports
 the pages per locale as JSON; the `handbook-knowledge` bundled feature mounts them
 as two query tools, so the assistant can answer how-do-I questions from the real

@@ -14,9 +14,11 @@ export const employeeEntity = createEntity({
   fields: {
     name: createTextField({ personal: { of: "id" }, find: "none", required: true }),
     email: createTextField({ personal: { of: "id" }, find: "none", required: true }),
+    // #region salary
     salary: createNumberField({
       access: { read: ["Admin", "Accounting"], write: ["Admin"] },
     }),
+    // #endregion salary
     internalNotes: createTextField({
       personal: { of: "id" },
       find: "none",

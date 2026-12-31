@@ -8,6 +8,8 @@ The system check screen plus an own live probe registered with r.probe.
 
 # Health check for outside services example
 
+<!-- show: src/feature.ts#probe -->
+
 Mounts the system check screen and adds one live probe with `r.probe`. Use it
 when an admin needs to know whether an outside service works right now, not only
 whether its settings are filled in.
@@ -94,7 +96,9 @@ describe("system check recipe", () => {
 import { createReadinessFeature } from "@cosmicdrift/kumiko-bundled-features/readiness";
 import { defineFeature, ProbeFailure } from "@cosmicdrift/kumiko-framework/engine";
 
+// #region screen
 export const readinessFeature = createReadinessFeature({ nav: { order: 90 } });
+// #endregion screen
 
 export const createExchangeRatesFeature = (ping: () => Promise<boolean>) =>
   defineFeature("exchange-rates", (r) => {
@@ -106,6 +110,7 @@ export const createExchangeRatesFeature = (ping: () => Promise<boolean>) =>
         "exchange-rates.probe.down": { en: "The service does not answer" },
       },
     });
+    // #region probe
     r.probe({
       name: "rate-service",
       scope: "tenant",
@@ -117,6 +122,7 @@ export const createExchangeRatesFeature = (ping: () => Promise<boolean>) =>
         return { status: "ok", message: { key: "exchange-rates.probe.up" } };
       },
     });
+    // #endregion probe
   });
 // #endregion mount
 ```

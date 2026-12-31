@@ -1,34 +1,107 @@
 ---
 status: reference
-verified: 2026-11-17
-evidence: "packages/framework/src/db/tenant-db-system-db.ts, packages/framework/src/engine/define-handler.ts, packages/types/src/handlers.ts, packages/types/src/handler-context-facets.ts, packages/types/src/handler-context-services.ts, packages/types/src/config.ts"
+verified: 2026-12-31
+evidence: "packages/framework/src/db/tenant-db-system-db.ts, packages/framework/src/engine/define-handler.ts, packages/types/src/handlers.ts, packages/types/src/handler-context-facets.ts, packages/types/src/handler-context-services.ts, packages/types/src/config.ts, packages/framework/src/engine/event-helpers.ts"
 ---
 
-# Handler context and embedded fields
+# What a handler can do with ctx
 
-A write handler has two boundaries to keep explicit: what belongs to the
-handler's transaction, and what belongs to shared infrastructure. Embedded
-fields add a third boundary in the UI: structured values must never be
-silently coerced into text.
+A handler is your server function for one action, such as saving a record. Its second argument, `ctx`, gives it data, events, other handlers, files, secrets and jobs.
 
-## What `ctx` carries
+```ts illustration {8}
+// src/features/hello/feature.ts
+import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
+import { z } from "zod";
 
-Since 0.390.0 the handler context groups its members by purpose. Data access
-and the caller sit at the top level; everything else lives in a namespace:
-
-```mermaid
-flowchart LR
-  ctx((ctx))
-  ctx --> data["db · systemDb · crossTenantReads"]
-  ctx --> who["user · locale · tz · hasFeature"]
-  ctx --> events["events"]
-  ctx --> dispatch["dispatch"]
-  ctx --> lifecycle["lifecycle"]
-  ctx --> obs["obs"]
-  ctx --> services["services"]
-  ctx --> tenants["tenants"]
-  ctx --> auth["auth"]
+export const helloFeature = defineFeature("hello", (r) => {
+  r.writeHandler({
+    name: "greet", schema: z.object({ name: z.string() }), access: { roles: ["TenantAdmin"] },
+    handler: async (event, ctx) => ({ isSuccess: true, data: { text: `Hello ${event.payload.name}`, language: ctx.locale } }),
+  });
+});
 ```
+
+In `src/run-config.ts`, import `helloFeature` from `./features/hello/feature` and add it to `APP_FEATURES`. Now [call it from the terminal](#call-it-from-the-terminal), or from a screen.
+
+| I want to | Write |
+| --- | --- |
+| read rows of the current tenant (one customer's data) | `ctx.db.selectMany(table, { id })` |
+| know who is calling, their language and today's date | `ctx.user.id`, `ctx.locale`, `ctx.tz.today()` |
+| record an event (a saved fact, such as "invoice paid") | [`emitEvent(ctx, myEvent, …)`](#record-an-event) |
+| call another handler | `ctx.dispatch.write("crm:write:customer:create", row)` |
+| do something once the data is saved | `ctx.lifecycle.afterCommit?.(async () => sendMail())` |
+| log something | `ctx.obs.log.info("done", { id })` |
+| use files, secrets, jobs or Redis | `ctx.services.files`, `.secrets`, `.jobRunner`, `.redis` |
+
+If the handler fails, everything it wrote through `ctx.db` is undone.
+
+## Call a slow external service
+
+Call it in `beforeTransaction`. The database connection is free while you wait, and the result arrives in the handler as `event.prepared`.
+
+```ts illustration {5}
+defineWriteHandler({
+  name: "generate",
+  schema,
+  access,
+  beforeTransaction: (event, ctx) =>
+    renderPdfBeforeTransaction(ctx, { slug: "invoice", locale: "de", variables: { number: event.payload.number } }),
+  handler: (event, ctx) => storeRenderedPdf(ctx, event.prepared),
+});
+```
+
+`schema` is the shape of your own input, here an invoice `number`; `access` is the same as in the first example. The [PDF example](/en/samples/recipes-pdf-audit-export/) uses this in full. The two PDF functions come from `@cosmicdrift/kumiko-bundled-features/renderer-puppeteer-client`; your app needs that feature.
+
+## Import many rows
+
+With `transaction: "perCommand"` each call saves on its own. If row 50 fails, rows 1 to 49 stay saved. `schema` is again the shape of your own input, here a list of `rows`.
+
+```ts illustration {5}
+defineWriteHandler({
+  name: "import-all",
+  schema,
+  access,
+  transaction: "perCommand",
+  handler: async (event, ctx) => {
+    for (const row of event.payload.rows) {
+      const result = await ctx.dispatch.write("crm:write:customer:create", row);
+      if (!result.isSuccess) return result;
+    }
+    return { isSuccess: true, data: {} };
+  },
+});
+```
+
+## Record something even if the handler fails
+
+Write it through `ctx.db.outsideTransaction`, for example the confirmation of a payment that has already happened. Never write rows there that the handler itself changes: both writes would wait for each other.
+
+## Details
+
+<a id="call-it-from-the-terminal"></a>
+
+<details>
+<summary>Call it from the terminal</summary>
+
+With `bun dev` running, call it as the admin:
+
+```bash
+TOKEN=$(curl -s localhost:4173/api/auth/login -H 'Content-Type: application/json' \
+  -d '{"email":"admin@my-app.local","password":"changeme"}' | bun -e 'console.log((await Bun.stdin.json()).token)')
+curl -s localhost:4173/api/write -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"type":"hello:write:greet","payload":{"name":"Ada"}}'
+```
+
+You get back:
+
+```json
+{"isSuccess":true,"data":{"text":"Hello Ada","language":"en"}}
+```
+
+</details>
+
+<details>
+<summary>All members of ctx</summary>
 
 | Namespace | Members | Use it for |
 |---|---|---|
@@ -50,6 +123,13 @@ A job context carries subsets: `events.append`, `dispatch.write`, `query`, `writ
 `ctx.write`, `ctx.log`, `ctx.scheduleAfterCommit`, `ctx.configFor`, …) are gone
 without aliases; `kumiko-upgrade --apply` rewrites them, see
 [Upgrading to 0.392](upgrading-to-0-392.md).
+
+</details>
+
+<a id="record-an-event"></a>
+
+<details>
+<summary>Record an event: a complete handler with check and log line</summary>
 
 ```ts illustration source="samples/recipes/state-machine/src/handlers/transitions.ts#mark-paid"
 const invoiceMarkPaid = defineWriteHandler({
@@ -92,25 +172,34 @@ Framework subpaths export only names that some consumer imports (since
 members your helper reads with `Pick<HandlerContext, "db" | "obs">` instead of
 importing an internal type.
 
-## Start with the owning feature
+</details>
 
-Shared code that records a metric should not bind to whichever feature happened
-to call it. Declare the metric in the library-owning feature and use
-`ctx.obs.metricsFor` at the call site:
+<details>
+<summary>Rules for beforeTransaction</summary>
 
-```ts illustration
-const metrics = ctx.obs.metricsFor("ai-foundation");
-metrics.inc("provider_call_total", { provider: "acme" });
-```
+A call to a slow external service (the PDF print service, later AI providers) must not run inside the handler transaction, because the transaction holds a pool connection for as long as the call takes. A write handler declares a `beforeTransaction` phase for it. The dispatcher runs the phases in a fixed order: pre-handler gates, then `reserveBeforeTransaction` (if any), then `beforeTransaction`, then the transaction with the handler.
 
-The explicit feature name gives the metric one stable
-`kumiko_<feature>_<metric>` name across all consumers. Feature names may use
-the same kebab-case used by `defineFeature`; the framework normalises the name
-for metric registration and lookup. An unregistered target is a no-op, which
-keeps an error-path counter from turning a handled error into a new exception.
-Other failures — invalid names or metric-type mismatches — still surface.
+- The phase returns `{ isSuccess: true, data, release? }` or a failure result. `data` reaches the handler as `event.prepared`, typed from the phase.
+- A failure result or a throw rejects the write before anything is written. Earlier reservations and phase releases of the same batch are released.
+- `release` runs whenever the handler transaction does not commit: failure result, throw, rollback, and a failed commit with unknown outcome. Because the outcome can be unknown, a release must tolerate a commit that actually happened. `uploadFileBytesBeforeTransaction` deletes its bytes only if no `file_refs` row with that storage key exists.
+- A handler with a `beforeTransaction` phase cannot run as a nested `ctx.dispatch.write`; the dispatcher fails it with an `InternalError`, like a capped handler.
+- No transaction is open in the phase. `ctx.dispatch.write`, `ctx.dispatch.writeAs`, `ctx.events.append`, `ctx.events.fetchForWriting`, `ctx.lifecycle.afterCommit`, `notify` and `ctx.services.jobRunner` throw there. Reads through `ctx.db` work. A write through `ctx.db` or `ctx.systemDb` throws, so do not write in the phase; move it into the handler. `forTenant` and the outside-transaction handles are unavailable.
+- In an `r.systemScope()` handler `ctx.db` is fail-closed, so the release of `uploadFileBytesBeforeTransaction` cannot check for a committed row and keeps the bytes (logged).
+- A crash between the phase and the commit leaves what the phase uploaded in storage until the `files:job:sweep-orphaned-uploads` job removes it: `uploadFileBytesBeforeTransaction` records the key in the upload ledger first, and the hourly job deletes bytes still unclaimed after `uploadSweepGraceHours` (24 by default). A commit that arrives after the sweep fails with `upload expired`.
 
-## Keep the transaction choice visible
+</details>
+
+<details>
+<summary>Rules for handlers without a transaction</summary>
+
+Where no transaction is open, `ctx.dispatch.write` and `ctx.dispatch.writeAs` run the target as its own top-level command with its own transaction and afterCommit hooks. This applies to stream handlers, top-level query handlers and handlers that declare `transaction: "perCommand"`. In `beforeTransaction` and `reserveBeforeTransaction` there is no such command: `ctx.dispatch.write`, `ctx.dispatch.writeAs`, `ctx.lifecycle.afterCommit`, `notify` and `ctx.services.jobRunner` throw an `InternalError` (HTTP 500). In all of these contexts, writes through `ctx.db` (including the entity executor and `db.global()`) and event appends throw; reads work. `ctx.db.outsideTransaction` stays available everywhere except in `beforeTransaction`, and `ctx.db.unsafeRaw()` remains the audited escape hatch. AfterCommit hooks already worked this way and keep their writable `ctx.db`. `runInOwnTransaction(ctx.db, ...)` stays locked in these contexts; use `runInOwnTransaction(ctx.db.outsideTransaction, ...)` for a deliberate own transaction.
+
+A `perCommand` handler orchestrates many commands without holding one long transaction: each `ctx.dispatch.write` commits on its own, so an earlier command stays committed when a later one fails. It cannot run as a nested `ctx.dispatch.write`, cannot be part of a multi-command batch, and cannot combine with `beforeTransaction` or `reserveBeforeTransaction`; boot rejects the combination.
+
+</details>
+
+<details>
+<summary>Rules for outsideTransaction</summary>
 
 `ctx.db` is tenant-scoped and bound to the current write transaction. A failed
 handler rolls back writes made through it, including nested writes made through
@@ -137,8 +226,10 @@ Hard constraints when using `ctx.db.outsideTransaction`:
   txs) outside-tx acquires block until acquire timeout. Size the pool for
   concurrent (handler + outside) pairs, or keep outside-tx use rare.
 
+</details>
 
-## Capped handlers reserve before the transaction
+<details>
+<summary>Usage limits: how withCapEnforcement books them</summary>
 
 A handler wrapped in `withCapEnforcement(handler, capResolver)` from `cap-counter` does not check or book its cap inside the handler transaction. The wrapper sets `reserveBeforeTransaction`, and the dispatcher runs it first, after the access and schema checks and before any transaction opens:
 
@@ -151,52 +242,31 @@ In the reservation phase the same surfaces are blocked as in `beforeTransaction`
 
 No connection is held across the handler, so capped requests cannot exhaust the pool, and the counter stream is not locked while the handler runs. A reservation covers one top-level command. A capped handler reached through a nested `ctx.dispatch.write`, `ctx.dispatch.writeAs` or a second run of the same type finds the reservation spent and fails with an `InternalError`. Book the nested work from the top-level handler instead, or make the capped handler the top-level command. If a commit fails with an unknown outcome, the release can under-count, so a wrapped handler must not book the same counter itself.
 
-## External calls run before the transaction
+</details>
 
-A call to a slow external service (the PDF print service, later AI providers) must not run inside the handler transaction, because the transaction holds a pool connection for as long as the call takes. A write handler declares a `beforeTransaction` phase for it. The dispatcher runs the phases in a fixed order: pre-handler gates, then `reserveBeforeTransaction` (if any), then `beforeTransaction`, then the transaction with the handler.
+<details>
+<summary>Metrics that belong to another feature</summary>
 
-```ts illustration
-defineWriteHandler({
-  name: "generate",
-  schema,
-  access,
-  beforeTransaction: (event, ctx) =>
-    renderPdfBeforeTransaction(ctx, { slug: "invoice", locale: "de", variables: { number: event.payload.number } }),
-  handler: (event, ctx) => storeRenderedPdf(ctx, event.prepared),
-});
-```
-
-- The phase returns `{ isSuccess: true, data, release? }` or a failure result. `data` reaches the handler as `event.prepared`, typed from the phase.
-- A failure result or a throw rejects the write before anything is written. Earlier reservations and phase releases of the same batch are released.
-- `release` runs whenever the handler transaction does not commit: failure result, throw, rollback, and a failed commit with unknown outcome. Because the outcome can be unknown, a release must tolerate a commit that actually happened. `uploadFileBytesBeforeTransaction` deletes its bytes only if no `file_refs` row with that storage key exists.
-- A handler with a `beforeTransaction` phase cannot run as a nested `ctx.dispatch.write`; the dispatcher fails it with an `InternalError`, like a capped handler.
-- No transaction is open in the phase. `ctx.dispatch.write`, `ctx.dispatch.writeAs`, `ctx.events.append`, `ctx.events.fetchForWriting`, `ctx.lifecycle.afterCommit`, `notify` and `ctx.services.jobRunner` throw there. Reads through `ctx.db` work. A write through `ctx.db` or `ctx.systemDb` throws, so do not write in the phase; move it into the handler. `forTenant` and the outside-transaction handles are unavailable.
-- In an `r.systemScope()` handler `ctx.db` is fail-closed, so the release of `uploadFileBytesBeforeTransaction` cannot check for a committed row and keeps the bytes (logged).
-- A crash between the phase and the commit leaves what the phase uploaded in storage until the `files:job:sweep-orphaned-uploads` job removes it: `uploadFileBytesBeforeTransaction` records the key in the upload ledger first, and the hourly job deletes bytes still unclaimed after `uploadSweepGraceHours` (24 by default). A commit that arrives after the sweep fails with `upload expired`.
-
-## Handlers without a transaction of their own
-
-Where no transaction is open, `ctx.dispatch.write` and `ctx.dispatch.writeAs` run the target as its own top-level command with its own transaction and afterCommit hooks. This applies to stream handlers, top-level query handlers and handlers that declare `transaction: "perCommand"`. In `beforeTransaction` and `reserveBeforeTransaction` there is no such command: `ctx.dispatch.write`, `ctx.dispatch.writeAs`, `ctx.lifecycle.afterCommit`, `notify` and `ctx.services.jobRunner` throw an `InternalError` (HTTP 500). In all of these contexts, writes through `ctx.db` (including the entity executor and `db.global()`) and event appends throw; reads work. `ctx.db.outsideTransaction` stays available everywhere except in `beforeTransaction`, and `ctx.db.unsafeRaw()` remains the audited escape hatch. AfterCommit hooks already worked this way and keep their writable `ctx.db`. `runInOwnTransaction(ctx.db, ...)` stays locked in these contexts; use `runInOwnTransaction(ctx.db.outsideTransaction, ...)` for a deliberate own transaction.
+Shared code that records a metric should not bind to whichever feature happened
+to call it. Declare the metric in the library-owning feature and use
+`ctx.obs.metricsFor` at the call site:
 
 ```ts illustration
-defineWriteHandler({
-  name: "import-all",
-  schema,
-  access,
-  transaction: "perCommand",
-  handler: async (event, ctx) => {
-    for (const row of event.payload.rows) {
-      const result = await ctx.dispatch.write("crm:write:customer:create", row);
-      if (!result.isSuccess) return result;
-    }
-    return { isSuccess: true, data: {} };
-  },
-});
+const metrics = ctx.obs.metricsFor("ai-foundation");
+metrics.inc("provider_call_total", { provider: "acme" });
 ```
 
-A `perCommand` handler orchestrates many commands without holding one long transaction: each `ctx.dispatch.write` commits on its own, so an earlier command stays committed when a later one fails. It cannot run as a nested `ctx.dispatch.write`, cannot be part of a multi-command batch, and cannot combine with `beforeTransaction` or `reserveBeforeTransaction`; boot rejects the combination.
+The explicit feature name gives the metric one stable
+`kumiko_<feature>_<metric>` name across all consumers. Feature names may use
+the same kebab-case used by `defineFeature`; the framework normalises the name
+for metric registration and lookup. An unregistered target is a no-op, which
+keeps an error-path counter from turning a handled error into a new exception.
+Other failures — invalid names or metric-type mismatches — still surface.
 
-## `r.systemScope()` handlers self-check through `ctx.systemDb`
+</details>
+
+<details>
+<summary>Work across tenants with r.systemScope()</summary>
 
 `r.systemScope()` switches a feature's `TenantDbMode` from `"tenant"` to
 `"system"`: reads, updates, and deletes through `ctx.db` no longer carry the
@@ -292,35 +362,9 @@ narrower — `JobContext` has no `ctx.db.outsideTransaction` at all, so
 error; jobs only get the top-level `ctx.systemDb` self-checks. Treat `ctx.systemDb`
 as the required entry point for any new or touched `r.systemScope()` handler.
 
-## Model repeated structure as an embedded list
-
-Use `createEmbeddedListField` when rows have no identity, history, or
-independent lifecycle. `derived` cells describe values such as
-`amount = quantity × unitPrice`; the server recomputes them before validation
-and overwrites any client-supplied value. Missing source values leave an
-incomplete multiplication unset rather than inventing zero. The client widget
-uses the same arithmetic helper for live display, but the server is the
-authority on every write.
-
-The runnable [`embedded` sample](https://github.com/CosmicDriftGameStudio/kumiko-framework/tree/main/samples/recipes/embedded)
-shows invoice lines with reference, select, money, totals, and `embeddedListDerived` values.
-Use an aggregate instead when a row needs its own status, history, or handler.
-
-## Treat unsupported structural fields as read-only
-
-An `embedded` field without an embedded-list widget, a `jsonb` field, and a
-`multiSelect` field carry objects or arrays. If no dedicated editor exists,
-the renderer shows an informational, read-only Banner. It does not fall back
-to an editable text input: coercing an object or array to text can turn a value
-into `"[object Object]"` or `"a,b"` and overwrite the real data on save.
-
-`embeddedListCells` carries per-cell metadata for the list editor, and
-`embeddedListDerived` carries derived-cell definitions. For structural fields
-without a dedicated editor, keep the value read-only rather than adding a text
-fallback.
+</details>
 
 ## See also
 
-- [Commands and queries](/en/concepts/commands/) — handler transactions and cross-feature calls.
-- [Aggregates vs. embedded fields](/en/concepts/aggregates-and-embeds/) — choosing an embedded field, list, or aggregate.
-- [`embedded` sample](https://github.com/CosmicDriftGameStudio/kumiko-framework/tree/main/samples/recipes/embedded) — runnable schema and UI source.
+- [Commands and queries](/en/concepts/commands/): handler transactions and calls between features.
+- [Lists inside a record](embedded-lists.md): invoice lines and similar rows.

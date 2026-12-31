@@ -7,7 +7,7 @@ import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { z } from "zod";
 
 // "<feature>:event:<short-name>", both parts in kebab-case
-export const ORDER_PLACED = "pubsub-orders:event:order-placed";
+export const ORDER_PLACED = "orders:event:order-placed";
 
 // The fields this feature relies on. Without the import, TypeScript cannot check them.
 const orderPlacedPayload = z.object({ id: z.string(), customer: z.string(), product: z.string() });
@@ -18,7 +18,7 @@ const orderPlacedPayload = z.object({ id: z.string(), customer: z.string(), prod
 // #region operator-table
 export const OPERATOR_TENANT_ID = "00000000-0000-4000-8000-0000000000f0";
 
-export const operatorOrderCountsTable = table("read_sample_pubsub_operator_counts", {
+export const operatorOrderCountsTable = table("read_sample_operator_order_counts", {
   orderId: uuid("order_id").primaryKey(),
   sourceTenantId: uuid("source_tenant_id").notNull(),
   tenantId: uuid("tenant_id").notNull(),
@@ -36,7 +36,7 @@ export const invoicedOrderIds: string[] = [];
 
 export const orderReactionsFeature = defineFeature("orderReactions", (r) => {
   // #region record-order-placed
-  r.requires({ features: ["pubsubOrders"] });
+  r.requires({ features: ["orders"] });
 
   // No `table`: a pure side-effect consumer, delivered at least once.
   r.multiStreamProjection({

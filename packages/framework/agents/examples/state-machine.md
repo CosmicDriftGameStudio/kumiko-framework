@@ -8,6 +8,8 @@ Enforced entity state transitions. No more illegal state changes.
 
 # State machine for status transitions
 
+<!-- show: src/handlers/transitions.ts#mark-paid -->
+
 Enforced entity state transitions.
 
 ## What it shows

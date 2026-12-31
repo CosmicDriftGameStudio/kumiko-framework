@@ -8,6 +8,8 @@ Starter rows for every new tenant, written in the transaction that creates it.
 
 # Tenant seed data on signup example
 
+<!-- show: src/feature.ts#tenant-seed -->
+
 Every new tenant starts with two sample incidents. They are written in the transaction that
 creates the tenant, so a failing seed leaves no half set up tenant behind.
 

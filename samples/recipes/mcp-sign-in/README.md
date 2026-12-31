@@ -1,7 +1,65 @@
 # MCP server authentication with OAuth example
 
+<!-- show: src/feature.ts#sign-in -->
 Claude and Claude Code connect to your app by sending the user to your sign-in page. Nobody
 creates or pastes a token. Other MCP clients need one more option, see [Going live](#going-live).
+
+<a id="wiring"></a>
+
+## Add it to your app
+
+These steps expose the tasks of the quickstart app. MCP is
+the protocol AI clients use to call your app.
+
+1. Install the sign-in package, on the same version as your other `@cosmicdrift/*` packages
+   (newer than 0.431.0), and add this file:
+
+```bash
+bun add @cosmicdrift/kumiko-oauth-server
+```
+
+```ts illustration title="src/mcp-sign-in.ts"
+import { createAgentToolsFeature } from "@cosmicdrift/kumiko-bundled-features/agent-tools";
+import { createMcpServerFeature } from "@cosmicdrift/kumiko-bundled-features/mcp-server";
+import { createPersonalAccessTokensFeature } from "@cosmicdrift/kumiko-bundled-features/personal-access-tokens";
+import { createOauthServerFeature, createPatMcpTokenPort } from "@cosmicdrift/kumiko-oauth-server";
+
+const url = "https://app.example.com"; // your public address, no trailing slash
+const tasks = { label: "Tasks", read: ["tasks:query:task:*"] };
+const scopes = ["tasks:read"];
+
+export const mcpSignIn = [
+  createPersonalAccessTokensFeature({ scopes: { tasks }, kinds: ["mcp"] }),
+  createAgentToolsFeature(),
+  createMcpServerFeature({ oauth: { authorizationServers: [url], scopesSupported: scopes } }),
+  createOauthServerFeature({ issuer: url, scopes, mcpTokens: createPatMcpTokenPort() }),
+];
+```
+
+2. In `src/run-config.ts`, import `mcpSignIn` from `./mcp-sign-in` and add `...mcpSignIn,` to
+   `APP_FEATURES`. A new app already has the other two features this needs, `auth-foundation` and
+   `audit`.
+3. Add the consent page, where the user approves the connection, and tell the server its address:
+
+```ts illustration
+// src/client.tsx
+import { oauthServerClient } from "@cosmicdrift/kumiko-oauth-server/web";
+// in clientFeatures, after emailPasswordClient():
+oauthServerClient(),
+
+// bin/main.ts and bin/server.ts, inside `auth`:
+publicOrigin: "https://app.example.com",
+```
+
+## Try it with Claude
+
+Deploy the app first; [Going live](#going-live) lists what the server needs. Then add a custom
+connector with the URL `https://<your-app>/api/mcp` and no token. Claude sends you to your app,
+where you sign in and approve the connection. Claude Code does the same after
+`claude mcp add --transport http my-app https://<your-app>/api/mcp` and `/mcp`.
+
+Claude then sees the tools its scopes allow and the rows you may read, without personal fields.
+Everything it reads goes to the provider of the AI client.
 
 ## What it shows
 
@@ -20,41 +78,9 @@ mount, and what the client can and cannot see.
 The integration test proves each of these over HTTP. Only the client's metadata document is
 replaced, because a test has no public client to fetch it from.
 
-## Wiring
+## What each feature is for
 
-`mcpSignInFeatures` in [`src/feature.ts`](src/feature.ts) is the list of features to copy.
-Replace `ordersFeature`, the scope catalog and the scope name with your own:
-
-```ts illustration
-const READ_ORDERS = "orders:read";
-
-type McpSignInOptions = Pick<OauthServerOptions, "issuer" | "clientResolver">;
-
-// config, user, tenant and auth-email-password are missing on purpose: run{Dev,Prod}App adds them
-// when the app sets `auth`.
-export function mcpSignInFeatures({ issuer, clientResolver }: McpSignInOptions) {
-  return [
-    createAuthFoundationFeature(),
-    createPersonalAccessTokensFeature({
-      scopes: { orders: { label: "Orders", read: ["orders:query:order:*"] } },
-      kinds: ["mcp"],
-    }),
-    createAgentToolsFeature(),
-    createAuditFeature(),
-    // `oauth` is how a client that got a 401 from /api/mcp finds the sign-in.
-    createMcpServerFeature({
-      oauth: { authorizationServers: [issuer], scopesSupported: [READ_ORDERS] },
-    }),
-    ordersFeature,
-    createOauthServerFeature({
-      issuer,
-      scopes: [READ_ORDERS],
-      mcpTokens: createPatMcpTokenPort(),
-      ...(clientResolver && { clientResolver }),
-    }),
-  ];
-}
-```
+The recipe mounts these, with an orders feature of its own in place of your tasks.
 
 | Feature                  | Why it is there                                                                  |
 | ------------------------ | -------------------------------------------------------------------------------- |
@@ -67,19 +93,9 @@ export function mcpSignInFeatures({ issuer, clientResolver }: McpSignInOptions) 
 
 ## Going live
 
-Install the sign-in package and keep every `@cosmicdrift/*` package on the same version. It is
-part of the regular version from 0.431.0:
+Besides the three steps above, the server needs:
 
-```bash
-bun add @cosmicdrift/kumiko-oauth-server
-```
-
-Pass the features to `runProdApp` together with `auth`, then add:
-
-- **A public https address.** Use the bare origin (`https://app.example.com`, no path, no
-  trailing slash) as `issuer` and as `auth.publicOrigin`.
-- **The consent page.** Mount `oauthServerClient()` from `@cosmicdrift/kumiko-oauth-server/web`
-  as a client feature after `emailPasswordClient()`. This recipe is server only.
+- **A public https address**, the bare origin (no path, no trailing slash).
 - **Clients other than Claude.** By default only the redirect addresses of Claude and Claude Code
   are accepted. For another client pass
   `allowedRedirectUris: [...CLAUDE_REDIRECT_URIS, "https://<client>/callback"]` to
@@ -89,15 +105,6 @@ Pass the features to `runProdApp` together with `auth`, then add:
   plain text.
 - **Data export and deletion.** If your app has `user-data-rights` and `tenant-lifecycle`, also
   mount `oauthUserDataFeature`.
-
-## Connect Claude
-
-Add a custom connector with the URL `https://<your-app>/api/mcp` and no token. Claude sends you
-to your app, where you sign in and approve the connection. Claude Code does the same after
-`claude mcp add --transport http my-app https://<your-app>/api/mcp` and `/mcp`.
-
-Claude then sees the tools its scopes allow and the rows you may read, without personal fields.
-Everything it reads goes to the provider of the AI client.
 
 More: [Your app as an MCP server](../../../docs/guides/mcp-server.md) and the
 [`oauth-server` README](../../../packages/oauth-server/README.md).

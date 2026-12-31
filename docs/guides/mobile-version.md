@@ -6,17 +6,9 @@ evidence: "packages/renderer/src/native/capabilities.ts, packages/renderer/src/n
 
 # Kumiko mobile version
 
-A Kumiko app gets a native iPhone, iPad and Android app from the schema it already serves, without a second app to write.
+Your Kumiko app gets a native iPhone, iPad and Android app from the server you already run. You do not write a second app.
 
-- **Can:** lists, forms, settings, dashboards, action forms and row actions, with no app code.
-- **Can:** file and image fields, audio recording and push.
-- **Can:** capture without network and send later, from a hand-built screen.
-- **Cannot:** show your `type: "custom"` screens until you register a native component.
-- **Cannot:** set up a second sign-in factor (web only).
-
-Run the template [`samples/native-shell`](../../samples/native-shell/) against your running server. Start in the iOS Simulator or the Android emulator, no phone or cable needed. You need Xcode for iPhone and iPad, or Android Studio for Android:
-
-```bash
+```bash {8}
 # use the version your server app has in package.json
 git clone --depth 1 --branch @cosmicdrift/kumiko-framework@0.431.0 \
   https://github.com/CosmicDriftGameStudio/kumiko-framework
@@ -29,37 +21,87 @@ EXPO_PUBLIC_KUMIKO_SERVER=http://127.0.0.1:4173 bunx expo run:ios
 EXPO_PUBLIC_KUMIKO_SERVER=http://10.0.2.2:4173 bunx expo run:android
 ```
 
-Then on your own phone, connected by cable, with your server's LAN address:
+The simulator or emulator now shows your app's lists and forms. No phone or cable is needed. You need Xcode for iPhone and iPad, or Android Studio for Android. The template is [`samples/native-shell`](../../samples/native-shell/).
+
+<img src="/screenshots/native/list/ios.png" alt="Guest list of the show-pony example app on an iPhone" width="240">
+
+## What works without app code
+
+| Works | Needs your work or is missing |
+| --- | --- |
+| Lists, forms, settings, dashboards, action forms, row actions | Your `type: "custom"` screens need a native component |
+| File and image fields, audio recording, push | Setting up a second sign-in factor works on the web only |
+| | Capturing data without network needs a hand-built screen and your own sender |
+
+## Try it on your phone
+
+Connect the phone by cable and use your server's LAN address.
 
 ```bash
 EXPO_PUBLIC_KUMIKO_SERVER=http://192.168.1.20:4173 bunx expo run:ios --device
 # Android: the same with run:android --device
 ```
 
-<img src="/screenshots/native/list/ios.png" alt="Guest list of the show-pony example app on an iPhone" width="240">
+## From the app to a native app
 
-| I want to… | Section |
-| --- | --- |
-| know what is drawn natively | [What the shell draws](#what-the-shell-draws) |
-| turn the template into my own app | [From the app to a native app](#from-the-app-to-a-native-app) |
-| publish it in the App Store and Google Play | [Ship to the stores](#ship-to-the-stores) |
-| set colors, fonts and the iOS look | [Design details](#design-details) |
-| make lists and the start page nicer | [What your app declares](#what-your-app-declares) |
-| use my hand-built screens | [Hand-built screens](#hand-built-screens) · [system cells](./mobile-custom-screens.md) |
-| change menu, sign-in or account page | [Shell options](#shell-options) |
-| handle a slow or missing network | [Slow or missing network](#slow-or-missing-network) |
-| keep people signed in, lock the app | [Staying signed in and app lock](#staying-signed-in-and-app-lock) |
-| record data offline | [Capturing without network](#capturing-without-network) |
-| know the platform differences | [iPhone, iPad, Android](#iphone-ipad-android) |
-| find what is missing on the device | [Checking on the device](#checking-on-the-device) · [Checking gaps](#checking-gaps) |
-| add Face ID, network or file storage | [Device pieces in the template](#device-pieces-in-the-template) |
-| check limits before planning | [Known limits](#known-limits) |
+1. Copy `samples/native-shell` into your repository, without the build folders. Keep `patches/` and `patchedDependencies`.
 
-## What the shell draws
+     ```bash
+     # in the folder that holds kumiko-framework
+     rsync -a --exclude node_modules --exclude ios --exclude android kumiko-framework/samples/native-shell/ my-mobile-app/
+     cd my-mobile-app && cp app-tokens.example.json app-tokens.json
+     ```
+
+     Outside the framework checkout you also have to change `package.json` and `metro.config.js`, see below.
+2. Set `EXPO_PUBLIC_KUMIKO_SERVER` to your server's base URL.
+3. Put your colors into `app-tokens.json`.
+4. Add your icon keys to `src/symbol.tsx`. An unknown key draws nothing.
+5. Keep or replace the device functions in `device-controls.ts`.
+6. Run `bun install` in the copy, then `bunx expo run:ios` once. After that `bunx expo start` is enough until a native dependency changes.
+
+## Ship to the stores
+
+It is a normal Expo release with your own Apple and Google developer accounts. Check these before the first release build:
+
+- Set `EXPO_PUBLIC_KUMIKO_SERVER` to the public `https` address of your server. The value is built into the app.
+- `.gitignore` lists `app-tokens.json`, and the app imports that file. A cloud build that skips ignored files fails without it, so remove the entry in your own app.
+- `App.tsx` contains the help address `mailto:support@example.com`. Replace it.
+- A copy outside the framework checkout needs the `@cosmicdrift/*` packages in its `package.json` (step 1).
+
+## Use your own screens
+
+Every custom screen says what the phone does with it.
+
+```ts illustration {7}
+r.screen({
+  id: "audit-log",
+  type: "custom",
+  renderer: { react: { __component: "AuditLogScreen" } },
+  // "web-only": the native app shows an "open in the browser" page on purpose.
+  // "implemented": the app registers a native component in customScreens.
+  native: "web-only",
+});
+```
+
+For a native screen, set `native: "implemented"` and register the component in `customScreens`. See [system cells](./mobile-custom-screens.md).
+
+## Save entries without network
+
+A hand-built screen can hand an entry to the outbox. The app stores it on the device and sends it when the network is back.
+
+## Details
+
+<details>
+<summary>What the shell draws</summary>
 
 The shell signs in against your server, fetches the schema and builds menu and screens from it. It contains no code of your app. A file field that accepts `m4a`, `audio/mp4` or `audio/*` records audio. Where a native building block is missing, the shell draws a labelled placeholder and reports the gap (see [Checking gaps](#checking-gaps)).
 
-## From the app to a native app
+</details>
+
+<a id="what-the-shell-draws"></a>
+
+<details>
+<summary>Setup steps in full: copying the template, package versions, Metro config, environment variables, device functions</summary>
 
 1. **Copy the template.** `samples/native-shell` is the Expo template. Copy it into your app's repository or into one of its own, without the build folders. Keep `patches/` and `patchedDependencies`.
 
@@ -124,7 +166,12 @@ import { KumikoNativeRoot } from "@cosmicdrift/kumiko-renderer/native";
 
 The props not shown: `extensionSections` (native components for app-specific form sections, by `__component` name), `locale`, `showGaps`. See `KumikoNativeRootProps` in `packages/renderer/src/native/kumiko-native-root.tsx`.
 
-## Ship to the stores
+</details>
+
+<a id="ship-to-the-stores"></a>
+
+<details>
+<summary>Publishing: Expo guides and what the template already has</summary>
 
 Publishing is a normal Expo app release. Kumiko adds no build or upload step of its own. Follow the Expo guides to [build your project](https://docs.expo.dev/deploy/build-project/) and to [submit it to the app stores](https://docs.expo.dev/deploy/submit-to-app-stores/). You need your own Apple and Google developer accounts.
 
@@ -136,14 +183,12 @@ Publishing is a normal Expo app release. Kumiko adds no build or upload step of 
 | Local builds with `expo run` | `eas.json`, signing and push credentials |
 | Nothing for the store pages | Store listing, screenshots and privacy information |
 
-Check these before the first release build:
+</details>
 
-- Set `EXPO_PUBLIC_KUMIKO_SERVER` to the public `https` address of your server. The value is built into the app.
-- `.gitignore` lists `app-tokens.json`, and the app imports that file. A cloud build that skips ignored files fails without it, so remove the entry in your own app.
-- `App.tsx` contains the help address `mailto:support@example.com`. Replace it.
-- A copy outside the framework checkout needs the `@cosmicdrift/*` packages in its `package.json` (step 1).
+<a id="what-your-app-declares"></a>
 
-## What your app declares
+<details>
+<summary>Declarations that make lists and the start page nicer</summary>
 
 The shell works from the schema, so a few declarations make the lists and the start page better. All are ignored by the web.
 
@@ -170,32 +215,31 @@ Lists and columns also do this:
 
 The sample `samples/recipes/list-table-options` shows `optionIcons`, `cardTitle`, `cardBadge` and `intent` in a tested feature; `samples/recipes/screens-nav` shows `home`.
 
-### Hand-built screens
+</details>
 
-Every `type: "custom"` screen declares what the native app does with it:
+<a id="hand-built-screens"></a>
 
-```ts illustration
-r.screen({
-  id: "audit-log",
-  type: "custom",
-  renderer: { react: { __component: "AuditLogScreen" } },
-  // "web-only": the native app shows an "open in the browser" page on purpose.
-  // "implemented": the app registers a native component in customScreens.
-  native: "web-only",
-});
-```
+<details>
+<summary>Custom screens, app-only pages and app-specific form sections</summary>
+
+Every `type: "custom"` screen declares what the native app does with it (see [Use your own screens](#use-your-own-screens)).
 
 `kumiko check` warns for each custom screen that declares neither value (`findUndeclaredNativeScreens`). In development the native app also reports a screen that has no native component and did not declare `web-only`. Register your native component by screen id in `customScreens`, built from the native renderer.
 
 A page only the phone app has, such as a "New report" page with the camera, needs no screen on the server. Pass it in `appScreens` on `KumikoNativeRoot` or `KumikoNativeApp`, keyed by its short screen id (`appScreens={{ "new-report": NewReportScreen }}`), and open it with `nav.navigate({ screenId: "new-report", entityId })`. It stays out of the menu, the search and the plus menu, opens with a stored schema without network too, and takes its title from the translation key `screen:new-report.title` in the app's `translations`. A server screen with the same id wins, and development builds warn once.
 
-### App-specific sections
+**App-specific sections**
 
 An app-specific part of a declarative screen needs a native component under its `__component` name in `extensionSections`. This covers form sections, the form footer, all form slots, a list header and dashboard panels. Without a component the shell hides the part, with its heading, and reports a gap. If the part only needs a note on the phone, set `native: { hint: "<i18nKey>" }` on its component pair: the shell then draws the translated text as a footnote.
 
 The bundled notes history ships a read-only native section: mount `NativeNotesSection` from `@cosmicdrift/kumiko-bundled-features/notes-history/native` as `extensionSections={{ [NOTES_SECTION_EXTENSION_NAME]: NativeNotesSection }}` and add its `defaultTranslations` as a fallback bundle. It lists the notes of the open record, newest first, with author, date and time and the full text.
 
-### Shell options
+</details>
+
+<a id="shell-options"></a>
+
+<details>
+<summary>Shell options: menu, account page, sign-in, plus button, hidden screens</summary>
 
 - `accountEntries`: screens the account page lists above "Sign out", for example profile and privacy center. The account page also holds the workspace switch; the sign-in row at the top of the start page links to it.
 - `webUrl`: address of the web app, where "Open on the web" leads (default: `serverUrl`). The shell opens `<webUrl>/[workspace/]<short-id>`. If the web app is mounted under a path prefix, put the prefix into `webUrl`; the schema carries none.
@@ -219,7 +263,12 @@ The bundled notes history ships a read-only native section: mount `NativeNotesSe
 - `biometrics`, `network` and `fileStore` (optional, in `NativeSystemControls`): biometric confirmation with the device passcode as fallback, online state with a change listener, and private app storage that survives a restart and stays out of device backups. The binding supplies them; without one the entry is missing and the app has to cope.
 - Two-factor sign-in: the shell asks for the code and offers the recovery code. Setting up the second factor is web only; the shell shows a page with "Set up on the web".
 
-### Slow or missing network
+</details>
+
+<a id="slow-or-missing-network"></a>
+
+<details>
+<summary>How the app behaves on a slow or missing network</summary>
 
 - A query (`/api/query`, `/api/query-batch`) the server leaves unanswered for 20 seconds ends as a network error, so the list or detail page shows its error text and "Try again" instead of loading forever.
 - Writes, `/api/batch`, file transfers and the live stream have no time limit: a write may have arrived.
@@ -231,7 +280,12 @@ The bundled notes history ships a read-only native section: mount `NativeNotesSe
 - The status card shows the time of the latest answer, also when the figures did not change.
 - A read-only field whose renderer names a React cell for the web and `native: { format: "file" }` draws the file line on the phone, with a tap that opens the preview, because the phone registers no React cells; without a `native` branch it keeps showing the plain value.
 
-## Staying signed in and app lock
+</details>
+
+<a id="staying-signed-in-and-app-lock"></a>
+
+<details>
+<summary>Staying signed in and app lock</summary>
 
 - With `secureStorage` the shell keeps the session across restarts.
 - Right after a sign-in with password, second factor or sign-up it asks the server for a device secret (`POST /api/auth/session/device`) and stores it beside the token, together with the session id and the user.
@@ -258,7 +312,12 @@ The bundled notes history ships a read-only native section: mount `NativeNotesSe
 
 On Android the cover comes with the `background` state, which can be after the system took the app switcher picture; an app that must hide its content there too sets the window's secure flag in its binding.
 
-## Capturing without network
+</details>
+
+<a id="capturing-without-network"></a>
+
+<details>
+<summary>The outbox: senders, retries, failed entries and a full example</summary>
 
 A hand-built screen that records something in a place without reception hands it to the outbox instead of the server. With `fileStore` in the system controls, `useOutbox().enqueue({ kind, payload, files })` copies the files into private app storage, writes the entry last and resolves once it is stored (pass `title`, the start of the entry's text, so the list names it and not just its kind); the user can leave the screen at once. Without `fileStore` it rejects with `OutboxUnavailableError`.
 
@@ -309,7 +368,12 @@ const sendInspection: OutboxSender = async (item, { dispatcher, fileServer, save
 - The app schema is cached per server, user and tenant in `fileStore`. A start without network opens the cached schema and loads the current one when the network returns; on a weak connection the cached schema opens after 3 seconds while the request goes on. A refused session (401, 403) never falls back to the cache. Signing out deletes it.
 - A session restored at a start without network is needed for any of this; without `secureStorage` the app shows the sign-in.
 
-## Design details
+</details>
+
+<a id="design-details"></a>
+
+<details>
+<summary>Design: tokens, iOS system look or brand look, package patches</summary>
 
 The shell reads `app-tokens.json`, which is not checked in.
 
@@ -323,7 +387,12 @@ The shell reads `app-tokens.json`, which is not checked in.
 
 The template patches packages (`patches/`, `patchedDependencies`). The patches give the held row its preview card on the iPhone, let the photos of one field be swiped through in the system preview with its close button visible, and hang the filter sheet at the filter button on the iPad. Without the `react-native-screens` patch that sheet opens in the middle of the screen. A patch fits exactly the version in its file name, so renew it when you update the package.
 
-## iPhone, iPad, Android
+</details>
+
+<a id="iphone-ipad-android"></a>
+
+<details>
+<summary>Differences between iPhone, iPad and Android</summary>
 
 - All three run the same core; each binds its own system elements through the control contract (`packages/renderer/src/native/control-contract.ts`), and a guard checks that every binding covers the meanings it should.
 - The iPhone binding (`@cosmicdrift/kumiko-renderer/native-ios`) brings the system menu, swipe on rows, haptics, the segmented control and the compact date and time picker.
@@ -332,7 +401,14 @@ The template patches packages (`patches/`, `patchedDependencies`). The patches g
 - The Android binding (`@cosmicdrift/kumiko-renderer/native-android`) brings swipe on rows, a Material switch, the Material date and time picker and haptics; the template's `with-material3-theme.js` plugin sets the Material 3 theme these dialogs need.
 - `device-controls.ts` picks the binding by `Platform.OS`.
 
-## Checking on the device
+</details>
+
+<a id="checking-on-the-device"></a>
+
+<a id="checking-gaps"></a>
+
+<details>
+<summary>Checking on the device and finding gaps</summary>
 
 The template's Maestro flows live in `samples/native-shell/.maestro` and target the app `rocks.kumiko.nativeshell`. The README next to it describes starting a server, the shell and a flow:
 
@@ -344,7 +420,7 @@ maestro test .maestro/ps.yaml \
 
 Credentials are Maestro variables, never part of a flow file. Always pass `--debug-output`, otherwise Maestro writes about 200 MB of logs per run into `~/.maestro/tests`. The flows there belong to the publicstatus demo; write your own for your app's screens.
 
-### Checking gaps
+**Checking gaps**
 
 In a development build (`__DEV__`) the footer of an open screen lists its placeholders (`showGaps` overrides this; release builds hide it), and the shell writes a line `KUMIKO_NATIVE_GAPS {"screen":"...","missing":[...]}` per screen through `onGapLine`. A custom screen without a native component shows up as `custom:<id>`. Collect these lines during a walk through your app to see what is left.
 
@@ -352,7 +428,12 @@ The full list of what works natively and what is web only, by what you write in 
 
 For the framework itself, `.kumiko-native-parity-baseline.json` lists the web primitives that have no native binding. The list may only get shorter (`guard-native-parity`).
 
-## Device pieces in the template
+</details>
+
+<a id="device-pieces-in-the-template"></a>
+
+<details>
+<summary>Face ID, network, file store and recording in the template</summary>
 
 `device-controls.ts` of the template contains Face ID, network and file store as three separate blocks; copy a block as it is together with the packages named in its header.
 
@@ -361,7 +442,12 @@ For the framework itself, `.kumiko-native-parity-baseline.json` lists the web pr
 - **File store (`fileStore`)** needs `expo-file-system` and `src/file-store-name.ts`. It keeps files in its own folder under the document directory, accepts only plain file names (no separators, no dot at the start) and replaces a file by writing a temporary one and moving it. The offline capture needs it and the network piece. `expo-file-system` 58 has no call for backup exclusion, so the template sets `android.allowBackup: false` (Android then keeps all app data out of backups) and brings `plugins/with-store-outside-backup.js`, which marks the folder on iOS at every start. Files keep the iOS default protection: unreadable after a restart until the phone is unlocked once. A stricter class would refuse to store a recording when the phone is locked right after speaking.
 - **Recording** needs `expo-audio` and the microphone text in `app.json`. It records mono AAC at 64 kbit/s, enough for speech.
 
-## Known limits
+</details>
+
+<a id="known-limits"></a>
+
+<details>
+<summary>Known limits to check before you plan</summary>
 
 The open points that matter when you plan an app:
 
@@ -369,3 +455,5 @@ The open points that matter when you plan an app:
 - Photo capture and sharing files are verified in unit tests only; audio level on a real device is not measured yet.
 - Slide Over and Split View on the iPad are not measured.
 - Android is checked against the system apps of an emulator only.
+
+</details>
