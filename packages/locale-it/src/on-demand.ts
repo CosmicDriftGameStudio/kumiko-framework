@@ -1,3 +1,4 @@
+// @runtime client
 // Module-level: the provider runs each loader once, keyed by its identity.
 const LAZY_TRANSLATIONS = {
   it: () => import("./strings").then((m) => ({ it: m.localeItBundle })),

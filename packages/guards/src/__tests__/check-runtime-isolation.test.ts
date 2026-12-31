@@ -182,3 +182,19 @@ describe("createKumikoPackageClassifier — the framework's own exports", () => 
     );
   });
 });
+
+// An app's guard judges the installed locale package by these entries; a server-classified one blocks its client bundle.
+describe("createKumikoPackageClassifier — the locale packages' browser entries", () => {
+  const judge = createKumikoPackageClassifier({}, createDirectiveClassifier());
+  const entryOf = (locale: string, file: string) =>
+    join(import.meta.dir, `../../../locale-${locale}/src/${file}`);
+
+  test.each(["de", "es", "fr", "it"])(
+    "locale-%s: /web and /on-demand are client-safe",
+    (locale) => {
+      expect(judge(entryOf(locale, "web.ts"), ["*"])).toBeUndefined();
+      expect(judge(entryOf(locale, "on-demand.ts"), ["*"])).toBeUndefined();
+      expect(judge(entryOf(locale, "index.ts"), ["*"])?.runtime).toBe("runtime");
+    },
+  );
+});
