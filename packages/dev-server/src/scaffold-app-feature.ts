@@ -97,7 +97,7 @@ function renderFeature(name: string): string {
   return `// ${name} feature — scaffolded by \`kumiko add feature\`. Edit freely.
 //
 // Convention (reference: the bundled features, e.g. tenant/):
-//   feature.ts  — registration only (r.entity / r.screen / r.queryHandler / …)
+//   feature.ts  — registration only (r.crud / r.screen / r.queryHandler / …)
 //   schema/     — entity definitions
 //   handlers/   — one file per handler (defineQueryHandler / defineWriteHandler)
 //   lib/        — pure domain logic
@@ -111,10 +111,14 @@ import { ${constName(name)} } from "./constants";
 import { ${camel}TranslationKeys } from "./i18n";
 import { ${camel}ItemEntity } from "./schema";
 
-export const ${camel}Feature = defineFeature(${constName(name)}, (r) => {
-  r.entity(${camel}ItemEntity);
+// Who may read and write. Add the roles of your app.
+const ${camel}Access = { access: { roles: ["TenantAdmin"] } } as const;
 
-  // Declarative list screen; its CRUD query comes from the entity.
+export const ${camel}Feature = defineFeature(${constName(name)}, (r) => {
+  // Entity plus its create, update, delete, list and detail handlers. The list screen needs them.
+  r.crud(${camel}ItemEntity, { write: ${camel}Access, read: ${camel}Access });
+
+  // Declarative list screen.
   // For query-driven tables use type "projectionList", for metric
   // grids type "dashboard".
   r.screen({

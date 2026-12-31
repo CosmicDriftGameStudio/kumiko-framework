@@ -135,11 +135,11 @@ describe("scaffoldAppFeature", () => {
     expect(files.filter((file) => !has(file))).toEqual([]);
   });
 
-  test("feature.ts registers only the entity from schema/ and the keys from i18n.ts", () => {
+  test("feature.ts registers the CRUD handlers of the entity from schema/ and the keys from i18n.ts", () => {
     const feature = appWith("product-catalog").text("src/features/product-catalog/feature.ts");
     expect(feature).toContain("defineFeature(PRODUCT_CATALOG_FEATURE");
     expect(feature).toContain("export const productCatalogFeature");
-    expect(feature).toContain("r.entity(productCatalogItemEntity);");
+    expect(feature).toContain("r.crud(productCatalogItemEntity,");
     expect(feature).toContain('type: "entityList"');
     expect(feature).toContain("r.translations({ keys: productCatalogTranslationKeys })");
     // Entity fields belong in schema/ rather than inline in feature.ts.
