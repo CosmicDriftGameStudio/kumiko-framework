@@ -216,6 +216,8 @@ Set `baseUrl`, add the webhook in Stripe, enter the keys and turn **Live billing
 
 ## Details
 
+<a id="providers-and-what-they-support"></a>
+
 <details>
 <summary>Payment providers: Stripe, Paddle and Mollie, and what each supports</summary>
 
@@ -235,8 +237,6 @@ What each plugin hands to `billing-foundation`, read from the plugin objects in 
 | Merchant of record | - | - | yes, Paddle issues invoice and VAT |
 
 </details>
-
-<a id="providers-and-what-they-support"></a>
 
 <details>
 <summary>Local test in full, and what to do when it does not work</summary>

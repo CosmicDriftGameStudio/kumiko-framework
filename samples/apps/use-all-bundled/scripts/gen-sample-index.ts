@@ -152,7 +152,11 @@ function cleanMarkdownLine(line: string): string {
 export function extractReadmeSummary(readmePath: string): string | undefined {
   if (!existsSync(readmePath)) return undefined;
   const raw = readFileSync(readmePath, "utf-8");
-  const body = raw.replace(/^---[\s\S]*?---\n/, "").replace(/^#\s+.+\n+/, "");
+  // A `<!-- show: … -->` line steers docgen and is no text for readers.
+  const body = raw
+    .replace(/<!--[\s\S]*?-->\n*/g, "")
+    .replace(/^---[\s\S]*?---\n/, "")
+    .replace(/^#\s+.+\n+/, "");
 
   const sectionMatch = SUMMARY_SECTION_RE.exec(body);
   if (sectionMatch?.[1]) {

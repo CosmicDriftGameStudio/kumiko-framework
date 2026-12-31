@@ -26,7 +26,7 @@ import { jobsClient } from "@cosmicdrift/kumiko-bundled-features/jobs/web";
 export const clientFeatures = [auditClient(), jobsClient() /* , yours */];
 ```
 
-The audit log appears as **Audit** for a TenantAdmin. **Jobs** and event consumers show only to a SystemAdmin. A quickstart app has no SystemAdmin: add `globalRoles: ["SystemAdmin"]` to `auth.admin` in `bin/server.ts`, restart and sign in again.
+The audit log appears as **Audit** for a TenantAdmin. **Jobs** and event consumers show only to a SystemAdmin. A quickstart app has none: [create a SystemAdmin](/en/quickstart/quickstart/#system-admin).
 
 The other two work the same way: `admin-shell` (it needs `audit`, `jobs`, `metrics` and `metrics-system`) and `user-data-rights`.
 

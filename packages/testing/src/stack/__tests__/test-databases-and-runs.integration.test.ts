@@ -325,7 +325,7 @@ describe("pushEntityProjectionTables on a database that outlives the first boot"
     await onSecondBoot(widget("required", { serial: requiredText }), async (stack) => {
       const push = pushEntityProjectionTables(stack, stack.registry);
       await expect(push).rejects.toThrow(/serial.*no default/i);
-      await expect(push).rejects.toThrow(/schema apply.*dropdb/s);
+      await expect(push).rejects.toThrow(/default.*eventMigrations.*schema apply.*dropdb/s);
     });
   });
 

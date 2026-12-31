@@ -89,7 +89,8 @@ createPublicSurface({
 <details>
 <summary>Do not rebuild these blocks, and where the prop types live</summary>
 
-`defineAppTheme` and `createPublicSurface`; the imperative blocks below plug
+Start with the two declarative pieces, `defineAppTheme` and
+`createPublicSurface`; the imperative blocks below plug
 into them. Rebuilding any of these blocks in app code is an anti-pattern: the
 framework versions carry the tokens, safe-area handling, accessibility and
 tests.

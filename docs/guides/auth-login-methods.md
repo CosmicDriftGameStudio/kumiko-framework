@@ -70,6 +70,24 @@ In `src/client.tsx`, add `authPasskeyClient()` from `@cosmicdrift/kumiko-bundled
 
 Add `createAuthMfaFeature({ issuer: "Example", factors: ["totp"] })` from `@cosmicdrift/kumiko-bundled-features/auth-mfa` to `APP_FEATURES`. `"totp"` is an authenticator app, `"email"` a code by mail. `"email"` cannot be combined with `loginMethods: "code"`: the app does not start.
 
+With passkeys, connect the two, otherwise the app does not start either:
+
+```ts illustration {11}
+// src/run-config.ts
+import { createAuthMfaFeature, mfaVerifierFromFeature } from "@cosmicdrift/kumiko-bundled-features/auth-mfa";
+
+const secondFactor = createAuthMfaFeature({ issuer: "Example", factors: ["totp"] });
+
+export const APP_FEATURES = [
+  // keep your features
+  secondFactor,
+  createAuthPasskeyFeature({
+    // keep rpId, rpName and origins
+    mfaVerifier: mfaVerifierFromFeature(secondFactor),
+  }),
+] as const;
+```
+
 [Two-step sign-in](https://docs.kumiko.rocks/en/guides/auth-mfa-setup/) shows the setup from start to finish.
 
 ## Details

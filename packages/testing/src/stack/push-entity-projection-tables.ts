@@ -106,8 +106,10 @@ async function syncExistingProjectionTable(
     throw new Error(
       `[kumiko-stack] table "${physical}" is missing required column(s) ` +
         `${unsafeColumns.map((c) => `"${c.name}"`).join(", ")} with no default. ` +
-        "The dev server only adds columns it can fill by itself. To keep your data, generate " +
-        "a migration (`bunx kumiko-schema generate <name>`) and apply it to this database: " +
+        "The dev server only adds columns it can fill by itself. To keep your data, give the field " +
+        "a default or make it optional and start again. If it has to stay required, or you renamed " +
+        "it, raise eventVersion and add an eventMigrations step that gives old events a value, then " +
+        "generate a migration (`bunx kumiko-schema generate <name>`) and apply it to this database: " +
         `\`DATABASE_URL=postgres://<user>:<password>@<host>:<port>/${devDbName} bun run bin/kumiko.ts schema apply\`. ` +
         `If the data does not matter, drop the database (\`dropdb ${devDbName}\`) and the next ` +
         "start creates it again.",

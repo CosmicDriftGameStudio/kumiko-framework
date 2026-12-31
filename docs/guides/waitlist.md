@@ -14,7 +14,7 @@ import { createWaitlistFeature } from "@cosmicdrift/kumiko-bundled-features/wait
 export const waitlistFeature = createWaitlistFeature();
 ```
 
-Your page sends name and email to `waitlist:write:submit`, no login needed. SystemAdmins then find the entry in the waitlist list in the app and can invite or reject it. A quickstart app has no SystemAdmin: add `globalRoles: ["SystemAdmin"]` to `auth.admin` in `bin/server.ts`, restart and sign in again.
+Your page sends name and email to `waitlist:write:submit`, no login needed. SystemAdmins then find the entry in the waitlist list in the app and can invite or reject it. A quickstart app has none: [create a SystemAdmin](/en/quickstart/quickstart/#system-admin).
 
 ## Change the defaults
 

@@ -140,7 +140,7 @@ source .env.dev-secrets
 bun run dev
 ```
 
-Keep `.env.dev-secrets` across restarts: with new values, data encrypted before can no longer be read and every session becomes invalid. Sign in at `http://localhost:4186` as `admin@kumiko.dev` with the password `kumiko-admin`, then continue with step 2: "My tokens" is in the menu under Administration, the scope is "Ledger (read)". The ledger starts empty, so a first question is answered with "no transactions"; the client still lists and calls the tools. The MCP address is `http://localhost:4186/api/mcp`. Claude Code and curl reach it from your machine; Claude on the web needs a public address.
+Keep `.env.dev-secrets` across restarts: with new values, data encrypted before can no longer be read and every session becomes invalid. Sign in at `http://localhost:4186` as `admin@kumiko.dev` with the password `kumiko-admin`, then [create a token](#create-a-token): "My tokens" is in the menu under Administration, the scope is "Ledger (read)". The ledger starts empty, so a first question is answered with "no transactions"; the client still lists and calls the tools. The MCP address is `http://localhost:4186/api/mcp`. Claude Code and curl reach it from your machine; Claude on the web needs a public address.
 
 </details>
 

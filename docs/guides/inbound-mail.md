@@ -123,6 +123,8 @@ const sent = await sendMailFromAccount(ctx, {
 
 ## Details
 
+<a id="what-the-framework-does-not-ship"></a>
+
 <details>
 <summary>Setup notes, and which screens the framework does not ship</summary>
 
@@ -133,8 +135,6 @@ The mailbox list, the connect and reconnect forms and the system check probe are
 </details>
 
 <a id="react-to-mails"></a>
-
-<a id="what-the-framework-does-not-ship"></a>
 
 <a id="what-a-received-mail-carries"></a>
 

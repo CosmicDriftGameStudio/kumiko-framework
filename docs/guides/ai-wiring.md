@@ -26,7 +26,7 @@ The tenant's choice counts only with its own connection. On a platform connectio
 
 ## Platform key
 
-The SystemAdmin (give yourself the role with `globalRoles` in `bin/server.ts`) stores the platform keys in **AI platform**. They are never shown again.
+The SystemAdmin ([create one](/en/quickstart/quickstart/#system-admin) in a quickstart app) stores the platform keys in **AI platform**. They are never shown again.
 
 ## Fix what the assistant says
 

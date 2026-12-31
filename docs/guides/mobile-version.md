@@ -91,14 +91,14 @@ A hand-built screen can hand an entry to the outbox. The app stores it on the de
 
 ## Details
 
+<a id="what-the-shell-draws"></a>
+
 <details>
 <summary>What the shell draws</summary>
 
 The shell signs in against your server, fetches the schema and builds menu and screens from it. It contains no code of your app. A file field that accepts `m4a`, `audio/mp4` or `audio/*` records audio. Where a native building block is missing, the shell draws a labelled placeholder and reports the gap (see [Checking gaps](#checking-gaps)).
 
 </details>
-
-<a id="what-the-shell-draws"></a>
 
 <details>
 <summary>Setup steps in full: copying the template, package versions, Metro config, environment variables, device functions</summary>
