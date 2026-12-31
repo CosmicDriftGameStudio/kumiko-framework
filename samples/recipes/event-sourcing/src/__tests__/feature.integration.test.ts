@@ -11,6 +11,11 @@
 //   - streamAllEventsByType (memory-bounded ops iteration)
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import {
+  configurePiiSubjectKms,
+  decryptPiiValueForSubject,
+  InMemoryKmsAdapter,
+} from "@cosmicdrift/kumiko-framework/crypto";
 import type { DbTx } from "@cosmicdrift/kumiko-framework/db";
 import { selectMany } from "@cosmicdrift/kumiko-framework/db";
 import type { SessionUser } from "@cosmicdrift/kumiko-framework/engine";
@@ -23,7 +28,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/event-store";
 import { rebuildProjection } from "@cosmicdrift/kumiko-framework/pipeline";
 import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
-import { seedRow } from "@cosmicdrift/kumiko-testing/helpers";
+import { resetPiiSubjectKmsForTests, seedRow } from "@cosmicdrift/kumiko-testing/helpers";
 import {
   resetEventStore,
   setupTestStack,
@@ -34,15 +39,19 @@ import { invoiceFeature, receiptTable } from "../feature";
 import { approverDirectoryTable, invoiceDetailTable } from "../schema";
 
 let stack: TestStack;
+const kms = new InMemoryKmsAdapter();
 const admin = createTestUser({ roles: ["Admin"] });
 
 beforeAll(async () => {
+  // Without a KMS personal fields stay plaintext and grouping by one would look correct.
+  configurePiiSubjectKms(kms);
   stack = await setupTestStack({ features: [invoiceFeature], systemHooks: [] });
   await unsafePushTables(stack.db, { read_showcase_approver_directory: approverDirectoryTable });
 });
 
 afterAll(async () => {
   await stack.cleanup();
+  resetPiiSubjectKmsForTests();
 });
 
 beforeEach(async () => {
@@ -66,20 +75,45 @@ type FastState = {
   snapshotHit: boolean;
 };
 
-function createInvoice(customer: string, by: SessionUser = admin) {
-  return stack.http.writeOk<{ id: string }>("showcase:write:invoice:create", { customer }, by);
+const otherTenantAdmin = createTestUser({
+  id: 99,
+  roles: ["Admin"],
+  tenantId: "00000000-0000-4000-8000-000000000042",
+});
+
+const customerIds = new Map<string, string>();
+
+function customerIdOf(customer: string): string {
+  const id = customerIds.get(customer) ?? crypto.randomUUID();
+  customerIds.set(customer, id);
+  return id;
 }
 
-function approve(id: string, amountCents: number, by: SessionUser = admin) {
-  return stack.http.writeOk(
-    "showcase:write:invoice:approve",
-    { id, amountCents, approvedBy: "cfo" },
+function decryptedDisplayName(value: unknown): Promise<string> {
+  const stored = String(value);
+  expect(stored).toStartWith("kumiko-pii:");
+  return decryptPiiValueForSubject(
+    kms,
+    stored,
+    { requestId: "event-sourcing-test" },
+    "approverDisplayName",
+  );
+}
+
+function createInvoice(customer: string, amountCents = 100, by: SessionUser = admin) {
+  return stack.http.writeOk<{ id: string }>(
+    "showcase:write:invoice:create",
+    { customerId: customerIdOf(customer), customer, amountCents },
     by,
   );
 }
 
-function pay(id: string, amountCents: number, by: SessionUser = admin) {
-  return stack.http.writeOk("showcase:write:invoice:pay", { id, amountCents }, by);
+function approve(id: string, by: SessionUser = admin) {
+  return stack.http.writeOk("showcase:write:invoice:approve", { id }, by);
+}
+
+function pay(id: string, by: SessionUser = admin) {
+  return stack.http.writeOk("showcase:write:invoice:pay", { id }, by);
 }
 
 function queryInvoice<Result>(query: string, id: string, extra: Record<string, unknown> = {}) {
@@ -87,11 +121,9 @@ function queryInvoice<Result>(query: string, id: string, extra: Record<string, u
 }
 
 function listRevenue(by: SessionUser) {
-  return stack.http.queryOk<Array<{ customer: string; paidInvoices: number; totalCents: number }>>(
-    "showcase:query:revenue:list",
-    {},
-    by,
-  );
+  return stack.http.queryOk<
+    Array<{ customerId: string; paidInvoices: number; totalCents: number }>
+  >("showcase:query:revenue:list", {}, by);
 }
 
 // Writes the history of a legacy invoice with the raw event store: ctx.events.append
@@ -101,7 +133,7 @@ async function seedDraftInvoice(invoiceId: string, customer: string) {
     await seedRow(tx, invoiceDetailTable, {
       invoiceId,
       tenantId: admin.tenantId,
-      customer,
+      customerId: customerIdOf(customer),
       status: "draft",
       amountCents: 0,
     });
@@ -111,7 +143,7 @@ async function seedDraftInvoice(invoiceId: string, customer: string) {
       tenantId: admin.tenantId,
       expectedVersion: 0,
       type: "showcase-invoice.created",
-      payload: { id: invoiceId, customer, status: "draft" },
+      payload: { id: invoiceId, customerId: customerIdOf(customer), customer, status: "draft" },
       metadata: { userId: admin.id },
     });
   });
@@ -134,13 +166,13 @@ async function appendV1Event(invoiceId: string, type: string, payload: Record<st
 
 describe("Event Sourcing Showcase", () => {
   test("create → approve → pay: inline projection reflects each step", async () => {
-    const { id } = await createInvoice("Acme");
-    await approve(id, 2500);
-    await pay(id, 2500);
+    const { id } = await createInvoice("Acme", 2500);
+    await approve(id);
+    await pay(id);
 
     const [row] = await selectMany(stack.db, invoiceDetailTable, { invoiceId: id });
     expect(row).toMatchObject({
-      customer: "Acme",
+      customerId: customerIdOf("Acme"),
       status: "paid",
       amountCents: 2500,
     });
@@ -159,23 +191,28 @@ describe("Event Sourcing Showcase", () => {
   });
 
   test("async MSP: customer-revenue accumulates across paid invoices", async () => {
-    const inv1 = await createInvoice("Acme");
-    const inv2 = await createInvoice("Acme");
-    const inv3 = await createInvoice("Globex");
-    await approve(inv1.id, 1000);
-    await pay(inv1.id, 1000);
-    await approve(inv2.id, 500);
-    await pay(inv2.id, 500);
-    await approve(inv3.id, 300);
-    await pay(inv3.id, 300);
+    const inv1 = await createInvoice("Acme", 1000);
+    const inv2 = await createInvoice("Acme", 500);
+    const inv3 = await createInvoice("Globex", 300);
+    for (const { id } of [inv1, inv2, inv3]) {
+      await approve(id);
+      await pay(id);
+    }
 
     await stack.eventDispatcher?.runOnce();
 
     const revenue = await listRevenue(admin);
 
-    const byCustomer = new Map(revenue.map((r) => [r.customer, r]));
-    expect(byCustomer.get("Acme")).toMatchObject({ paidInvoices: 2, totalCents: 1500 });
-    expect(byCustomer.get("Globex")).toMatchObject({ paidInvoices: 1, totalCents: 300 });
+    expect(revenue).toHaveLength(2);
+    const byCustomer = new Map(revenue.map((r) => [r.customerId, r]));
+    expect(byCustomer.get(customerIdOf("Acme"))).toMatchObject({
+      paidInvoices: 2,
+      totalCents: 1500,
+    });
+    expect(byCustomer.get(customerIdOf("Globex"))).toMatchObject({
+      paidInvoices: 1,
+      totalCents: 300,
+    });
   });
 
   test("loadByTypes: statuses of the requested invoices from approved/paid events only", async () => {
@@ -183,13 +220,13 @@ describe("Event Sourcing Showcase", () => {
     const requestedApproved = await createInvoice("Acme");
     const notRequested = await createInvoice("Globex");
     for (const invoice of [requestedPaid, requestedApproved, notRequested]) {
-      await approve(invoice.id, 100);
+      await approve(invoice.id);
     }
-    await pay(requestedPaid.id, 100);
-    await pay(notRequested.id, 100);
+    await pay(requestedPaid.id);
+    await pay(notRequested.id);
     await stack.http.writeOk(
       "showcase:write:invoice:acknowledge",
-      { id: requestedApproved.id, approverId: "cfo" },
+      { id: requestedApproved.id },
       admin,
     );
 
@@ -208,15 +245,15 @@ describe("Event Sourcing Showcase", () => {
   });
 
   test("asOf point-in-time read: invoice state before the pay event", async () => {
-    const { id } = await createInvoice("TimeTraveler");
-    await approve(id, 900);
+    const { id } = await createInvoice("TimeTraveler", 900);
+    await approve(id);
     // Cutoff from DB event timestamp — host Date() drifts vs Postgres now()
     // under Docker and excluded the approve event (fw#2425).
     const beforePay = await loadAggregateRaw(stack.db, id, admin.tenantId);
     expect(beforePay).toHaveLength(2);
     const cutoff = beforePay.at(-1)!.createdAt;
     await new Promise((r) => setTimeout(r, 10));
-    await pay(id, 900);
+    await pay(id);
 
     const now = await queryInvoice<{ status: string; paid: boolean }>("state", id);
     expect(now.status).toBe("paid");
@@ -281,8 +318,8 @@ describe("Event Sourcing Showcase", () => {
 
     expect((await versionOf(crypto.randomUUID(), admin)).version).toBe(0);
 
-    const { id } = await createInvoice("VersionPal");
-    await approve(id, 1000);
+    const { id } = await createInvoice("VersionPal", 1000);
+    await approve(id);
     expect((await versionOf(id, admin)).version).toBe(2);
 
     await stack.http.writeOk("showcase:write:invoice:archive", { id }, admin);
@@ -290,20 +327,15 @@ describe("Event Sourcing Showcase", () => {
     const state = await queryInvoice<{ status: string }>("state", id);
     expect(state.status).toBe("missing");
 
-    const otherTenantAdmin = createTestUser({
-      id: 98,
-      roles: ["Admin"],
-      tenantId: "00000000-0000-4000-8000-000000000042",
-    });
     expect((await versionOf(id, otherTenantAdmin)).version).toBe(0);
   });
 
   test("snapshot: fast-state uses the snapshot + upcaster-wrapped delta replay", async () => {
     // Seed a full invoice lifecycle so there are three events on the
     // stream (created, approved, paid).
-    const { id } = await createInvoice("Snapco");
-    await approve(id, 3300);
-    await pay(id, 3300);
+    const { id } = await createInvoice("Snapco", 3300);
+    await approve(id);
+    await pay(id);
 
     // Without a snapshot: fast-state still returns the correct state
     // (falls back to full replay, snapshotHit=false).
@@ -358,34 +390,117 @@ describe("Event Sourcing Showcase", () => {
   });
 
   test("tenant isolation: queryProjection auto-filters by tenant_id", async () => {
-    const otherAdmin = createTestUser({
-      id: 99,
-      roles: ["Admin"],
-      tenantId: "00000000-0000-4000-8000-000000000042",
-    });
-
-    const mine = await createInvoice("Mine");
-    const theirs = await createInvoice("Theirs", otherAdmin);
-    await approve(mine.id, 100);
-    await pay(mine.id, 100);
-    await approve(theirs.id, 200, otherAdmin);
-    await pay(theirs.id, 200, otherAdmin);
+    const mine = await createInvoice("Mine", 100);
+    const theirs = await createInvoice("Theirs", 200, otherTenantAdmin);
+    await approve(mine.id);
+    await pay(mine.id);
+    await approve(theirs.id, otherTenantAdmin);
+    await pay(theirs.id, otherTenantAdmin);
     await stack.eventDispatcher?.runOnce();
 
     const adminView = await listRevenue(admin);
-    expect(adminView.map((r) => r.customer)).toEqual(["Mine"]);
+    expect(adminView.map((r) => r.customerId)).toEqual([customerIdOf("Mine")]);
     expect(adminView[0]?.totalCents).toBe(100);
 
-    const otherView = await listRevenue(otherAdmin);
-    expect(otherView.map((r) => r.customer)).toEqual(["Theirs"]);
+    const otherView = await listRevenue(otherTenantAdmin);
+    expect(otherView.map((r) => r.customerId)).toEqual([customerIdOf("Theirs")]);
     expect(otherView[0]?.totalCents).toBe(200);
   });
 
+  test("the customer name is stored encrypted, revenue still adds up per customer id", async () => {
+    const first = await createInvoice("Acme", 100);
+    const second = await createInvoice("Acme", 200);
+    for (const { id } of [first, second]) {
+      await approve(id);
+      await pay(id);
+    }
+    await stack.eventDispatcher?.runOnce();
+
+    const [created] = await loadAggregateRaw(stack.db, first.id, admin.tenantId);
+    expect(created?.payload["customer"]).toStartWith("kumiko-pii:");
+    expect(await listRevenue(admin)).toMatchObject([
+      { customerId: customerIdOf("Acme"), paidInvoices: 2, totalCents: 300 },
+    ]);
+  });
+
+  test("two tenants with the same customer id keep separate revenue", async () => {
+    const mine = await createInvoice("Acme", 100);
+    const theirs = await createInvoice("Acme", 200, otherTenantAdmin);
+    await approve(mine.id);
+    await pay(mine.id);
+    await approve(theirs.id, otherTenantAdmin);
+    await pay(theirs.id, otherTenantAdmin);
+    await stack.eventDispatcher?.runOnce();
+
+    expect(await listRevenue(admin)).toMatchObject([
+      { customerId: customerIdOf("Acme"), paidInvoices: 1, totalCents: 100 },
+    ]);
+    expect(await listRevenue(otherTenantAdmin)).toMatchObject([
+      { customerId: customerIdOf("Acme"), paidInvoices: 1, totalCents: 200 },
+    ]);
+  });
+
+  test("another tenant's invoice is not found for approve, pay, acknowledge and archive", async () => {
+    const { id } = await createInvoice("Acme");
+
+    for (const action of ["approve", "pay", "acknowledge", "archive"]) {
+      const error = await stack.http.writeErr(
+        `showcase:write:invoice:${action}`,
+        { id },
+        otherTenantAdmin,
+      );
+      expect(error.code).toBe("not_found");
+    }
+    expect(await loadAggregateRaw(stack.db, id, admin.tenantId)).toHaveLength(1);
+  });
+
+  test("amount and approver come from the invoice and the session, not from the caller", async () => {
+    const { id } = await createInvoice("Acme", 1550);
+    // Same approver id in another tenant's directory: its name must not show up.
+    await seedRow(stack.db, approverDirectoryTable, {
+      tenantId: otherTenantAdmin.tenantId,
+      approverId: admin.id,
+      displayName: "Foreign Name",
+    });
+    const forged = { id, amountCents: 1, approvedBy: "someone-else", approverId: "someone-else" };
+    for (const action of ["approve", "pay", "acknowledge"]) {
+      await stack.http.writeOk(`showcase:write:invoice:${action}`, forged, admin);
+    }
+
+    const events = await loadAggregateRaw(stack.db, id, admin.tenantId);
+    expect(events.slice(1).map((e) => e.payload)).toEqual([
+      { amountCents: 1550, approvedBy: admin.id },
+      { amountCents: 1550 },
+      { approverId: admin.id, approverDisplayName: expect.any(String) },
+    ]);
+    expect(await decryptedDisplayName(events[3]?.payload["approverDisplayName"])).toBe(
+      `unknown:${admin.id}`,
+    );
+  });
+
+  test("a second approval and a second payment are rejected, as is paying a draft", async () => {
+    const { id } = await createInvoice("Acme");
+    const draftPay = await stack.http.writeErr("showcase:write:invoice:pay", { id }, admin);
+    await approve(id);
+    const secondApproval = await stack.http.writeErr(
+      "showcase:write:invoice:approve",
+      { id },
+      admin,
+    );
+    await pay(id);
+    const secondPay = await stack.http.writeErr("showcase:write:invoice:pay", { id }, admin);
+
+    expect(draftPay.details).toMatchObject({ reason: "not_payable" });
+    expect(secondApproval.details).toMatchObject({ reason: "already_approved" });
+    expect(secondPay.details).toMatchObject({ reason: "not_payable" });
+    expect(await loadAggregateRaw(stack.db, id, admin.tenantId)).toHaveLength(3);
+  });
+
   test("ctx.events.append with headers: Marten free key/value metadata lands in stored event", async () => {
-    const { id } = await createInvoice("MetaCo");
+    const { id } = await createInvoice("MetaCo", 700);
     await stack.http.writeOk(
       "showcase:write:invoice:approve",
-      { id, amountCents: 700, approvedBy: "cfo", geoRegion: "EU", abTestBucket: "B" },
+      { id, geoRegion: "EU", abTestBucket: "B" },
       admin,
     );
 
@@ -396,7 +511,7 @@ describe("Event Sourcing Showcase", () => {
     // Headers stay opt-in: omitting them keeps the field absent (no empty
     // object surface). Verifies we don't pollute every event with a {}.
     const { id: bareId } = await createInvoice("BareCo");
-    await approve(bareId, 100);
+    await approve(bareId);
     const bareEvents = await loadAggregateRaw(stack.db, bareId, admin.tenantId);
     const bareApproved = bareEvents.find((e) => e.type === "showcase:event:invoice-approved");
     expect(bareApproved?.metadata.headers).toBeUndefined();
@@ -405,8 +520,14 @@ describe("Event Sourcing Showcase", () => {
   test("async upcaster: invoice-acknowledged v1 enriches via directory DB lookup at read time", async () => {
     // Seed the directory so the async upcaster can find a name.
     await seedRow(stack.db, approverDirectoryTable, {
+      tenantId: admin.tenantId,
       approverId: "u-42",
       displayName: "Quincy Acknowledger",
+    });
+    await seedRow(stack.db, approverDirectoryTable, {
+      tenantId: admin.tenantId,
+      approverId: admin.id,
+      displayName: "Signed-in Admin",
     });
 
     // Append a v1 acknowledged event directly to simulate a pre-migration
@@ -444,26 +565,22 @@ describe("Event Sourcing Showcase", () => {
     // shape directly (handler resolved displayName synchronously), so
     // the upcaster is a no-op on these events.
     const { id: liveId } = await createInvoice("AckCo2");
-    await stack.http.writeOk(
-      "showcase:write:invoice:acknowledge",
-      { id: liveId, approverId: "u-42" },
-      admin,
-    );
+    await stack.http.writeOk("showcase:write:invoice:acknowledge", { id: liveId }, admin);
     const liveEvents = await loadAggregateRaw(stack.db, liveId, admin.tenantId);
     const liveAck = liveEvents.find((e) => e.type === "showcase:event:invoice-acknowledged");
     expect(liveAck?.eventVersion).toBe(2);
-    expect(liveAck?.payload).toMatchObject({
-      approverId: "u-42",
-      approverDisplayName: "Quincy Acknowledger",
-    });
+    expect(liveAck?.payload).toMatchObject({ approverId: admin.id });
+    expect(await decryptedDisplayName(liveAck?.payload["approverDisplayName"])).toBe(
+      "Signed-in Admin",
+    );
   });
 
   test("streamAllEventsByType: ops iteration walks all events without buffering", async () => {
     // Seed 25 invoices with create + approve = 50 events across the
     // showcaseInvoice aggregate type.
     for (let i = 0; i < 25; i++) {
-      const { id } = await createInvoice(`C${i}`);
-      await approve(id, 100 + i);
+      const { id } = await createInvoice(`C${i}`, 100 + i);
+      await approve(id);
     }
 
     // batchSize=10 forces 5 batches (10+10+10+10+10) — proves cursor
@@ -492,9 +609,9 @@ describe("Event Sourcing Showcase", () => {
     // plus the inline projection writes = 3 events on the stream.
     // The MSP only reacts to invoice-paid, but its cursor still has
     // to catch up to the latest events.id to be "current".
-    const { id } = await createInvoice("ConsumerLag");
-    await approve(id, 400);
-    await pay(id, 400);
+    const { id } = await createInvoice("ConsumerLag", 400);
+    await approve(id);
+    await pay(id);
 
     // Before runOnce: events on the log, MSP cursor untouched → lag > 0.
     const lagged = await getAllConsumerProgress(stack.db, [consumerName]);
@@ -559,21 +676,19 @@ describe("Event Sourcing Showcase", () => {
     // 429-shaped error response without running the handler body
     // (and therefore without touching the event store).
     const { id } = await createInvoice("RateLimited");
-    await approve(id, 100);
+    await approve(id);
 
-    for (let i = 0; i < 5; i++) {
-      await pay(id, 100);
+    // Rejected calls count against the limit too.
+    await pay(id);
+    for (let i = 0; i < 4; i++) {
+      await stack.http.writeErr("showcase:write:invoice:pay", { id }, admin);
     }
     expect(await selectMany(stack.db, receiptTable, { invoiceId: id })).toHaveLength(1);
 
     // 6th call hits the cap. queryOk/writeOk would throw on a non-2xx
     // response, hiding the wire body — go through `write` directly so
     // we can assert the 429 + RateLimitError shape.
-    const blocked = await stack.http.write(
-      "showcase:write:invoice:pay",
-      { id, amountCents: 100 },
-      admin,
-    );
+    const blocked = await stack.http.write("showcase:write:invoice:pay", { id }, admin);
     expect(blocked.status).toBe(429);
     const body = (await blocked.json()) as {
       error: { code: string; details?: { bucket?: string; limit?: number } };
@@ -592,7 +707,7 @@ describe("role-restricted write handlers", () => {
 
     const acknowledgeError = await stack.http.writeErr(
       "showcase:write:invoice:acknowledge",
-      { id, approverId: "u-42" },
+      { id },
       viewer,
     );
     const snapshotError = await stack.http.writeErr(

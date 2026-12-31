@@ -1,19 +1,33 @@
 import { defineWriteHandler, type EventDef, emitEvent } from "@cosmicdrift/kumiko-framework/engine";
+import { failNotFound, failUnprocessable } from "@cosmicdrift/kumiko-framework/errors";
 import { z } from "zod";
+import { invoiceExecutor } from "../schema";
 
-export function createInvoicePayWrite(paid: EventDef<{ amountCents: number }>) {
+export function createInvoicePayWrite(
+  paid: EventDef<{ amountCents: number }>,
+  approvedEventName: string,
+) {
   return defineWriteHandler({
     name: "invoice:pay",
-    schema: z.object({ id: z.uuid(), amountCents: z.number().int() }),
+    schema: z.object({ id: z.uuid() }),
     handler: async (event, ctx) => {
-      await emitEvent(ctx, paid, {
-        aggregateId: event.payload.id,
+      const { id } = event.payload;
+      const invoice = await invoiceExecutor.detail({ id }, event.user, ctx.db);
+      if (!invoice) return failNotFound("showcase-invoice", id);
+      const history = await ctx.events.fetchForWriting({
+        aggregateId: id,
         aggregateType: "showcase-invoice",
-        payload: { amountCents: event.payload.amountCents },
-        blindAppendReason:
-          "a payment is a fact about the invoice; the handler reads no invoice state to decide it",
       });
-      return { isSuccess: true as const, data: { id: event.payload.id } };
+      if (!history.hasEvent(approvedEventName) || history.hasEvent(paid.name)) {
+        return failUnprocessable("not_payable", { id });
+      }
+      await emitEvent(ctx, paid, {
+        aggregateId: id,
+        aggregateType: "showcase-invoice",
+        payload: { amountCents: Number(invoice["amountCents"]) },
+        expectedVersion: history.version,
+      });
+      return { isSuccess: true as const, data: { id } };
     },
     access: { roles: ["Admin"] },
     // Per-user cap: a single admin shouldn't fire more than 5 pay

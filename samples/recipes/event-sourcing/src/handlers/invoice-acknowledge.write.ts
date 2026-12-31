@@ -1,27 +1,33 @@
 import { fetchOne } from "@cosmicdrift/kumiko-framework/db";
 import { defineWriteHandler, type EventDef, emitEvent } from "@cosmicdrift/kumiko-framework/engine";
+import { failNotFound } from "@cosmicdrift/kumiko-framework/errors";
 import { z } from "zod";
-import { approverDirectoryTable } from "../schema";
+import { approverDirectoryTable, invoiceExecutor } from "../schema";
 
 export function createInvoiceAcknowledgeWrite(
   acknowledged: EventDef<{ approverId: string; approverDisplayName: string }>,
 ) {
   return defineWriteHandler({
     name: "invoice:acknowledge",
-    schema: z.object({ id: z.uuid(), approverId: z.string() }),
+    schema: z.object({ id: z.uuid() }),
     handler: async (event, ctx) => {
+      const { id } = event.payload;
+      if (!(await invoiceExecutor.detail({ id }, event.user, ctx.db))) {
+        return failNotFound("showcase-invoice", id);
+      }
+      const approverId = event.user.id;
       const row = await fetchOne<{ displayName: string }>(ctx.db, approverDirectoryTable, {
-        approverId: event.payload.approverId,
+        tenantId: event.user.tenantId,
+        approverId,
       });
-      const approverDisplayName: string = row?.displayName ?? `unknown:${event.payload.approverId}`;
       await emitEvent(ctx, acknowledged, {
-        aggregateId: event.payload.id,
+        aggregateId: id,
         aggregateType: "showcase-invoice",
-        payload: { approverId: event.payload.approverId, approverDisplayName },
+        payload: { approverId, approverDisplayName: row?.displayName ?? `unknown:${approverId}` },
         blindAppendReason:
-          "the acknowledgement reads the approver directory, not the invoice stream, so later invoice events cannot invalidate it",
+          "records that the signed-in user saw the invoice; no earlier event decides whether that is allowed, and a repeat is harmless",
       });
-      return { isSuccess: true as const, data: { id: event.payload.id } };
+      return { isSuccess: true as const, data: { id } };
     },
     access: { roles: ["Admin"] },
   });

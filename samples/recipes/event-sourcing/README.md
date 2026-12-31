@@ -23,12 +23,26 @@ Invoices flow through `draft` → `approved` → `paid` → (optional)
 
 - **`invoice-detail`** (single-stream, inline): one row per invoice,
   reacts to `created`, `approved`, `paid`.
-- **`customer-revenue`** (multi-stream, async): one row per customer,
+- **`customer-revenue`** (multi-stream, async): one row per `customerId`,
   sums up paid invoices.
+
+The customer name is personal data and stored encrypted, so two writes of the
+same name differ. That is why the read models group by `customerId`.
 
 The `approved` event is at schema version 2 — v1 stored `amount` as a
 string, v2 uses `amountCents` as an integer. The migration shows how
 old events are transparently upcast on read.
+
+## Who may write what
+
+`approve`, `pay`, `acknowledge` and `archive` take only the invoice `id`
+(`approve` also the two optional header values). Each loads the invoice
+through the tenant-scoped executor first, so another tenant's invoice is
+"not found". The amount comes from the stored invoice and the approver from
+the signed-in user. `approve` and `pay` read the stream with
+`fetchForWriting`, reject a repeat and pass `expectedVersion`.
+`acknowledge` appends with `blindAppendReason`: no earlier event decides
+whether it is allowed, and a repeat is harmless.
 
 ## Flow
 
@@ -60,11 +74,12 @@ HTTP POST /api/write { type: "showcase:write:invoice:approve", ... }
 bun kumiko test integration samples/recipes/event-sourcing
 ```
 
-Six integration tests pin everything at once:
+The integration tests cover, among others:
 
 1. Walk-through `create → approve → pay` with the inline projection
-2. Async MSP accumulates across multiple paid invoices
-3. `asOf` returns the state before payment
-4. v1 event on disk reaches the reducer as v2 (upcaster)
-5. `archiveStream` hides events from `loadAggregate`; ops bypass via `{ includeArchived }`
-6. `queryProjection` automatically filters by `tenant_id`
+2. Async MSP accumulates across paid invoices, separately per tenant
+3. Another tenant's invoice is not found; amount and approver cannot be set by the caller
+4. A second approval or payment is rejected
+5. `asOf` returns the state before payment
+6. v1 event on disk reaches the reducer as v2 (upcaster)
+7. `archiveStream` hides events from `loadAggregate`; ops bypass via `{ includeArchived }`
