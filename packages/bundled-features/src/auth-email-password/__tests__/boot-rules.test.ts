@@ -4,7 +4,7 @@ import { bootRuleViolationOf } from "../../shared/__tests__/boot-rule-violation-
 import { createAuthEmailPasswordFeature } from "../feature.ts";
 import {
   assertCodeLoginHasNoEmailMfaFactor,
-  assertLoginLinkHasMfaChecker,
+  assertMfaStatusCheckerIsWired,
   assertSignupConsentTypesRequireOptIn,
 } from "../validate-options.ts";
 import { MIN_HMAC_SECRET_LENGTH } from "../web/constants.ts";
@@ -51,20 +51,20 @@ describe("auth-email-password code login with the e-mail MFA factor", () => {
   });
 });
 
-describe("auth-email-password login link next to auth-mfa", () => {
+describe("auth-email-password next to auth-mfa", () => {
   const mfa = { name: "auth-mfa", writeHandlers: {} } as unknown as FeatureDefinition;
 
   test("without an mfaStatusChecker it violates the rule", () => {
-    const error = bootRuleViolationOf(() => assertLoginLinkHasMfaChecker([mfa], false));
-    expect(error.rule.id).toBe("auth-email-password/login-link-without-mfa-checker");
+    const error = bootRuleViolationOf(() => assertMfaStatusCheckerIsWired([mfa], false));
+    expect(error.rule.id).toBe("auth-email-password/mfa-without-status-checker");
   });
 
   test("with the checker it is fine", () => {
-    expect(() => assertLoginLinkHasMfaChecker([mfa], true)).not.toThrow();
+    expect(() => assertMfaStatusCheckerIsWired([mfa], true)).not.toThrow();
   });
 
   test("without auth-mfa no checker is needed", () => {
-    expect(() => assertLoginLinkHasMfaChecker([], false)).not.toThrow();
+    expect(() => assertMfaStatusCheckerIsWired([], false)).not.toThrow();
   });
 });
 
@@ -128,19 +128,26 @@ describe("auth-email-password signup consent boot wiring", () => {
   });
 });
 
-describe("auth-email-password login link boot wiring", () => {
+describe("auth-email-password MFA checker boot wiring", () => {
   const mfa = { name: "auth-mfa", writeHandlers: {} } as unknown as FeatureDefinition;
   const loginLink = { appUrl: "https://app.example.com/login/link" };
   const runBootChecks = (feature: ReturnType<typeof createAuthEmailPasswordFeature>) => {
     for (const check of feature.bootChecks) check({ features: [feature, mfa] });
   };
 
-  test("the feature stops the boot next to auth-mfa when no checker is wired", () => {
-    const error = bootRuleViolationOf(() =>
-      runBootChecks(createAuthEmailPasswordFeature({ loginLink })),
-    );
-    expect(error.rule.id).toBe("auth-email-password/login-link-without-mfa-checker");
-  });
+  test.each([
+    ["password", {}],
+    ["code", { loginMethods: ["code"], loginCode: { appUrl: "https://app.example.com/login" } }],
+    ["sign-in link", { loginLink }],
+  ] as const)(
+    "%s login stops the boot next to auth-mfa when no checker is wired",
+    (_name, options) => {
+      const error = bootRuleViolationOf(() =>
+        runBootChecks(createAuthEmailPasswordFeature(options)),
+      );
+      expect(error.rule.id).toBe("auth-email-password/mfa-without-status-checker");
+    },
+  );
 
   test("with a checker the boot passes", () => {
     const feature = createAuthEmailPasswordFeature({

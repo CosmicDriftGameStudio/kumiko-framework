@@ -127,7 +127,10 @@ describe("user-profile screen (projectionDetail conversion)", () => {
       style: "secondary",
     });
     const withAccountSecurity = [
-      ...features.map((x) => (x.name === "user-profile" ? linked : x)),
+      ...features
+        .filter((x) => x.name !== "auth-email-password")
+        .map((x) => (x.name === "user-profile" ? linked : x)),
+      createAuthEmailPasswordFeature({ mfaStatusChecker: async () => ({ required: false }) }),
       createAuthMfaFeature(testAuthMfaOptions),
       createAccountSecurityFeature(),
     ];

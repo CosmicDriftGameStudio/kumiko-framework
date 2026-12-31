@@ -47,7 +47,11 @@ describe("account-security composed from bundled screens", () => {
   test("passwordChange adds a password row whose screen auth-email-password ships", () => {
     const security = createAccountSecurityFeature({ passwordChange: true });
     expect(() =>
-      validateBoot([...bootFeatures(), createAuthEmailPasswordFeature(), security]),
+      validateBoot([
+        ...bootFeatures(),
+        createAuthEmailPasswordFeature({ mfaStatusChecker: async () => ({ required: false }) }),
+        security,
+      ]),
     ).not.toThrow();
   });
 

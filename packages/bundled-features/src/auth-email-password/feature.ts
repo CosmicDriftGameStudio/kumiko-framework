@@ -18,8 +18,8 @@ import { registerAuthNotifications } from "./register-notifications.ts";
 import { changePasswordScreen } from "./screens.ts";
 import {
   assertCodeLoginHasNoEmailMfaFactor,
-  assertLoginLinkHasMfaChecker,
   assertLoginMethodsValid,
+  assertMfaStatusCheckerIsWired,
   assertPasswordlessHasNoPasswordOptions,
   assertSignedTokenSecretsLongEnough,
   assertSignupConsentTypesRequireOptIn,
@@ -124,9 +124,9 @@ export function createAuthEmailPasswordFeature(
 
     registerAuthNotifications(r, codeLogin, passwordless, opts.loginLink !== undefined);
     if (codeLogin) r.bootCheck(({ features }) => assertCodeLoginHasNoEmailMfaFactor(features));
-    if (opts.loginLink) {
+    if (passwordLogin || codeLogin || opts.loginLink) {
       const hasMfaStatusChecker = opts.mfaStatusChecker !== undefined;
-      r.bootCheck(({ features }) => assertLoginLinkHasMfaChecker(features, hasMfaStatusChecker));
+      r.bootCheck(({ features }) => assertMfaStatusCheckerIsWired(features, hasMfaStatusChecker));
     }
     const signupConsent = opts.signup ? opts.signupConsent : undefined;
     if (signupConsent) {
