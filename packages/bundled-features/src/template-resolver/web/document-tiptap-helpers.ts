@@ -8,7 +8,7 @@ import {
   insertFrame,
   textFrameContent,
 } from "./document-frame-control.ts";
-import { readRowLineAttributes } from "./document-print-style.ts";
+import { readRowLineAttributes } from "./document-print-attributes.ts";
 import type { DocumentRowLine } from "./document-style-css.ts";
 import type {
   DocumentPrintBlock,

@@ -8,7 +8,7 @@ import {
   DIVIDER_WEIGHT_PT_RANGE,
   DOCUMENT_IMAGE_ALIGNMENTS,
   IMAGE_WIDTH_MM_RANGE,
-} from "./document-print-style.ts";
+} from "./document-print-attributes.ts";
 import { DOCUMENT_DATE_STYLES } from "./document-schema.ts";
 import type { TiptapContext } from "./document-tiptap-context.ts";
 import {

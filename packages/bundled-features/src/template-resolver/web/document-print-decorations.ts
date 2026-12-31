@@ -18,7 +18,7 @@ import {
   frameLocationOf,
   isSenderLine,
 } from "./document-frame-control.ts";
-import { DOCUMENT_TABLE_ALIGNMENTS, readRowLineAttributes } from "./document-print-style.ts";
+import { DOCUMENT_TABLE_ALIGNMENTS, readRowLineAttributes } from "./document-print-attributes.ts";
 import { type RepeatStripOptions, repeatStripDecorations } from "./document-repeat-strip.ts";
 import {
   addressParagraphCss,

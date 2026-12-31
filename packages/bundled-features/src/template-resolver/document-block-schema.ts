@@ -13,7 +13,7 @@ import {
   PARAGRAPH_SPACE_PT_RANGE,
   TABLE_WIDTH_MM_RANGE,
   TEXT_SIZE_PT_RANGE,
-} from "./web/document-print-style.ts";
+} from "./web/document-print-attributes.ts";
 import { DOCUMENT_DATE_STYLES, DOCUMENT_TEXT_ALIGNMENTS } from "./web/document-schema.ts";
 import { HEX_COLOR_PATTERN } from "./web/mail-layout-constants.ts";
 

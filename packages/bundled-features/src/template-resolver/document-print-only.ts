@@ -1,7 +1,7 @@
 // Server-only (happy-dom). Features of the shared document model that only a PDF can render:
 // a mail body would keep them through the rebuild, so every other kind refuses them on write.
 import type { Element as ScanElement } from "happy-dom";
-import { readFrameAttributes } from "./web/document-print-style.ts";
+import { readFrameAttributes } from "./web/document-print-attributes.ts";
 import { PDF_MAX_PAGE_EDGE_MM } from "./web/pdf-constants.ts";
 
 export const IMAGES_BLOCK_SELECTOR = "div[data-images]";
