@@ -24,7 +24,7 @@ A job is work that runs in the background; register it inside your `defineFeatur
 
 ## Set up
 
-1. Add the foundation and the IMAP provider. They need `compliance-profiles`, `tenant-lifecycle`, `secrets` and `user`. Add a file provider too, or attachments are skipped.
+1. Add the foundation and the IMAP provider. They need `compliance-profiles`, `tenant-lifecycle`, `secrets` and `user` (`includeBundled` in step 2 adds `user`). Add a file provider too, or attachments are skipped with `no_file_storage`.
 
 ```ts illustration source="samples/recipes/inbound-mail-triage/src/worker.ts#features" {11,12}
 import { createComplianceProfilesFeature } from "@cosmicdrift/kumiko-bundled-features/compliance-profiles";
@@ -128,9 +128,7 @@ const sent = await sendMailFromAccount(ctx, {
 <a id="what-the-framework-does-not-ship"></a>
 
 <details>
-<summary>Setup notes, and which screens the framework does not ship</summary>
-
-1. Mount the foundation and the IMAP provider. They need `compliance-profiles`, `tenant-lifecycle`, `secrets` and `user` (`includeBundled` in step 2 adds `user`). Mount a file provider too, or attachments are skipped with `no_file_storage`.
+<summary>Which screens the framework does not ship</summary>
 
 The mailbox list, the connect and reconnect forms and the system check probe are framework screens. A message list, a message detail with attachments and a quarantine list belong to the app, because each app shows mails in its own context (a ticket, a tenant file, an invoice inbox).
 
@@ -146,8 +144,6 @@ The mailbox list, the connect and reconnect forms and the system check probe are
 <summary>What a received mail carries: fields, limits, HTML</summary>
 
 Process mails in a job triggered by the event. `catchUp: true` also runs the job for mails that arrived before the job existed, which is what you want for a new "create a ticket from each mail" feature.
-
-Adding `catchUp` to a running app runs the job for the whole history of every tenant. Side effects such as mails or webhooks must be safe for old events.
 
 Every mail produces exactly one `inbound-message-received` event (`INBOUND_MESSAGE_RECEIVED_EVENT_QN`). The aggregate id is derived from the mailbox and the provider message id, so a replay by the provider lands on the same stream. Next to sender, recipients and subject (PII-encrypted) the payload has:
 

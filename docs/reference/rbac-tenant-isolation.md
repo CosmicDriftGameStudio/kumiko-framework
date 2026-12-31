@@ -300,7 +300,7 @@ handlers keep `access` as the only gate. The former `crossTenant: true` option i
 <details>
 <summary>Postgres row level security</summary>
 
-Since 0.390.0, row level security is on by default as a second layer under the TypeScript boundary above (decision of 2026-10-23 in [decisions](decisions.md)). Each declaration in Decision 5 maps to a Postgres scope: `ctx.db` runs in the tenant scope of the call, and `ctx.crossTenantReads`, a granted `unsafeRaw` and `ctx.systemDb` run in the system scope with their reason. Scope per transaction, the 42501 error and the boot checks are described in [security defaults](security-defaults.md#row-level-security).
+Since 0.390.0, row level security is on by default as a second layer under the TypeScript boundary above (decision of 2026-10-23 in [decisions](decisions.md)). Each declaration in Decision 5 maps to a Postgres scope: `ctx.db` runs in the tenant scope of the call, and `ctx.crossTenantReads`, `ctx.db.unsafeRawAllTenants()` and `ctx.systemDb` run in the system scope with their reason. `ctx.db.unsafeRaw()` stays in the tenant scope. Scope per transaction, the 42501 error and the boot checks are described in [security defaults](security-defaults.md#row-level-security).
 
 </details>
 

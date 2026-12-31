@@ -45,13 +45,11 @@ Send a mail to an address that exists. Within a minute its entry in the delivery
 <a id="what-goes-into-the-app"></a>
 
 <details>
-<summary>Import path, which messages are accepted and the rate limit</summary>
+<summary>Which messages are accepted and the rate limit</summary>
 
-Scaleway Transactional Email reports what happened to each mail through "Topics and Events". The route below receives those events and records them against the delivery attempt, so the delivery log shows "Delivered" or "Undeliverable".
+The [mail feedback sample](../../samples/recipes/mail-feedback/) sends a mail, delivers a signed report and shows that the address gets no more mail.
 
-`MAIL_TOPIC_ARN` is your TopicArn, `arn:scw:sns:fr-par:<project>:<topic>`, and the app passes `extraRoutes: mailFeedbackRoutes()`. The [mail feedback sample](../../samples/recipes/mail-feedback/) sends a mail, delivers a signed report and shows that the address gets no more mail.
-
-Import it from `@cosmicdrift/kumiko-bundled-features/mail-feedback-scaleway`. Only topics listed in `topicArns` are accepted: any Scaleway customer can publish validly signed messages to a topic of their own, so a signature alone does not prove the message is yours. The signing certificate must also chain to Scaleway's CA, be downloaded from Scaleway's own host and the message must be at most 24 hours old.
+Only topics listed in `topicArns` are accepted: any Scaleway customer can publish validly signed messages to a topic of their own, so a signature alone does not prove the message is yours. The signing certificate must also chain to Scaleway's CA, be downloaded from Scaleway's own host and the message must be at most 24 hours old.
 
 The route accepts 6000 requests per minute from one sender address, since Scaleway delivers from few addresses; change it with `requestsPerMinutePerIp`.
 
