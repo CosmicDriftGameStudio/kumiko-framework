@@ -35,7 +35,8 @@ if (entry === "--help" || entry === "-h") {
   process.stdout.write(USAGE);
   process.exit(0);
 }
-if (entry === undefined || entry === "") {
+const isMissingOrFlag = entry === undefined || entry === "" || entry.startsWith("-");
+if (isMissingOrFlag) {
   process.stderr.write(USAGE);
   process.exit(2);
 }
@@ -85,7 +86,7 @@ const spawnServer = (startedBy: "wrapper" | "edit"): void => {
   const startedAt = Date.now();
   // Taken before the start: a fix saved while the broken server is still coming up counts too.
   const lastChange = newestChange(editRoots());
-  const child = spawn(bunPath, [...process.execArgv, entry, ...passthroughArgs], {
+  const child = spawn(bunPath, ["run", ...process.execArgv, entry, ...passthroughArgs], {
     stdio: "inherit",
     // Error responses carry cause details only under an explicit development/test NODE_ENV,
     // so a local dev run without one would hide them.
