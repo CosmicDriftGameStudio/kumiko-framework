@@ -1,3 +1,4 @@
+// @runtime client
 import { formalLocaleTag } from "@cosmicdrift/kumiko-framework/ui-types";
 import type { GermanAddress } from "./formal";
 
