@@ -26,7 +26,7 @@ detail: A screen form with a list wider than the default column widens to 896px,
 feature: renderer
 type: fix
 title: A custom screen without a component says which file and key to add
-detail: The message names components in src/features/<name>/web/index.ts, keyed by the screen id.
+detail: The message names clientFeatures in src/client.tsx and, for a feature of your own, components in src/features/<name>/web/index.ts, keyed by the screen id.
 -->
 
 <!-- kumiko-changes

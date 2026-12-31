@@ -114,7 +114,7 @@ describe("KumikoScreen: which screen may be shown", () => {
 
     const text = screen.getByTestId("kumiko-screen-custom-placeholder").textContent;
     expect(text).toContain("src/features/tasks/web/index.ts");
-    expect(text).toContain("key board to components");
+    expect(text).toContain("under the key board");
   });
 
   test("custom screen registered with lazyScreen: loading banner until its code has arrived", async () => {
