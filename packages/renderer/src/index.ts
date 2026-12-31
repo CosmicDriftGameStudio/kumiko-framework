@@ -279,6 +279,8 @@ export { useStreamHandler } from "./hooks/use-stream-handler.ts";
 export type { UseSubmitResult } from "./hooks/use-submit.ts";
 export { useSubmit } from "./hooks/use-submit.ts";
 export type {
+  LazyBundle,
+  LazyTranslations,
   LocaleProviderProps,
   TranslationBundle,
   TranslationsByKey,

@@ -14,28 +14,8 @@ import {
   useOptionalTranslation,
   useTranslation,
 } from "../i18n.tsx";
+import { createSwitchableLocaleResolver } from "./switchable-locale-resolver.ts";
 
-// Stateful resolver fixture: we drive locale changes with setState
-// and the test asserts re-render via subscribe.
-function makeStatefulResolver(initial: string): LocaleResolver {
-  let current = initial;
-  const listeners = new Set<() => void>();
-  return {
-    translate: (key: string) => key,
-    locale: () => current,
-    timeZone: () => "UTC",
-    subscribe: (l: () => void) => {
-      listeners.add(l);
-      return () => {
-        listeners.delete(l);
-      };
-    },
-    setLocale: (next: string) => {
-      current = next;
-      for (const l of listeners) l();
-    },
-  };
-}
 const wrap =
   (resolver: LocaleResolver, fallbackBundles?: TranslationsByLocale[]) =>
   ({ children }: { readonly children: ReactNode }): ReactNode => (
@@ -209,7 +189,7 @@ function GreetMessageProbe(): ReactNode {
 
 describe("useTranslation — re-render on locale change", () => {
   test("subscribe fires when setLocale runs, hook returns new value", () => {
-    const resolver = makeStatefulResolver("de");
+    const resolver = createSwitchableLocaleResolver("de");
     const bundles: TranslationsByLocale[] = [{ de: { greet: "Hallo" }, en: { greet: "Hello" } }];
     const { getByTestId } = render(
       <LocaleProvider resolver={resolver} fallbackBundles={bundles}>

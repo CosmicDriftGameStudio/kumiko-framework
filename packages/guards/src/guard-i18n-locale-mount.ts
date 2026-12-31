@@ -22,6 +22,7 @@ import { dirname, join } from "node:path";
 import {
   type FileSystemHost,
   type Identifier,
+  type JsxAttribute,
   type Node,
   type ObjectLiteralExpression,
   type SourceFile,
@@ -84,11 +85,13 @@ function gateFor(sf: SourceFile, cache: Map<string, Gate>): Gate | undefined {
   return gate;
 }
 
-// localeDeClient() in clientFeatures is matched by call text; `{ de: ... }` also
+const GERMAN_CLIENT_FACTORIES = new Set(["localeDeClient", "localeDeOnDemandClient"]);
+
+// localeDeClient() / localeDeOnDemandClient() in clientFeatures is matched by call text; `{ de: ... }` also
 // covers a raw <LocaleProvider fallbackBundles={[{ de: bundle }, ...]}> composition
-// that does not use a localeDeClient() call.
+// that uses neither call.
 function localeDeClientRef(node: Node): boolean {
-  if (node.isKind(SyntaxKind.Identifier) && node.getText() === "localeDeClient") return true;
+  if (node.isKind(SyntaxKind.Identifier)) return GERMAN_CLIENT_FACTORIES.has(node.getText());
   if (node.isKind(SyntaxKind.CallExpression)) return localeDeClientRef(node.getExpression());
   if (node.isKind(SyntaxKind.PropertyAccessExpression))
     return localeDeClientRef(node.getExpression());
@@ -194,9 +197,14 @@ function elementRegistersGerman(el: Node, depth = 0): boolean {
     return localeDeClientRef(el.getExpression());
   }
   if (el.isKind(SyntaxKind.ObjectLiteralExpression)) {
-    return el
-      .getProperties()
-      .some((p) => p.isKind(SyntaxKind.PropertyAssignment) && p.getNameNode().getText() === "de");
+    return el.getProperties().some((p) => {
+      if (!p.isKind(SyntaxKind.PropertyAssignment)) return false;
+      const name = p.getNameNode().getText();
+      if (name === "de") return true;
+      // lazyBundles entry: { translations: localeDeOnDemandClient().lazyTranslations }
+      const init = p.getInitializer();
+      return name === "translations" && init !== undefined && localeDeClientRef(init);
+    });
   }
   return false;
 }
@@ -206,6 +214,12 @@ function jsxTagNameOf(attr: Node): string | undefined {
   if (el?.isKind(SyntaxKind.JsxOpeningElement)) return el.getTagNameNode().getText();
   if (el?.isKind(SyntaxKind.JsxSelfClosingElement)) return el.getTagNameNode().getText();
   return undefined;
+}
+
+function attributeRegistersGerman(attr: JsxAttribute | undefined): boolean {
+  const init = attr?.getInitializer();
+  const expr = init?.isKind(SyntaxKind.JsxExpression) ? init.getExpression() : undefined;
+  return arrayElementsOf(expr)?.some((el) => elementRegistersGerman(el)) ?? false;
 }
 
 // `clientFeatures: [...]`, `clientFeatures,` (shorthand) and `clientFeatures: clientFeatures`
@@ -329,10 +343,11 @@ function clientMountViolations(sf: SourceFile): GuardViolation[] {
   for (const attr of sf.getDescendantsOfKind(SyntaxKind.JsxAttribute)) {
     if (attr.getNameNode().getText() !== "fallbackBundles") continue;
     if (jsxTagNameOf(attr) !== "LocaleProvider") continue;
-    const init = attr.getInitializer();
-    const expr = init?.isKind(SyntaxKind.JsxExpression) ? init.getExpression() : undefined;
-    const elements = arrayElementsOf(expr);
-    const registered = elements?.some((el) => elementRegistersGerman(el)) ?? false;
+    const lazyAttr = attr
+      .getParent()
+      ?.getChildrenOfKind(SyntaxKind.JsxAttribute)
+      .find((sibling) => sibling.getNameNode().getText() === "lazyBundles");
+    const registered = [attr, lazyAttr].some(attributeRegistersGerman);
     if (!registered) {
       violations.push({
         file: sf.getFilePath(),

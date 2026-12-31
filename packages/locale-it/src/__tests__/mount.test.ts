@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { localeIt } from "../index";
+import { localeItOnDemandClient } from "../on-demand";
 import { localeItBundle } from "../strings";
 import { localeItClient } from "../web";
 
@@ -13,5 +14,10 @@ describe("localeIt mount", () => {
     expect(feature.name).toBe("locale-it");
     expect(feature.translations?.["kumiko.actions.save"]?.["it"]).toBe("Salva");
     expect(localeItBundle["auth.mail.reset.button"]).toBe("Imposta la password");
+  });
+
+  test("the on-demand client loads the same texts as the eager client", async () => {
+    const loaded = await localeItOnDemandClient().lazyTranslations.it();
+    expect(loaded).toEqual(localeItClient().translations);
   });
 });

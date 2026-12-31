@@ -17,6 +17,8 @@ import type {
   ContentEditorComponent,
   ContentPreviewsMap,
   ExtensionSectionComponent,
+  LazyBundle,
+  LazyTranslations,
   QualifiedContentCollection,
   TranslationsByLocale,
 } from "../../index.ts";
@@ -46,6 +48,8 @@ export type ClientFeatureDefinition = {
    * (for example, i18next) takes precedence and can override individual keys
    * without replacing the feature bundles entirely. */
   readonly translations?: TranslationsByLocale;
+  /** Like `translations`, but each language loads only once it is active (language packs). */
+  readonly lazyTranslations?: LazyTranslations;
   /** Custom screen components, mapped by screenId. When a schema screen has
    * `type: "custom"`, KumikoScreen looks up and renders the matching component
    * in this map, merged from all client features. This keeps routing out of
@@ -127,4 +131,20 @@ export function stackWrappers(
     const key = `${Wrapper.displayName ?? Wrapper.name ?? "wrapper"}-${i}`;
     return <Wrapper key={key}>{acc}</Wrapper>;
   }, inner);
+}
+
+/** The features' texts for the LocaleProvider, in feature order. */
+export function featureTranslationBundles(features: readonly ClientFeatureDefinition[]): {
+  readonly bundles: readonly TranslationsByLocale[];
+  readonly lazyBundles: readonly LazyBundle[] | undefined;
+} {
+  const bundles: TranslationsByLocale[] = [];
+  const lazyBundles: LazyBundle[] = [];
+  for (const feature of features) {
+    if (feature.translations !== undefined) bundles.push(feature.translations);
+    if (feature.lazyTranslations !== undefined) {
+      lazyBundles.push({ translations: feature.lazyTranslations, after: bundles.length });
+    }
+  }
+  return { bundles, lazyBundles: lazyBundles.length > 0 ? lazyBundles : undefined };
 }
