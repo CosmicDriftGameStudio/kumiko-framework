@@ -1,7 +1,7 @@
 {
   "name": "create-kumiko-app",
   "version": "0.431.0",
-  "description": "`bun create kumiko-app <name>` — scaffold a new Kumiko app with an interactive feature picker.",
+  "description": "Create a TypeScript business app with sign-in, tenants and an AI assistant (bring your own AI key): bun create kumiko-app my-app",
   "license": "MIT",
   "author": "Marc Frost <marc@cosmicdriftgamestudio.com>",
   "repository": {

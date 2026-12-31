@@ -1,7 +1,7 @@
 {
   "name": "@cosmicdrift/kumiko-ai-agent",
   "version": "0.431.0",
-  "description": "AI-Agent — tool-loop agent core: turn entity, stream:turn tool loop, ask_user clarify, approve/reject proposals",
+  "description": "AI assistant for Kumiko apps. It works with your app's records, shows what it is going to change and, by default, waits for approval.",
   "license": "MIT",
   "author": "Marc Frost <marc@cosmicdriftgamestudio.com>",
   "type": "module",

@@ -1,7 +1,7 @@
 {
   "name": "@cosmicdrift/kumiko-prompt-store",
   "version": "0.431.0",
-  "description": "Prompt-Store — event-sourced, versioned prompt templates with rollback + an active-version resolver.",
+  "description": "Keeps the prompts of your Kumiko app versioned and editable without a deploy.",
   "license": "MIT",
   "author": "Marc Frost <marc@cosmicdriftgamestudio.com>",
   "type": "module",

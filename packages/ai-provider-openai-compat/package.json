@@ -1,7 +1,7 @@
 {
   "name": "@cosmicdrift/kumiko-ai-provider-openai-compat",
   "version": "0.431.0",
-  "description": "OpenAI-Chat-Completions-API LLMProvider plugin for ai-foundation. Direct-fetch implementation — no OpenAI-SDK dep. Covers OpenAI/Ollama/vLLM/llama.cpp/OpenRouter.",
+  "description": "Use models from OpenAI, OpenRouter, Ollama, vLLM or llama.cpp in your Kumiko app.",
   "license": "MIT",
   "author": "Marc Frost <marc@cosmicdriftgamestudio.com>",
   "type": "module",

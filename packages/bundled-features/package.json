@@ -1,7 +1,7 @@
 {
   "name": "@cosmicdrift/kumiko-bundled-features",
   "version": "0.431.0",
-  "description": "Built-in features — tenant, user, auth, delivery. The stuff you'd rewrite anyway, already typed.",
+  "description": "Ready-made features for Kumiko apps: sign-in, tenants, billing, files, mail, audit log and an MCP server for AI clients such as Claude.",
   "license": "MIT",
   "author": "Marc Frost <marc@cosmicdriftgamestudio.com>",
   "repository": {
