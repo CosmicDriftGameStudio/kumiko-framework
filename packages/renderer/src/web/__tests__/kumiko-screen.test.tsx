@@ -5,12 +5,15 @@ import type {
   ProjectionListScreenDefinition,
   ScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
+import type { ReactNode } from "react";
 import { LIVE_REFETCH_COALESCE_MS } from "../../hooks/live-refetch-scheduler.ts";
 import {
+  CustomScreensProvider,
   DispatcherProvider,
   HomeScreenProvider,
   KumikoScreen,
   LIVE_RESYNC_EVENT_TYPE,
+  lazyScreen,
   NavProvider,
   UserRolesProvider,
 } from "../../index.ts";
@@ -100,6 +103,29 @@ describe("KumikoScreen: which screen may be shown", () => {
     expect(placeholder.textContent).toContain("dashboard");
     expect(placeholder.textContent).toContain("tasks");
     expect(placeholder.textContent).toContain("clientFeatures");
+  });
+
+  test("custom screen registered with lazyScreen: loading banner until its code has arrived", async () => {
+    const dashboard: ScreenDefinition = {
+      id: "dashboard",
+      type: "custom",
+      renderer: { react: "Dashboard" },
+    };
+    let codeArrived: (module: { default: () => ReactNode }) => void = () => {};
+    const LazyDashboard = lazyScreen(
+      () => new Promise<{ default: () => ReactNode }>((resolve) => (codeArrived = resolve)),
+    );
+    mountTasks(dashboard, {
+      frame: (view) => (
+        <CustomScreensProvider value={{ dashboard: LazyDashboard }}>{view}</CustomScreensProvider>
+      ),
+    });
+
+    expect(screen.queryByTestId("kumiko-screen-loading")).not.toBeNull();
+
+    await act(async () => codeArrived({ default: () => <p>dashboard content</p> }));
+    expect((await screen.findByText("dashboard content")).textContent).toBe("dashboard content");
+    expect(screen.queryByTestId("kumiko-screen-loading")).toBeNull();
   });
 });
 

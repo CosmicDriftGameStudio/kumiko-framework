@@ -164,6 +164,7 @@ function firstNavScreenId(app: AppSchema, navMembers: string[] | undefined, visi
 function formatMoney(amountMinor: number, currency: string, options?: FormatMoneyOptions): string;
 function formatPath(target: ScreenTarget): string;
 function formatRelativeWhen(value: string, now?: number): string;
+function lazyScreen(load: () => Promise<{ default: ComponentType; }>): LazyExoticComponent<ComponentType>;
 function niceTicks(min: number, max: number, tickCount: number): number[]; // Evenly spaced round tick values covering min..max; the outer ticks may lie beyond the data.
 function parsePath(pathname: string, hasWorkspaces?: boolean): NavRoute | undefined;
 function parseTargetFromSearchParams(params: Readonly<Record<string, string>>): TargetRef | undefined; // Parses the current search parameters back into a TargetRef.
@@ -242,6 +243,9 @@ class FileDownloadFailedError extends Error {
 }
 class FileUploadFailedError extends Error { // Carries the server's own `error` message when the upload endpoint sent one.
   constructor(message: string, fromServer: boolean, httpStatus?: number, code?: string, i18nKey?: string);
+}
+class ScreenCodeLoadError extends Error {
+  constructor(cause: unknown);
 }
 ```
 

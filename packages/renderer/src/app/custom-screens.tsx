@@ -4,9 +4,35 @@
 // clientFeatures.components and mounts the provider; tests that check
 // individual custom screens mount the provider directly.
 
-import { type ComponentType, createContext, type ReactNode, useContext } from "react";
+import {
+  type ComponentType,
+  createContext,
+  type LazyExoticComponent,
+  lazy,
+  type ReactNode,
+  useContext,
+} from "react";
 
 export type CustomScreensMap = Readonly<Record<string, ComponentType>>;
+
+export class ScreenCodeLoadError extends Error {
+  constructor(cause: unknown) {
+    const reason = cause instanceof Error ? cause.message : String(cause);
+    super(`screen code could not be loaded: ${reason}`, { cause });
+    this.name = "ScreenCodeLoadError";
+  }
+}
+
+// React.lazy keeps a rejected import for good, so the typed error tells the boundary to reload the page.
+export function lazyScreen(
+  load: () => Promise<{ default: ComponentType }>,
+): LazyExoticComponent<ComponentType> {
+  return lazy(() =>
+    load().catch((cause: unknown) => {
+      throw new ScreenCodeLoadError(cause);
+    }),
+  );
+}
 
 const CustomScreensContext = createContext<CustomScreensMap | undefined>(undefined);
 

@@ -4,7 +4,7 @@ import {
   SCREEN_ERROR_FALLBACK_TEST_ID,
 } from "@cosmicdrift/kumiko-types/error-boundary";
 import type { PropsWithChildren, ReactNode } from "react";
-import type { FeatureSchema } from "../../index.ts";
+import { type FeatureSchema, lazyScreen } from "../../index.ts";
 import type { CreateKumikoAppOptions } from "../app/create-app.tsx";
 import { openApp, openUrl, stopAppAfterEach } from "./_app-boot-stage.tsx";
 import { act, click, screen } from "./test-utils.tsx";
@@ -95,6 +95,18 @@ test("a throwing screen shows a card in the shell, is logged, and recovers on re
   await click(screen.getByTestId(`${SCREEN_ERROR_FALLBACK_TEST_ID}-reset`));
   expect(shown("boom-recovered")).toBe(true);
   expect(shown(SCREEN_ERROR_FALLBACK_TEST_ID)).toBe(false);
+});
+
+test("a screen whose code cannot be loaded reloads the page on retry", async () => {
+  const reload = spyOn(window.location, "reload").mockImplementation(() => {});
+  const Unloadable = lazyScreen(() => Promise.reject(new Error("chunk-gone")));
+  const card = await openBoom({
+    clientFeatures: [{ name: "probe", components: { boom: Unloadable } }],
+  });
+  expect(card.textContent).toContain("chunk-gone");
+
+  await click(screen.getByTestId(`${SCREEN_ERROR_FALLBACK_TEST_ID}-reset`));
+  expect(reload).toHaveBeenCalledTimes(1);
 });
 
 test("navigating to another screen clears the card", async () => {

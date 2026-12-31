@@ -73,6 +73,7 @@ import {
   type QualifiedContentCollection,
   qualifyScreenId,
   type ReturnHost,
+  ScreenCodeLoadError,
   ScreenMissingState,
   type SessionEndedSignal,
   SessionEndedSignalProvider,
@@ -807,7 +808,12 @@ function RoutedScreen({
         onError: (error, info, context) => onBoundaryError(error, info, { ...context, screen: qn }),
       })}
       fallback={({ error, errorId, reset }) => (
-        <ScreenErrorFallback screen={qn} error={error} errorId={errorId} onReset={reset} />
+        <ScreenErrorFallback
+          screen={qn}
+          error={error}
+          errorId={errorId}
+          onReset={error instanceof ScreenCodeLoadError ? () => window.location.reload() : reset}
+        />
       )}
     >
       <ScreenFocus screen={activeScreen} screens={allScreens}>

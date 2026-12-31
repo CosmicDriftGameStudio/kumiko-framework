@@ -3,6 +3,7 @@
 // helpers: createKumikoApp (react-dom bootstrap), defaultPrimitives (HTML),
 // useBrowserNavApi (window.history), createEventSourceLiveEvents, KumikoLink.
 
+export { lazyScreen, ScreenCodeLoadError } from "../app/custom-screens.tsx";
 export type { NavReparentOverride } from "../app/filter-app-schema-navs.ts";
 export {
   filterAppSchemaNavsByAllowlist,
