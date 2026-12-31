@@ -20,10 +20,7 @@ A document register on top of existing records: captured files with a category, 
 
 ## Source
 
-Feature entry point: `src/feature.ts`.
-
-```ts file=<rootDir>/_samples/recipes-documents/src/feature.ts
-```
+Feature entry point: [`src/feature.ts`](src/feature.ts).
 
 ## Tests
 

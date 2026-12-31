@@ -22,7 +22,7 @@ export const FILES_TENANT_DATA_FEATURE = "files-tenant-data" as const;
 export function createFilesTenantDataFeature(): FeatureDefinition {
   return defineFeature(FILES_TENANT_DATA_FEATURE, (r) => {
     r.describe(
-      "GDPR coverage for the `files` feature's `fileRef` entity: tenant-destroy row purge (EXT_TENANT_DATA) and full storage-prefix binary wipe (EXT_STORAGE_PROVIDER), plus a manual backfill/GC job that sweeps derivatives orphaned by a forget/tenant-destroy that ran before binary cleanup was wired into those flows. Requires `tenant-lifecycle`, optionalRequires `files`.",
+      "GDPR coverage for the `files` feature's `fileRef` entity: tenant-destroy row purge (EXT_TENANT_DATA) and full storage-prefix binary wipe (EXT_STORAGE_PROVIDER), plus a manual backfill/GC job that sweeps derivatives orphaned by a forget/tenant-destroy that ran before binary cleanup was wired into those flows.",
     );
     r.uiHints({
       displayLabel: "Files · Tenant-Destroy & Derivative GC",

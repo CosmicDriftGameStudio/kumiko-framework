@@ -1,5 +1,7 @@
 # Email bounce handling with Scaleway example
 
+<!-- show: src/feature.ts#mail-feedback -->
+
 Scaleway reports what happened to each mail. The route in `src/feature.ts` records that report
 against the delivery attempt, and a missing mailbox is blocked so no further mail goes there.
 

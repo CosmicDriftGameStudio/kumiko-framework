@@ -6,15 +6,13 @@ evidence: "kumiko-framework#4554; bundled-features/src/mcp-server, framework/src
 
 # Your app as an MCP server
 
-With the `mcp-server` feature your app answers MCP at `POST /api/mcp`. Claude, Claude Code or n8n then call your handlers as tools, with a personal access token.
+Claude, Claude Code or n8n can read your app's data and use it as tools, with a personal access token.
 
-## Get started
+<a id="get-started"></a>
 
-### 1. Switch it on
+<a id="1-switch-it-on"></a>
 
-`mcp-server` needs `personal-access-tokens`, `agent-tools` and `audit` next to it. A scope names the handlers a token may reach:
-
-```ts illustration source="samples/recipes/mcp-sign-in/src/tokens-only.ts"
+```ts illustration source="samples/recipes/mcp-sign-in/src/tokens-only.ts" {8,13}
 import { createAgentToolsFeature } from "@cosmicdrift/kumiko-bundled-features/agent-tools";
 import { createAuditFeature } from "@cosmicdrift/kumiko-bundled-features/audit";
 import { createMcpServerFeature } from "@cosmicdrift/kumiko-bundled-features/mcp-server";
@@ -31,11 +29,38 @@ export const mcpFeatures = [
 ];
 ```
 
-A pattern has the form `<feature>:query:<entity>:<action>`. `orders:query:order:*` lets the token call every query of the entity `order` in the feature `orders`, such as `list` and `detail`. Only a `*` at the end is a wildcard.
+The app now answers MCP at `POST /api/mcp`. A scope (here `orders`) names what a token may reach. A client can only read unless you allow [suggestions](#allow-suggestions).
 
-**Writing.** Out of the box a client can only read. The only writes it can get are suggestions that a person still approves in your app. Such a handler declares `agent: { risk: "low", effect: "proposal" }`, and you allow it by name in two places:
+<a id="2-create-a-token"></a>
 
-```ts illustration
+## Create a token
+
+Open "My tokens", press "Create a new token", choose "AI tools such as Claude or n8n (MCP)" and the scopes. Copy the token: it starts with `kmcp_` and is shown once. Use an account that has only the rights the client needs.
+
+The screen needs `personalAccessTokensClient()` from `@cosmicdrift/kumiko-bundled-features/personal-access-tokens/web` in your `clientFeatures`. It has no menu entry of its own. Add one inside your `defineFeature`:
+
+```ts illustration {1}
+r.nav({ id: "api-tokens", label: "my-app:nav.apiTokens", screen: "personal-access-tokens:screen:api-tokens" });
+r.translations({ keys: { "my-app:nav.apiTokens": { de: "Meine Tokens", en: "My tokens" } } });
+```
+
+## Connect a client
+
+With Claude Code:
+
+```bash
+claude mcp add --transport http my-app https://<your-app>/api/mcp --header "Authorization: Bearer <token>"
+```
+
+Then ask about data in the scope, for example "Which orders do we have?".
+
+**Tool results go to the provider of the AI client.** Treat a token like an export of the data its scopes reach.
+
+## Allow suggestions
+
+A client can propose a change that a person still approves in your app. Declare the handler with `agent: { risk: "low", effect: "proposal" }`, then name it in the scope and in `writeAllowlist`.
+
+```ts illustration {6,11}
 createPersonalAccessTokensFeature({
   scopes: {
     orders: {
@@ -49,26 +74,29 @@ createPersonalAccessTokensFeature({
 createMcpServerFeature({ writeAllowlist: ["orders:write:order:suggest-discount"] });
 ```
 
-The token screen "My tokens" has no menu entry of its own. Place it from one of your app's features:
+## Let users sign in instead of pasting a token
 
-```ts illustration
-r.nav({ id: "api-tokens", label: "my-app:nav.apiTokens", screen: "personal-access-tokens:screen:api-tokens" });
-r.translations({ keys: { "my-app:nav.apiTokens": { de: "Meine Tokens", en: "My tokens" } } });
-```
+Add the OAuth server. The recipe [`mcp-sign-in`](https://github.com/CosmicDriftGameStudio/kumiko-framework/tree/main/samples/recipes/mcp-sign-in) shows the wiring.
+
+## Details
+
+<details>
+<summary>Required features, scope patterns, write rules and tiers</summary>
+
+`mcp-server` needs `personal-access-tokens`, `agent-tools` and `audit` next to it. A scope names the handlers a token may reach.
+
+A pattern has the form `<feature>:query:<entity>:<action>`. `orders:query:order:*` lets the token call every query of the entity `order` in the feature `orders`, such as `list` and `detail`. Only a `*` at the end is a wildcard.
+
+**Writing.** Out of the box a client can only read. The only writes it can get are suggestions that a person still approves in your app. Such a handler declares `agent: { risk: "low", effect: "proposal" }`, and you allow it by name in two places (see [Allow suggestions](#allow-suggestions)).
 
 If your app has tiers, add `mcp-server` and `audit` to the tiers that may use MCP.
 
-### 2. Create a token
+</details>
 
-Open the screen "My tokens" and press "Create a new token". Choose "AI tools such as Claude or n8n (MCP)" and the scopes, then copy the token. It starts with `kmcp_` and is shown once. A token reads what its owner may read, so use an account that has only the rights the client needs.
+<a id="3-connect-a-client"></a>
 
-### 3. Connect a client
-
-**Claude Code**, the quickest way to try it:
-
-```bash
-claude mcp add --transport http my-app https://<your-app>/api/mcp --header "Authorization: Bearer <token>"
-```
+<details>
+<summary>Connecting Claude on web and desktop, and n8n</summary>
 
 **Claude** (web and desktop): add a custom connector with the URL `https://<your-app>/api/mcp`. The dialog differs between accounts:
 
@@ -81,9 +109,14 @@ To let users sign in instead of pasting a token, add the OAuth server: the recip
 
 **n8n**: the MCP client node with HTTP Streamable, the same URL and an `Authorization` header credential.
 
-### 4. Ask the first question
-
 Ask about data the scope covers, for example "Which orders do we have?". With the `orders` scope Claude calls the list tool for orders and answers from the rows.
+
+</details>
+
+<a id="4-ask-the-first-question"></a>
+
+<details>
+<summary>The client shows no tools: how to check the server</summary>
 
 If the client shows no tools, ask the server directly:
 
@@ -98,7 +131,12 @@ curl -s https://<your-app>/api/mcp -H "Authorization: Bearer <token>" -H "Conten
 | 403 `feature_disabled` | `mcp-server` or `audit` is switched off for the tenant (tier or toggle) |
 | An empty tool list | No low-risk query is covered by both the scopes and the roles of the token's owner, or `generatedTools` is `false` and the allowlists are empty |
 
-## Try it in the sample app
+</details>
+
+<a id="try-it-in-the-sample-app"></a>
+
+<details>
+<summary>Try it in the sample app of the framework repository</summary>
 
 The sample app `samples/apps/use-all-bundled` in the framework repository has MCP switched on, with a `ledger` scope. In a checkout of the repository:
 
@@ -114,9 +152,14 @@ source .env.dev-secrets
 bun run dev
 ```
 
-Keep `.env.dev-secrets` across restarts: with new values, data encrypted before can no longer be read and every session becomes invalid. Sign in at `http://localhost:4186` as `admin@kumiko.dev` with the password `kumiko-admin`, then continue with step 2: "My tokens" is in the menu under Administration, the scope is "Ledger (read)". The ledger starts empty, so a first question is answered with "no transactions"; the client still lists and calls the tools. The MCP address is `http://localhost:4186/api/mcp`. Claude Code and curl reach it from your machine; Claude on the web needs a public address.
+Keep `.env.dev-secrets` across restarts: with new values, data encrypted before can no longer be read and every session becomes invalid. Sign in at `http://localhost:4186` as `admin@kumiko.dev` with the password `kumiko-admin`, then [create a token](#create-a-token): "My tokens" is in the menu under Administration, the scope is "Ledger (read)". The ledger starts empty, so a first question is answered with "no transactions"; the client still lists and calls the tools. The MCP address is `http://localhost:4186/api/mcp`. Claude Code and curl reach it from your machine; Claude on the web needs a public address.
 
-## What a token sees
+</details>
+
+<a id="what-a-token-sees"></a>
+
+<details>
+<summary>What a token sees: tools, personal data, permissions</summary>
 
 - Only queries with `risk: "low"` become tools. The generated entity tools (`get_`, `list_`, `search_`, `find_..._by_...`) are offered by default; an own query handler is a tool only when the app lists it in `createMcpServerFeature({ queryAllowlist: ["<query qn>"] })`, default empty. With `createMcpServerFeature({ generatedTools: false })` the generated tools are never listed and never callable: only `queryAllowlist` and `writeAllowlist` remain (a handler on `queryAllowlist` stays a tool even when it is a list or detail query). Default `true`. An approved own handler must not return personal data under its own field names: the PII stripping only knows entity field names. Writes are tools only when the handler is `agent: { effect: "proposal" }` and the app lists it in `createMcpServerFeature({ writeAllowlist: ["<write qn>"] })`; the default list is empty.
 - `navigate`, `ask_user`, mid and high risk handlers and everything outside the token's scopes are not listed and answer `unknown_tool` when called by name, exactly like a tool that never existed.
@@ -126,7 +169,12 @@ Keep `.env.dev-secrets` across restarts: with new values, data encrypted before 
 - Tool results go to the provider of the AI client that calls the server, so treat a token like an export of the data its scopes reach.
 - The scopes are the limit of what a token reaches. `queryAllowlist` only adds your own query handlers to the generated tools, so grant only the scopes the client needs.
 
-## Token rules
+</details>
+
+<a id="token-rules"></a>
+
+<details>
+<summary>Token rules: kinds, sign-in freshness, lifetime</summary>
 
 Besides the screen, `personal-access-tokens:write:create` with `kind: "mcp"` creates a token. An MCP token works only on `/api/mcp`; every other token is refused there with 403 `pat_not_mcp`, and an MCP token on `/api/query` or `/api/write` gets 403 `pat_mcp_only`. Cookie sessions never reach the route. While `mcp-server` is mounted but it or `audit` is switched off for the tenant (toggle or tier), `create` refuses `kind: "mcp"` before the sign-in check with 422 `mcp_not_enabled` ("MCP is not enabled for your account."); `api` tokens are unaffected.
 
@@ -138,11 +186,21 @@ An `api` token reads over `/api/query` past every MCP protection (risk filter, P
 
 An MCP token lives at most 90 days. The system config key `personal-access-tokens:config:mcp-token-max-days` (`mcpTokenMaxDays`) sets the limit system-wide (one value for all tenants), from 1 to 90 days, default 90; a token created with a longer `expiresInDays` is refused with 422 `mcp_lifetime_too_long`. The limit cannot be raised above 90.
 
-## Protocol
+</details>
+
+<a id="protocol"></a>
+
+<details>
+<summary>Protocol details</summary>
 
 Stateless JSON-RPC over one POST: no SSE, no sessions, no batches (an array answers `-32600`). The route does not run an OAuth server itself; it can only point clients at one (see "Sign-in discovery for OAuth clients"). `GET /api/mcp` is 405. Methods: `initialize`, `ping`, `tools/list`, `tools/call`, `resources/list`, `resources/read` (one resource, `kumiko://manifest`, filtered like the tools, no screens). An unknown `protocolVersion` in `initialize` is answered with a supported one; an unknown `MCP-Protocol-Version` header on a later call is 400; a missing header is accepted.
 
-## Sign-in discovery for OAuth clients
+</details>
+
+<a id="sign-in-discovery-for-oauth-clients"></a>
+
+<details>
+<summary>Sign-in discovery for OAuth clients</summary>
 
 A client that signs in with OAuth (MCP Authorization spec 2025-11-25) first asks the route who may sign it in. The discovery answers on whatever host the request came in on, and always names the address from `auth.publicOrigin`. Set `oauth` so the app answers:
 
@@ -164,7 +222,12 @@ This only announces the authorization server. The token a client then presents m
 
 Every tool in `tools/list` also carries a `title` and, for write tools, `destructiveHint: true`; read tools carry `readOnlyHint: true`.
 
-## Tokens from your own authorization server
+</details>
+
+<a id="tokens-from-your-own-authorization-server"></a>
+
+<details>
+<summary>Issue tokens from your own authorization server</summary>
 
 This is the alternative to `@cosmicdrift/kumiko-oauth-server`. An app's own OAuth server (a feature with `r.httpRoute` for the authorization and token endpoints) can issue the access tokens as `mcp` tokens of the token feature. The token endpoint is called anonymously, so the calls run without a user session as the tenant's system user, with no HTTP detour. A route gets this only by naming the handlers it may reach (the runnable pattern is the recipe `samples/recipes/http-route-dispatch`):
 
@@ -202,7 +265,12 @@ r.httpRoute({
 - A token issued this way is a normal `mcp` token: `/api/mcp` only, its own tenant only, revocable in "My tokens" and in the admin list. The event trail is `pat-issued` (issue), `pat-rekeyed` (rekey) and `pat-revoked` (revoke); `pat-rekeyed` and `pat-revoked` both end running SSE connections that opened with the old secret.
 - `deps.dispatch.write` and `deps.dispatch.query` exist on every `r.httpRoute`. `{ as: "session" }` runs the call as the signed-in user and works only on a route with `anonymous: false`.
 
-## Security
+</details>
+
+<a id="security"></a>
+
+<details>
+<summary>Security limits: origin, rate limits, timeouts, safe retries</summary>
 
 - Browsers send `Origin`, MCP clients do not: a request without `Origin` passes, one with an `Origin` outside `originAllowlist` is 403. There is no CORS.
 - 1 MiB request body, payload depth limit, 120 calls per token and minute (429), a daily row budget per user (all tokens together).
@@ -212,17 +280,34 @@ r.httpRoute({
 - Writes use `requestId = mcp:<tokenId>:<Idempotency-Key>:<hash of tool and arguments>`, a fresh id when the header is missing; the JSON-RPC id is never used. Always send an `Idempotency-Key` with a write: a timed-out write keeps running, and only the key makes a retry safe (a retry with the same key and the same arguments never adds a second event). Use a new key for every new write: a key reused with other arguments runs as a new call.
 - Every call and every refusal is written to the access log.
 
-## Reading changes
+</details>
+
+<a id="reading-changes"></a>
+
+<details>
+<summary>Reading changes since a point in time</summary>
 
 The framework ships no event feed. Every `list_<entity>` tool takes `changedSince` (ISO timestamp with a UTC offset) and returns the rows created or changed at or after it, oldest change first. Page with `cursor` and the returned `nextCursor` until it is null; no change is skipped between pages.
 
 For the next incremental read, start a few minutes before the newest change time you saw and drop the rows you already have by `id`: a write that was still in flight carries an earlier change time than rows you have already read.
 
-## Tool names are a contract
+</details>
+
+<a id="tool-names-are-a-contract"></a>
+
+<details>
+<summary>Tool names are checked so that renames do not break clients</summary>
 
 Names are computed from the full catalog before anything is hidden, and two handlers that map to the same name fail the boot. `kumiko/mcp-tools.json` lists name, handler and required fields of every tool; `kumiko agent lint --write` rewrites it and `kumiko check` is red when a committed name disappears, points to another handler or gains a required field. Commit the file with the change that renames a tool.
 
-## Operations
+</details>
+
+<a id="operations"></a>
+
+<details>
+<summary>Switching it off per tenant, and metrics</summary>
 
 - Switch it off per tenant by leaving `mcp-server` out of the tier: the route answers 403 `feature_disabled`.
 - Metrics: see [MCP metrics](../reference/mcp-metrics.md).
+
+</details>

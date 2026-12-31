@@ -321,11 +321,11 @@ describe("pushEntityProjectionTables on a database that outlives the first boot"
     });
   });
 
-  test("a new required field without default is refused with the way out", async () => {
+  test("a new required field without default is refused, naming the migration before dropdb", async () => {
     await onSecondBoot(widget("required", { serial: requiredText }), async (stack) => {
       const push = pushEntityProjectionTables(stack, stack.registry);
       await expect(push).rejects.toThrow(/serial.*no default/i);
-      await expect(push).rejects.toThrow(/dropdb/);
+      await expect(push).rejects.toThrow(/default.*eventMigrations.*schema apply.*dropdb/s);
     });
   });
 

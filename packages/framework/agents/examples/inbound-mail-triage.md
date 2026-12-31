@@ -462,6 +462,7 @@ await runWorkerApp({
   features,
   includeBundled: true, // config, user and tenant, the same as your API process
   wireComponents: async ({ db, redis, registry, secrets, dispatchSystemWrite, lifecycle }) => {
+    // #region start-supervisor
     const supervisor = createInboundMailSupervisor({
       providerCtx: { registry, auditUserId: SYSTEM_USER_ID, ...(secrets && { secrets }) },
       db,
@@ -471,6 +472,7 @@ await runWorkerApp({
     });
     lifecycle.registerShutdownHook("inbound-mail-supervisor", () => supervisor.stop());
     await supervisor.start();
+    // #endregion start-supervisor
   },
 });
 // #endregion supervisor

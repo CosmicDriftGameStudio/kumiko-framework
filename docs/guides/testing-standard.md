@@ -5,7 +5,33 @@ verified: 2026-12-23
 
 # The test standard
 
-Write an integration test that calls your feature over real HTTP against a real Postgres and Redis, using `@cosmicdrift/kumiko-testing`.
+You can prove that a feature works: a test calls it over real HTTP, against a real Postgres and Redis. The tools come from `@cosmicdrift/kumiko-testing`.
+
+```ts illustration source="samples/recipes/golden-path/src/__tests__/first.integration.test.ts#first-test" {2}
+test("a new ticket starts open", async () => {
+  const { id } = await stack.http.writeOk<{ id: string }>(
+    "ticketing:write:ticket:create",
+    { title: "Printer is on fire" },
+    admin,
+  );
+  const ticket = await stack.http.queryOk("ticketing:query:ticket:detail", { id }, admin);
+  expect(ticket).toMatchObject({ title: "Printer is on fire", isClosed: false });
+});
+```
+
+`stack` is your app started for the test and `admin` a test user; [the whole file](#whole-file) sets both up. Run it:
+
+```bash
+docker compose up -d        # Postgres and Redis
+bun run test:integration    # needs a .env, copied from .env.example
+```
+
+`writeOk` and `queryOk` fail the test when the call fails. For a red or flaky test, see [`test-failures.md`](/en/guides/test-failures/).
+
+<a id="whole-file"></a>
+
+<details>
+<summary>The whole test file with imports and setup, and where to save it</summary>
 
 ```ts illustration source="samples/recipes/golden-path/src/__tests__/first.integration.test.ts"
 import { afterAll, beforeAll, expect, test } from "bun:test";
@@ -41,27 +67,13 @@ docker compose up -d        # Postgres and Redis
 bun run test:integration    # needs a .env, copied from .env.example
 ```
 
-The same folder has a longer test of the feature. `writeOk` and `queryOk` fail the test when the call fails. For a red or flaky test, see [`test-failures.md`](/en/guides/test-failures/).
+The same folder has a longer test of the feature.
 
-To test an app, start with [Four classes](#four-classes-never-mixed), [Short tests](#short-tests) and [One stack per suite](#one-stack-per-suite). Read the other sections when you need them. Only work on Kumiko itself needs [For framework contributors](#for-framework-contributors).
+</details>
 
-| I want to… | Section |
-| --- | --- |
-| know which file name runs how | [Four classes](#four-classes-never-mixed) |
-| keep tests short | [Short tests](#short-tests) |
-| start one stack per suite | [One stack per suite](#one-stack-per-suite) |
-| catch broken screens before deploy | [Boot validation](#boot-validation-in-test-stacks) |
-| seed tenants and users, run in parallel | [Parallel by default](#parallel-by-default) |
-| test a race | [Concurrency](#concurrency) |
-| set env variables, read a stream | [Environment and streams](#environment-and-streams) |
-| log in to an app with MFA | [Apps with MFA](#apps-with-mfa) |
-| call a real LLM, mail or payment provider | [Real providers](#real-providers-opt-in-never-by-accident) |
-| deal with a timeout | [Timeouts and retries](#timeouts-and-retries-belong-to-the-template) |
-| take doc screenshots | [Screenshots](#screenshots-one-runner-not-a-local-copy) |
-| move off the old setup | [Coming from the old setup](#coming-from-the-old-setup) |
-| work on the framework itself | [For framework contributors](#for-framework-contributors) |
+## Pick the right file name
 
-## Four classes, never mixed
+The file name decides how a test runs. Do not mix the classes.
 
 | Class | Files | Command | Budget |
 |---|---|---|---|
@@ -71,6 +83,35 @@ To test an app, start with [Four classes](#four-classes-never-mixed), [Short tes
 | Build | `*.build.integration.test.ts` | `bun run test:build` (`bun kumiko-testing integration --build`), own CI job | 180 s per test |
 | E2E | `e2e/*.spec.ts` | `bun run e2e` | fixed in `defineAppE2eConfig` |
 | Real provider | `*.real.test.ts`, `*.real.spec.ts` | `bun run test:real`, `bun run e2e:real` | 240 s per test |
+
+## One stack per test file
+
+`setupTestStackForSuite` starts the stack before the first test and cleans it up after the last one.
+
+```ts illustration
+setupTestStackForSuite(() => ({ features }));
+```
+
+## Seed a tenant per flow
+
+Each flow creates its own tenant with `seedTenant()`. Then everything can run in parallel. Do not set `workers: 1`: it only hides the race.
+
+## Test a race
+
+`burst` sends several requests at once and counts the statuses; `QN` is the name of your handler and `user` a test user.
+
+```ts illustration {1}
+const { statuses } = await burst(stack, 4, () => stack.http.write(QN, {}, user));
+expect(statuses[200]).toBe(2);
+expect(statuses[429]).toBe(2);
+```
+
+## Details
+
+<a id="four-classes-never-mixed"></a>
+
+<details>
+<summary>Test classes, bunfig files and preloaded environment variables</summary>
 
 Tests that run `bun install`, a build or a Docker image in a subprocess are build tests. `test:integration` skips them; the app runs them in its own `app-<name>` CI job, which only runs when the affected feature changes or nightly.
 
@@ -97,7 +138,12 @@ silently connecting. An app-specific default (a demo email, a seed value) is
 never added to either map — it stays in the app's own preload extra, kept
 across regenerations by `kumiko-testing bunfig`.
 
-## Short tests
+</details>
+
+<a id="short-tests"></a>
+
+<details>
+<summary>Keeping tests short</summary>
 
 A test states what is special about its case: the input, the step, the expected result. Everything else
 comes from a helper. Three habits keep a file short:
@@ -110,7 +156,12 @@ comes from a helper. Three habits keep a file short:
 
 Every expectation stays. Two cases become one only when they check the same rule with the same input.
 
-## One stack per suite
+</details>
+
+<a id="one-stack-per-suite"></a>
+
+<details>
+<summary>Stack setup and tables</summary>
 
 `setupTestStackForSuite(() => ({ features }))` from
 `@cosmicdrift/kumiko-testing/helpers` starts the stack before the first test of
@@ -123,7 +174,12 @@ The stack creates every table a mounted feature registers. Push a table by hand
 only when no mounted feature owns it; a manual push of a registered table does
 nothing and hides a missing `r.entity` or `r.storeTable`.
 
-## Boot validation in test stacks
+</details>
+
+<a id="boot-validation-in-test-stacks"></a>
+
+<details>
+<summary>Boot validation: catch broken screens before deploy</summary>
 
 `setupTestStack` checks nav, workspace and tree-action references of the mounted
 features, the same checks the prod boot runs. A reference into a feature that is
@@ -133,7 +189,12 @@ features and run only with `setupTestStack({ validateBoot: "full" })`. Every app
 should have one boot test that mounts the prod feature composition with
 `validateBoot: "full"`, so a broken screen fails in CI instead of at deploy. `validateBoot` returns the boot warnings it logs (`{ warnings }`, each with `kind`, optional `feature` and `message`); a boot test asserts on that result instead of spying on the console.
 
-## Parallel by default
+</details>
+
+<a id="parallel-by-default"></a>
+
+<details>
+<summary>Parallel flows, seed routes, old data, global admin views and seeders</summary>
 
 Every flow seeds its own tenant with `seedTenant()` — in-process for
 integration tests, over the seed routes the app's `e2e/server.ts` mounts with
@@ -176,7 +237,12 @@ seeder to call.
 `defineAppE2eConfig` sizes workers from the CPU count. A project that sets its
 own `workers` throws.
 
-### Specs that change app-wide state
+</details>
+
+<a id="specs-that-change-app-wide-state"></a>
+
+<details>
+<summary>Specs that change state for the whole app</summary>
 
 All specs of an app run in parallel against one server. A spec that changes
 state every tenant sees, such as a catalog channel or a global setting, can
@@ -209,17 +275,16 @@ for dependencies apply:
 - Every app project needs a `name`, because the isolated project waits on it
   by name.
 
-## Concurrency
+</details>
+
+<a id="concurrency"></a>
+
+<details>
+<summary>Concurrency: connection pool limits and barriers</summary>
 
 Tests in one file run one after another, so two handler calls only overlap when a single test fires them together. `Promise.all` over `stack.http.write` is the whole mechanism. Two helpers in `@cosmicdrift/kumiko-testing/helpers` make the recurring shapes deterministic.
 
 `burst` fires N requests at once and tallies the statuses. It throws before sending anything when N exceeds `stack.dbPoolMax`: every request inside a transaction holds a pool connection, so a larger burst queues on the pool instead of running concurrently, and a handler that waits for a peer deadlocks. The pool holds 4 connections by default; raise `dbPoolMax` in `setupTestStack` or lower N. A bare `Promise.all` has no such check: with more than 4 parallel writes set `dbPoolMax` to their number, otherwise the rest queues and the race is smaller than it looks. A run that holds a lock connection while it works on a second one counts twice: four of them on a pool of 4 wait for each other until the test times out.
-
-```ts illustration
-const { statuses } = await burst(stack, 4, () => stack.http.write(QN, {}, user));
-expect(statuses[200]).toBe(2);
-expect(statuses[429]).toBe(2);
-```
 
 `createBarrier` proves that calls were inside the handler at the same time. The handler under test calls `arrive()` and continues once `expected` calls have arrived. When a request is refused before it reaches the handler (a cap gate, for example), the refusing path calls `skip()` so the arrived calls are not left waiting. The barrier rejects after `timeoutMs` (default 5000) with the arrival count, so serialized calls fail loudly instead of passing by accident.
 
@@ -235,7 +300,12 @@ expect(barrier.arrived).toBe(2);
 
 A `sleep` is no substitute for the barrier. It passes when the calls happen to overlap and fails when the machine is slow, which is exactly the flakiness this document rules out.
 
-## Environment and streams
+</details>
+
+<a id="environment-and-streams"></a>
+
+<details>
+<summary>Setting env variables and reading a server stream</summary>
 
 Use `withEnv` instead of bare `process.env` assignments. With `--parallel=4 --no-isolate` a variable that is not reset leaks into other files running in the same worker. `withEnv` restores the previous values in a `finally`, and a key that was unset before is deleted again rather than set to the string `"undefined"`.
 
@@ -254,7 +324,12 @@ const frames = await readSseFrames(response, {
 expect(JSON.parse(frames.at(-1)?.data ?? "{}")).toMatchObject({ id });
 ```
 
-## Apps with MFA
+</details>
+
+<a id="apps-with-mfa"></a>
+
+<details>
+<summary>Logging in to an app with MFA</summary>
 
 Against an app that enforces MFA, the e2e `seedTenant` fixture enrolls the
 seeded admin itself: when the first login answers with a required MFA setup,
@@ -267,7 +342,12 @@ returns the secret on that user. When an account needs MFA and the credentials
 carry no secret, `loginViaApi` throws. This needs `@cosmicdrift/kumiko-testing`
 0.345 or later.
 
-## Real providers: opt-in, never by accident
+</details>
+
+<a id="real-providers-opt-in-never-by-accident"></a>
+
+<details>
+<summary>Real LLM, mail or payment providers: opt-in only</summary>
 
 Tests that call a real external provider (LLM, mail, payment) are named
 `*.real.test.ts` (Bun) or `*.real.spec.ts` (Playwright) and start with
@@ -298,7 +378,12 @@ one constant, `E2E_TIMEOUT_MS.real` (`test:real` passes it as `--timeout` via
 `TEST_TIMEOUT_MS.real`, `defineAppE2eConfig` applies it only when
 `KUMIKO_REAL_PROVIDERS=1` is set). It is 240 s; the default suite keeps its own budget.
 
-## Timeouts and retries belong to the template
+</details>
+
+<a id="timeouts-and-retries-belong-to-the-template"></a>
+
+<details>
+<summary>Timeouts, retries and lint opt-outs</summary>
 
 `defineAppE2eConfig` owns timeouts, retries (always 0) and workers; no
 per-test `test.setTimeout`, no per-project override. Centralizing them is
@@ -310,7 +395,12 @@ order and the `// kumiko-lint-ignore test-timeouts #<issue> <reason>` marker for
 case that needs one. Every guard opt-out uses this one marker syntax; for a whole file the
 form `// kumiko-lint-ignore-file <slug> <reason>` goes in the leading comment before the first statement.
 
-## Screenshots: one runner, not a local copy
+</details>
+
+<a id="screenshots-one-runner-not-a-local-copy"></a>
+
+<details>
+<summary>Doc screenshots</summary>
 
 Doc and preview screenshots go through `runScreenshots`/`runMatrix`
 (`@cosmicdrift/kumiko-testing/e2e`), not a hand-written `page.screenshot`
@@ -330,7 +420,12 @@ every run for a margin nobody measured). The runner instead polls until no
 data request is in flight and the page's DOM/scroll-size/animation
 fingerprint has been stable for a few consecutive polls, then captures.
 
-## Template instead of copy
+</details>
+
+<a id="template-instead-of-copy"></a>
+
+<details>
+<summary>Why the testing package is an API and not a file you copy</summary>
 
 `@cosmicdrift/kumiko-testing` is an API — `defineAppE2eConfig`,
 `createE2eSeedRoutes`, `seedTenant`, `runScreenshots`/`runMatrix` — not a file
@@ -350,7 +445,12 @@ below that width (a mobile breakpoint, a narrow-container overflow case) sets
 its own viewport, same as it always could. `deviceScaleFactor` has no such
 per-spec case, so it stays template-owned everywhere.
 
-## Coming from the old setup
+</details>
+
+<a id="coming-from-the-old-setup"></a>
+
+<details>
+<summary>Moving from the old test setup</summary>
 
 | Old pattern | New pattern |
 |---|---|
@@ -364,11 +464,24 @@ per-spec case, so it stays template-owned everywhere.
 | A local `test-setup/dom.preload.ts` copy | `kumiko-testing bunfig --dom`, which preloads `@cosmicdrift/kumiko-testing/preload/dom` |
 | An app-local preload setting `JWT_SECRET` / `KUMIKO_SECRETS_MASTER_KEY_*` | `SCHEMA_ENV_DEFAULTS`, preloaded automatically in every `kumiko-testing bunfig` variant |
 
-## For framework contributors
+</details>
+
+<a id="for-framework-contributors"></a>
+
+<a id="test-length-budget"></a>
+
+<a id="why-the-e2e-workers-follow-the-cpu-count"></a>
+
+<a id="why-the-real-provider-budget-is-240-s"></a>
+
+<a id="parallel-runs"></a>
+
+<details>
+<summary>Only for work on Kumiko itself: length budget, workers, parallel runs</summary>
 
 You do not need this section to test an app.
 
-### Test length budget
+**Test length budget**
 
 `scripts/guard-test-length.ts` holds pull requests to this. A test file has a budget of code lines, imports,
 comments and blank lines not counted:
@@ -382,15 +495,15 @@ comments and blank lines not counted:
 A new file stays inside its budget. An existing file above it may not grow further. Ten lines more are
 tolerated in both cases. A file with a good reason to be longer says so: `// kumiko-lint-ignore-file test-length <reason>`.
 
-### Why the e2e workers follow the CPU count
+**Why the e2e workers follow the CPU count**
 
 On a small (1.5-CPU) CI runner, 1, 2 and 4 workers measured 2.6, 2.6 and 2.7 minutes. One worker already saturates the runner; more only add Chromium processes.
 
-### Why the real-provider budget is 240 s
+**Why the real-provider budget is 240 s**
 
 solon's document onboarding flow, the slowest real-provider run at the time, needs that long.
 
-### Parallel runs
+**Parallel runs**
 
 Framework integration runs as one `bun test --parallel=4 --no-isolate` call
 over every `*.integration.test.ts` file, built by the same
@@ -414,3 +527,5 @@ Under `--parallel`, bun's workers ignore `coveragePathIgnorePatterns` and
 report more executable lines with zero hits, so unit line coverage reads
 lower without any test covering less. `scripts/coverage-badge.ts` filters
 all lcov inputs against `bunfig.ci.toml` itself.
+
+</details>

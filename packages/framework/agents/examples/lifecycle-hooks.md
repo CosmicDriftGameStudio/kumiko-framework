@@ -8,6 +8,8 @@ preSave, postSave, and the rest. Your logic, our plumbing.
 
 # Lifecycle hooks
 
+<!-- show: src/feature.ts#validation-hooks -->
+
 Attach behaviour to the five entity lifecycle moments: validation
 (reject bad input), preSave (derive fields or reject the write), postSave (log every change), preDelete (block delete
 when an invariant says no), postDelete (log after commit). This recipe

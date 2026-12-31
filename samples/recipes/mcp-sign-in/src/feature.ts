@@ -30,6 +30,7 @@ export const ordersFeature = defineFeature("orders", (r) => {
   });
 });
 
+// #region sign-in
 const READ_ORDERS = "orders:read";
 
 type McpSignInOptions = Pick<OauthServerOptions, "issuer" | "clientResolver">;
@@ -58,3 +59,4 @@ export function mcpSignInFeatures({ issuer, clientResolver }: McpSignInOptions) 
     }),
   ];
 }
+// #endregion sign-in

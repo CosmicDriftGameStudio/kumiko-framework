@@ -1,5 +1,8 @@
 # Passkey and email code login example
 
+<!-- show: src/login-methods.ts#methods -->
+<!-- show: src/login-methods.ts#passkey -->
+
 **I want to choose how users sign in: a passwordless code by mail, a passkey, or both, and reuse the code building block for my own confirmation flow.**
 
 ## What this shows

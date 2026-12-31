@@ -3,12 +3,14 @@ import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 
 export const plansFeature = defineFeature("plans", (r) => {
   r.requires({ features: ["billing-foundation"] });
+  // #region nav
   r.nav({
     id: "plans",
     label: "plans:nav.plans",
     screen: "billing-foundation:screen:billing-plans",
     access: { roles: ["TenantAdmin"] },
   });
+  // #endregion nav
   r.translations({
     keys: {
       "plans:nav.plans": { en: "Plans" },

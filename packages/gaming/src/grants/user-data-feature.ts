@@ -97,7 +97,7 @@ export const gameReceiptDeleteHook: UserDataDeleteHook = async (ctx) => {
 
 export const gameGrantsUserDataFeature = defineFeature("game-grants-user-data", (r) => {
   r.describe(
-    "GDPR (Art. 20 export / Art. 17 erasure) coverage for the `game-grant` and `game-grant-receipt` entities: a player's grants and receipts are part of the data export; both `delete` and `anonymize` forget the grants and take the player off the receipts. Requires `game-grants` and `user-data-rights`.",
+    "GDPR (Art. 20 export / Art. 17 erasure) coverage for the `game-grant` and `game-grant-receipt` entities: a player's grants and receipts are part of the data export; both `delete` and `anonymize` forget the grants and take the player off the receipts.",
   );
   r.requires({ features: [GAME_GRANTS_FEATURE, "user-data-rights"] });
   r.applyExtension({

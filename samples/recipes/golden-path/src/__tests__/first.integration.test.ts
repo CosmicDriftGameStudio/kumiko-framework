@@ -13,6 +13,7 @@ afterAll(async () => {
   await stack.cleanup();
 });
 
+// #region first-test
 test("a new ticket starts open", async () => {
   const { id } = await stack.http.writeOk<{ id: string }>(
     "ticketing:write:ticket:create",
@@ -22,3 +23,4 @@ test("a new ticket starts open", async () => {
   const ticket = await stack.http.queryOk("ticketing:query:ticket:detail", { id }, admin);
   expect(ticket).toMatchObject({ title: "Printer is on fire", isClosed: false });
 });
+// #endregion first-test

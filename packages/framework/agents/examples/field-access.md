@@ -8,6 +8,8 @@ Field-level access control. When entity-level roles aren't granular enough.
 
 # Field level permissions example
 
+<!-- show: src/feature.ts#entity -->
+
 Restrict individual fields by role — separate read and write rules per
 field, no `if` branches in the handler. This recipe ships an `employee`
 entity where `salary` is visible to Admin and Accounting (only Admin
@@ -257,9 +259,11 @@ export const employeeEntity = createEntity({
   fields: {
     name: createTextField({ personal: { of: "id" }, find: "none", required: true }),
     email: createTextField({ personal: { of: "id" }, find: "none", required: true }),
+    // #region salary
     salary: createNumberField({
       access: { read: ["Admin", "Accounting"], write: ["Admin"] },
     }),
+    // #endregion salary
     internalNotes: createTextField({
       personal: { of: "id" },
       find: "none",

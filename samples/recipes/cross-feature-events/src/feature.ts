@@ -14,8 +14,8 @@ import {
 import { z } from "zod";
 
 export const orderEntity = createEntity({
-  name: "pubsub-order",
-  table: "read_sample_pubsub_orders",
+  name: "order",
+  table: "read_sample_orders",
   fields: {
     customer: createTextField({ personal: { of: "id" }, find: "none", required: true }),
     product: createTextField({ personal: false, reason: "is_business_data", required: true }),
@@ -25,7 +25,7 @@ export const orderEntity = createEntity({
 const { executor: orderExecutor } = createEntityExecutor(orderEntity);
 // #endregion setup
 
-export const pubsubOrderFeature = defineFeature("pubsubOrders", (r) => {
+export const ordersFeature = defineFeature("orders", (r) => {
   r.entity(orderEntity);
 
   // #region define-event
@@ -48,7 +48,7 @@ export const pubsubOrderFeature = defineFeature("pubsubOrders", (r) => {
         // concurrent write fail the append instead of interleaving.
         await emitEvent(ctx, orderPlaced, {
           aggregateId: String(result.data.id),
-          aggregateType: "pubsub-order",
+          aggregateType: "order",
           payload: {
             id: String(result.data.id),
             customer: event.payload.customer,

@@ -8,6 +8,9 @@ billing-foundation with consumer protection: per-provider texts and the public t
 
 # EU consumer subscription cancel example
 
+<!-- show: src/feature.ts#basics -->
+<!-- show: src/feature.ts#provider-texts -->
+
 Sells a subscription to consumers: consent texts per provider and the public
 termination pages under `/legal/cancel`. Use it when your customers are private
 persons and `billing-foundation` takes their money.
@@ -165,6 +168,7 @@ export const billingFeature = createBillingFoundationFeature({
     cancelPath: "/billing-plans",
   },
   consumerProtection: {
+    // #region basics
     termsTextBlock: "billing-terms",
     vatNote: { de: "Preise inkl. USt.", en: "Prices include VAT." },
     operatorEmail: "billing@example.com",
@@ -173,6 +177,7 @@ export const billingFeature = createBillingFoundationFeature({
       withdrawal: "/legal/withdrawal",
       privacy: "/legal/privacy",
     },
+    // #endregion basics
     // #region provider-texts
     providerTexts: {
       paddle: {

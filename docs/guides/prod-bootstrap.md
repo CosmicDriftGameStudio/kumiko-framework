@@ -5,16 +5,57 @@ verified: 2026-10-26
 
 # Passwordless first-run bootstrap in prod
 
-`runBootstrap` provisions a fresh deployment once: it creates the listed
-tenants and mails invitations. No password ever lives in env, a secret or the
-image. SystemAdmins get their global role only when they accept the
-invitation, so a leaked or mistyped address never holds platform access on its
-own.
+Create the first tenants and admins of a fresh deployment by mail invitation, without any password in env or image.
 
-`runProdApp` no longer needs `auth.admin`. Keep it only if you still want the
-legacy password seed.
+## 1. Write bin/bootstrap.ts
 
-## Entry point
+```ts illustration source="samples/recipes/prod-bootstrap/src/bootstrap.ts#plan" {6,9}
+tenants: [
+  {
+    id: ACME,
+    key: "acme",
+    name: "Acme GmbH",
+    invites: [{ email: "office@acme.example", role: "TenantAdmin" }],
+  },
+],
+systemAdmins: [{ email: "ops@example.com", tenantId: ACME, role: "TenantAdmin" }],
+```
+
+This is the plan inside the `runBootstrap` call; `ACME` is a fixed tenant id (one tenant is one customer). Copy the [whole file](#whole-file) and change the names and addresses.
+
+Pass the same `features`, `kmsSlots`, `kms`, `blindIndexKey` and `masterKey` as the API process, otherwise the API cannot decrypt the rows.
+
+## 2. Apply the migrations
+
+The job refuses to run on schema drift.
+
+## 3. Do a dry run
+
+Set `KUMIKO_DRY_RUN_ENV=boot`. It checks registry and env without opening a connection. With `auth.mail`, set `SMTP_HOST` here too.
+
+## 4. Run the job once
+
+Use the API's image, env and secrets.
+
+- On a [Solo](/en/platform/deploy-solo/) server: `docker compose run --rm app bun /app/bootstrap.js`
+- On Kubernetes: a one-off Job with the command `bun /app/bootstrap.js`.
+
+Then check that the invitation mails arrived. On Kubernetes, delete the job or keep the manifest for the next run.
+
+## Run it again
+
+To add a tenant or a person, extend the plan and run the job again. It does not mail a pending or accepted invitation again; an expired one is sent anew.
+
+A seed that fails after the tenant was created is not retried: fix the data through the app or a migration.
+
+## Details
+
+<a id="whole-file"></a>
+
+<a id="entry-point"></a>
+
+<details>
+<summary>The whole bootstrap.ts and how it is bundled</summary>
 
 Create `bin/bootstrap.ts` next to `bin/server.ts`. `buildServerBundle` picks it
 up and emits `dist-server/bootstrap.js`. Any other one-shot script (for
@@ -52,16 +93,26 @@ In `bin/bootstrap.ts`, call `await bootstrapAcme({ features: appFeatures, kmsSlo
 Pass the same `features`, `kmsSlots`, `kms`, `blindIndexKey` and `masterKey` as
 the API process. Otherwise the job writes rows the API cannot decrypt.
 
-## Running it
+</details>
+
+<a id="running-it"></a>
+
+<details>
+<summary>Running the job and the old password seed</summary>
+
+`runBootstrap` provisions a fresh deployment once: it creates the listed
+tenants and mails invitations. No password ever lives in env, a secret or the
+image. SystemAdmins get their global role only when they accept the
+invitation, so a leaked or mistyped address never holds platform access on its
+own.
+
+`runProdApp` no longer needs `auth.admin`. Keep it only if you still want the
+legacy password seed.
 
 Run it once with the API's image, env and secrets. In the image that the
 scaffolded `deploy/Dockerfile` builds, the file is `/app/bootstrap.js`. The
 process exits on its own and logs one line per tenant and per invitation, with
 the email masked.
-
-- On a [Solo](/en/platform/deploy-solo/) server:
-  `docker compose run --rm app bun /app/bootstrap.js`
-- On Kubernetes: a one-off Job with the command `bun /app/bootstrap.js`.
 
 1. Apply the migrations first. The job refuses to run on schema drift, like the
    worker does.
@@ -72,7 +123,12 @@ the email masked.
 3. Run the job, then check that the invitation mails arrived.
 4. On Kubernetes, delete the job or keep the manifest for the next run.
 
-## Running it again
+</details>
+
+<a id="running-it-again"></a>
+
+<details>
+<summary>What a second run does in each case</summary>
 
 The same plan can run again safely:
 
@@ -93,6 +149,16 @@ a value you edited in the plan. Keys that only the system may write (for example
 `auth-mfa:config:required`) can be set this way and nowhere else. Encrypted
 and PII-encrypted keys are compared by their decrypted value, so an unchanged
 value is not rewritten.
+
+A seed that fails after the tenant was created is not retried by a second run.
+Fix the data through the app or a migration instead.
+
+To add a tenant or a person later, extend the plan and run the job again.
+
+</details>
+
+<details>
+<summary>Requiring MFA through config</summary>
 
 `auth-mfa:config:required` takes one of four policies. Users it covers must set
 up a second factor at their next login:
@@ -116,12 +182,12 @@ its user menu. With `nav` it gets a sidebar entry with the `user` icon;
 createAccountSecurityFeature({ nav: { icon: "shield-check", order: 90 } });
 ```
 
-A seed that fails after the tenant was created is not retried by a second run.
-Fix the data through the app or a migration instead.
+</details>
 
-To add a tenant or a person later, extend the plan and run the job again.
+<a id="required-env-vars-in-your-own-scripts"></a>
 
-## Required env vars in your own scripts
+<details>
+<summary>Required env vars in your own scripts</summary>
 
 A bootstrap script or a remote probe often reads env vars the framework does
 not know about. `requiredEnvFor` from `@cosmicdrift/kumiko-framework/env`
@@ -137,3 +203,5 @@ const operatorEmail = requireEnv("BOOTSTRAP_OPERATOR_EMAIL");
 
 An empty string counts as missing, so `FOO=` in a manifest fails as early as
 an unset variable. The error names the variable, never its value.
+
+</details>

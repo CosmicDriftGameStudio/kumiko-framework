@@ -81,6 +81,11 @@ describe("sample-index", () => {
     expect(summary).toContain("notifications");
   });
 
+  test("extractReadmeSummary skips the comments that steer docgen", () => {
+    const summaries = Object.values(buildSampleIndex().features).map((row) => row.readmeSummary);
+    expect(summaries.filter((summary) => summary?.includes("<!--"))).toEqual([]);
+  });
+
   test("extractReadmeSummary accumulates a multi-line first bullet instead of truncating at the first physical line", () => {
     // Regression (636/1): the section-branch used to `return` on the first
     // line it saw — a summary bullet that wrapped onto a second physical

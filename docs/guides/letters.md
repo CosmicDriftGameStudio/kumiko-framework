@@ -6,76 +6,83 @@ evidence: "packages/bundled-features/src/letter-foundation/constants.ts, send-le
 
 # Letters: sending PDFs by post
 
-`sendLetter` posts a PDF as a paper letter, after a person has approved the price.
+Your app can send a PDF as a paper letter. A person approves the price first, and a print service prints and posts it.
+
+```ts illustration {4}
+import { sendLetter } from "@cosmicdrift/kumiko-bundled-features/letter-foundation";
+
+// inside the handler
+return sendLetter(ctx, {
+  fileRefIds: [fileRefId],
+  expectedRecipient: recipient,
+  shippingMode: "standard",
+  color: false,
+  duplex: true,
+  formRequirement: "formfrei",
+  idempotencyKey: `statement:${statementId}:${recipientId}`,
+  source: { entityType: "statement", entityId: statementId },
+});
+```
+
+![Your app hands over PDF and address, a person approves the price, a print service prints and posts the letter, the app shows "sent". Monthly budget per customer; test systems use a simulator.](/diagrams/letters-flow-en.svg)
+
+Every letter costs real money. Nothing goes out without approval, and the operator sets a monthly budget per customer. The budget is 0 until set.
 
 ## Start in four steps
 
-1. Mount the foundation, the simulator and, for production, the print service. They need `config`,
-   `files`, `cap-counter`, `secrets` and `tenant-lifecycle`.
+1. Add the foundation, the simulator and the print service. They need `config`, `files`, `cap-counter`, `secrets` and `tenant-lifecycle`.
 
-   ```ts illustration source="samples/recipes/letter-foundation/src/mount.ts"
-   import { createLetterFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/letter-foundation";
-   import { createLetterProviderInMemoryFeature } from "@cosmicdrift/kumiko-bundled-features/letter-provider-inmemory";
-   import { createLetterProviderLetterXpressFeature } from "@cosmicdrift/kumiko-bundled-features/letter-provider-letterxpress";
+```ts illustration source="samples/recipes/letter-foundation/src/mount.ts" {6-8}
+import { createLetterFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/letter-foundation";
+import { createLetterProviderInMemoryFeature } from "@cosmicdrift/kumiko-bundled-features/letter-provider-inmemory";
+import { createLetterProviderLetterXpressFeature } from "@cosmicdrift/kumiko-bundled-features/letter-provider-letterxpress";
 
-   export const letterFeatures = [
-     createLetterFoundationFeature(),
-     createLetterProviderInMemoryFeature(), // the simulator
-     createLetterProviderLetterXpressFeature(), // production
-   ];
-   ```
+export const letterFeatures = [
+  createLetterFoundationFeature(),
+  createLetterProviderInMemoryFeature(), // the simulator
+  createLetterProviderLetterXpressFeature(), // production
+];
+```
 
-2. Call `sendLetter` from your own write handler, for example where a statement is finished. Your
-   feature declares `r.requires({ features: ["letter-foundation"] })`.
+2. Add `...letterFeatures` to your app's feature list. Call `sendLetter` from your own write handler (your server function for one action), as above; the ids and `recipient` are your data. Your feature declares `r.requires({ features: ["letter-foundation"] })`.
+3. Show the letters with the `list` query. An approver opens the preview and approves.
+4. On a development system, give yourself the role `LetterApprover` and set a budget. The simulator plays the print service, so no letter is printed.
 
-   ```ts illustration
-   import { sendLetter } from "@cosmicdrift/kumiko-bundled-features/letter-foundation";
+In production the PDFs need an S3 bucket (`createFileProviderS3Feature()`): the in-memory store loses files on restart.
 
-   // inside the handler
-   return sendLetter(ctx, {
-     fileRefIds: [fileRefId],
-     expectedRecipient: recipient,
-     shippingMode: "standard",
-     color: false,
-     duplex: true,
-     formRequirement: "formfrei",
-     idempotencyKey: `statement:${statementId}:${recipientId}`,
-     source: { entityType: "statement", entityId: statementId },
-   });
-   ```
+## Never print twice
 
-3. Show the letters of a record with the `list` query and let an approver open the preview and approve.
-4. Try it on a development system. Give yourself the role `LetterApprover` and set a monthly budget,
-   which is 0 by default ([operator steps](#before-the-first-real-letter)). The simulator plays the print
-   service, so you see the whole path without a letter being printed.
+Build the `idempotencyKey` from the record and the recipient. A retry returns the existing letter, even a failed or canceled one. To send again, add an attempt number to the key. Use ids only: the key is stored unencrypted, so no names or addresses.
 
-The PDFs you send are read from the app's file storage. In production that needs an S3 bucket
-(`createFileProviderS3Feature()`), because the in-memory file provider loses its files on restart.
+## Go live
+
+The operator needs an account at the print service with credit, a signed data processing agreement, the access data, a budget per customer, the role `LetterApprover` for the people who release letters and the switch "Live letter sending". It only works with `NODE_ENV=production`, so other systems cannot send real letters.
+
+## Delivery is not guaranteed
+
+The provider reports that it posted the letter, not that it arrived. A printed letter also has no signature, so it cannot meet the written form (`schriftform`).
+
+## Details
+
+<details>
+<summary>The feature README and a tested example</summary>
 
 The API reference is the [feature README](../../packages/bundled-features/src/letter-foundation/README.md).
 A tested example is [`samples/recipes/letter-foundation`](../../samples/recipes/letter-foundation/).
 
-| I want to… | Section |
-| --- | --- |
-| understand the flow | [In plain words](#in-plain-words) · [How a letter travels](#how-a-letter-travels) |
-| know who does what | [Who does what](#who-does-what) |
-| know the price and budget | [What a letter costs](#what-a-letter-costs) |
-| build the send dialog | [For app developers](#for-app-developers) |
-| avoid printing twice | [One letter per recipient](#one-letter-per-recipient) |
-| set up live sending | [For operators](#for-operators) |
-| fix a stuck letter | [When a letter is stuck](#when-a-letter-is-stuck) |
-| know the limits | [Limits to know](#limits-to-know) |
+</details>
 
-## In plain words
+<a id="in-plain-words"></a>
 
-![Your app hands over PDF and address, a person approves the price, a print service prints and posts the letter, the app shows "sent". Monthly budget per customer; test systems use a simulator.](/diagrams/letters-flow-en.svg)
+<a id="who-does-what"></a>
+
+<details>
+<summary>The flow in plain words, and who does what</summary>
 
 Some business mail still has to arrive on paper, such as a service charge statement or a rent increase.
 With this feature nobody prints, folds or goes to the post office. Every letter costs real money, so
 nothing goes out without a person's approval, and the operator sets a monthly budget for every customer
 of the app.
-
-## Who does what
 
 | Who | What they do | Where |
 | --- | --- | --- |
@@ -84,7 +91,12 @@ of the app.
 | Customer's admin | Gives the role "Letter approver" to the people who may release letters | Members screen of the app |
 | Approver | Checks address, pages and price, then approves or cancels | The app's letter screens |
 
-## What a letter costs
+</details>
+
+<a id="what-a-letter-costs"></a>
+
+<details>
+<summary>What a letter costs and how the budget counts</summary>
 
 A letter costs what the print service charges for it: printing, envelope, postage and, if chosen,
 registered mail. The preview shows this price before anyone approves. The operator pays the print
@@ -98,7 +110,12 @@ the approval of the next letter is refused and the letter keeps waiting; an appr
 in the next month or after the operator raised the budget. What was actually sent is counted per
 customer (letters, sheets, pages, net cost), so the operator can bill it on.
 
-## How a letter travels
+</details>
+
+<a id="how-a-letter-travels"></a>
+
+<details>
+<summary>How a letter travels from send to sent</summary>
 
 1. The app calls `sendLetter` with file refs, an address, the shipping mode and the envelope. The letter
    is stored in `awaiting-approval`. Nothing has left the system.
@@ -115,9 +132,26 @@ asks the user before every call. The approval job approves a prepared letter on 
 app sets `approval: "auto"` in the `sendLetter` call (an option of the call, not a field of the input),
 and only while the price fits the monthly limit.
 
-## For app developers
+</details>
 
-### Offer only what the provider can do
+<a id="for-app-developers"></a>
+
+<a id="offer-only-what-the-provider-can-do"></a>
+
+<a id="envelope"></a>
+
+<a id="form-requirements"></a>
+
+<a id="delivery-is-not-a-state"></a>
+
+<a id="one-letter-per-recipient"></a>
+
+<a id="letters-of-one-business-record"></a>
+
+<details>
+<summary>For app developers: provider options, envelope, legal form, keys, letters of a record</summary>
+
+**Offer only what the provider can do**
 
 Shipping modes and envelopes differ between providers. Read the capabilities and build the dialog from
 them:
@@ -132,13 +166,13 @@ const { capabilities } = selected.data.plugin;
 `sendLetter` refuses a mode or envelope the provider lacks, so a stale dialog fails early and with a
 readable reason.
 
-### Envelope
+**Envelope**
 
 `folded` is the usual letter. `flat` sends unfolded A4 sheets in a C4 envelope, for contracts and other
 documents that should arrive without a fold. Providers charge more for it and may limit it to a number
 of sheets. The preview shows the real price for the chosen envelope. A provider may honor `flat` only up to a sheet count (`capabilities.maxFlatSheets`); above it the provider picks the envelope, and the preview says so with `envelopeLeftToProvider: true`. Nothing is refused, so show the hint before approval.
 
-### Form requirements
+**Form requirements**
 
 Every letter states what the law asks of the document: `formfrei`, `textform` or `schriftform`. A
 printed letter has no handwritten signature and cannot meet the written form. The feature therefore
@@ -148,14 +182,14 @@ The app decides how to ask. A workable pattern: show the warning in the send dia
 and pass the flag only then. The value is stored on the letter and returned by the preview, so the
 approver sees the same warning before releasing the letter.
 
-### Delivery is not a state
+**Delivery is not a state**
 
 The provider reports that it posted the letter. It does not report that the letter arrived. If the app
 tracks deadlines that start with receipt, it has to set its own assumption after `sent` and let the user
 correct it. `latestReceiptDate` is stored on the letter for such a warning; the feature does not act on
 it.
 
-### One letter per recipient
+**One letter per recipient**
 
 Build the `idempotencyKey` from the business record and the recipient. A second click, a retry or a
 replayed job then returns the existing letter instead of printing a second one. Use ids only: the
@@ -165,15 +199,22 @@ The key also returns a letter that has failed or was canceled. To send again aft
 an attempt number to the key, for example the count of this recipient's letters that ended in `failed`,
 `canceled` or `returned`.
 
-### Letters of one business record
+**Letters of one business record**
 
 Pass `source: { entityType, entityId }` to `sendLetter`. The `list` query filters by `sourceEntityType`
 and `sourceEntityId`, which is enough for a "letters" section on the record that shows each letter and
 its state.
 
-## For operators
+</details>
 
-### Before the first real letter
+<a id="for-operators"></a>
+
+<a id="before-the-first-real-letter"></a>
+
+<a id="the-monthly-budget"></a>
+
+<details>
+<summary>For operators: setup before the first real letter, live switch, budget</summary>
 
 | Step | Why |
 | ---- | --- |
@@ -203,7 +244,7 @@ refuse them with `letter_provider_changed`, and an approved letter that was not 
 switch off a restart or a second instance loses them and their letters fail with
 `not-found-at-provider`.
 
-### The monthly budget
+**The monthly budget**
 
 The budget is a net amount per tenant and calendar month, entered in euros in the settings mask and stored in cents. `approve` refuses a letter it does not
 cover with `letter_monthly_limit_not_covered`; letters that are approved and not handed over yet count as
@@ -215,7 +256,12 @@ hold what was actually sent and are the basis for billing a tenant.
 The provider's credit is a second, shared limit. When it runs out, the provider rejects letters of every
 tenant. Watch the credit on the provider's side; the framework does not read it.
 
-### When a letter is stuck
+</details>
+
+<a id="when-a-letter-is-stuck"></a>
+
+<details>
+<summary>A letter is stuck: states and what to do</summary>
 
 | State | Meaning | What to do |
 | ----- | ------- | ---------- |
@@ -240,7 +286,12 @@ The poll job never hands a letter over itself. For a letter stuck in `approved` 
 That run takes a fresh reservation in the current month, so a budget lowered since the approval fails the
 letter with `monthly-limit`.
 
-### Limits to know
+</details>
+
+<a id="limits-to-know"></a>
+
+<details>
+<summary>Limits to know: poll rate, one at a time, seven years retention</summary>
 
 - The poll job spends at most 50 provider requests per tenant and run (`pollLimitPerRun`) and stops
   touching further letters after four minutes. A status check costs one request; looking up an unknown
@@ -252,3 +303,5 @@ letter with `monthly-limit`.
   runs. To exercise a provider's test mode, build the provider directly with `live: false`.
 - Letters and their merged PDFs are kept for seven years and then deleted. Destroying a tenant archives
   and deletes them.
+
+</details>

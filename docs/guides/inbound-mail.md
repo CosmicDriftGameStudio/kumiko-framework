@@ -6,29 +6,62 @@ evidence: "packages/bundled-features/src/inbound-mail-foundation/events.ts, quar
 
 # Inbound mail: mailboxes, attachments, quarantine and sending
 
-`createInboundMailFoundationFeature()` connects a tenant's IMAP mailboxes, imports every new mail as an event and lets the app send replies from the same mailbox.
+Your app can read a customer's IMAP mailbox, react to every new mail and reply from the same address.
+
+```ts illustration {5}
+import { INBOUND_MESSAGE_RECEIVED_EVENT_QN } from "@cosmicdrift/kumiko-bundled-features/inbound-mail-foundation";
+
+r.job({
+  name: "tickets:from-mail",
+  trigger: { on: INBOUND_MESSAGE_RECEIVED_EVENT_QN, catchUp: true },
+  handler: async (payload, ctx) => {
+    // idempotent: delivery is at least once and catchUp replays history
+  },
+});
+```
+
+A job is work that runs in the background; register it inside your `defineFeature`, where `r` comes from. Each new mail starts it once or more, so make it safe to repeat.
 
 ## Set up
 
-1. Mount the foundation and the IMAP provider. They need `compliance-profiles`, `tenant-lifecycle`, `secrets` and `user` (`includeBundled` in step 2 adds `user`). Mount a file provider too, or attachments are skipped with `no_file_storage`.
+1. Add the foundation and the IMAP provider. They need `compliance-profiles`, `tenant-lifecycle`, `secrets` and `user`. Add a file provider too, or attachments are skipped.
 
-   ```ts illustration source="samples/recipes/inbound-mail-triage/src/worker.ts#features"
-   import { createComplianceProfilesFeature } from "@cosmicdrift/kumiko-bundled-features/compliance-profiles";
-   import { createInboundMailFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/inbound-mail-foundation";
-   import { createInboundProviderImapFeature } from "@cosmicdrift/kumiko-bundled-features/inbound-provider-imap";
-   import { createSecretsFeature } from "@cosmicdrift/kumiko-bundled-features/secrets";
-   import { createTenantLifecycleFeature } from "@cosmicdrift/kumiko-bundled-features/tenant-lifecycle";
+```ts illustration source="samples/recipes/inbound-mail-triage/src/worker.ts#features" {11,12}
+import { createComplianceProfilesFeature } from "@cosmicdrift/kumiko-bundled-features/compliance-profiles";
+import { createInboundMailFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/inbound-mail-foundation";
+import { createInboundProviderImapFeature } from "@cosmicdrift/kumiko-bundled-features/inbound-provider-imap";
+import { createSecretsFeature } from "@cosmicdrift/kumiko-bundled-features/secrets";
+import { createTenantLifecycleFeature } from "@cosmicdrift/kumiko-bundled-features/tenant-lifecycle";
 
-   export const features = [
-     createComplianceProfilesFeature(),
-     createTenantLifecycleFeature(),
-     createSecretsFeature(),
-     createInboundMailFoundationFeature(),
-     createInboundProviderImapFeature(),
-   ];
-   ```
+export const features = [
+  createComplianceProfilesFeature(),
+  createTenantLifecycleFeature(),
+  createSecretsFeature(),
+  createInboundMailFoundationFeature(),
+  createInboundProviderImapFeature(),
+];
+```
 
-2. Start the supervisor in your worker. It fetches the mail.
+2. Start the supervisor in `wireComponents` of `runWorkerApp` with `includeBundled: true`. It fetches the mail. `registry`, `db`, `redis`, `secrets` and `lifecycle` come from that function; copy [the full worker file](#worker-file).
+
+```ts illustration source="samples/recipes/inbound-mail-triage/src/worker.ts#start-supervisor" {9}
+const supervisor = createInboundMailSupervisor({
+  providerCtx: { registry, auditUserId: SYSTEM_USER_ID, ...(secrets && { secrets }) },
+  db,
+  dispatchWrite: (args) =>
+    dispatchSystemWrite({ ...args, tenantId: args.tenantId as TenantId }),
+  lock: createDistributedLock(redis, "inbound-mail:watch:"),
+});
+lifecycle.registerShutdownHook("inbound-mail-supervisor", () => supervisor.stop());
+await supervisor.start();
+```
+
+3. React to each mail with a job, as above. An admin then [connects a mailbox](#connect-an-imap-mailbox).
+
+<a id="worker-file"></a>
+
+<details>
+<summary>The full worker file</summary>
 
    ```ts illustration source="samples/recipes/inbound-mail-triage/src/worker.ts#supervisor"
    import { createInboundMailSupervisor } from "@cosmicdrift/kumiko-bundled-features/inbound-mail-foundation";
@@ -53,42 +86,68 @@ evidence: "packages/bundled-features/src/inbound-mail-foundation/events.ts, quar
    });
    ```
 
-3. React to each mail with a job, as below. An admin then [connects a mailbox](#connect-an-imap-mailbox).
+</details>
 
-### React to mails
+**`catchUp: true` runs the job for the whole mail history of every tenant.** Side effects such as mails or webhooks must be safe for old events.
 
-Process mails in a job triggered by the event. `catchUp: true` also runs the job for mails that arrived before the job existed, which is what you want for a new "create a ticket from each mail" feature:
+<a id="for-admins"></a>
 
-```ts illustration
-import { INBOUND_MESSAGE_RECEIVED_EVENT_QN } from "@cosmicdrift/kumiko-bundled-features/inbound-mail-foundation";
+## Connect an IMAP mailbox
 
-r.job({
-  name: "tickets:from-mail",
-  trigger: { on: INBOUND_MESSAGE_RECEIVED_EVENT_QN, catchUp: true },
-  handler: async (payload, ctx) => {
-    // idempotent: delivery is at least once and catchUp replays history
+The admin enters server, user and password. "Check and connect" signs in before saving.
+
+![IMAP connect form with server sign-in, sending and sender check sections](/screenshots/inbound-mail/connect-imap.png)
+
+## See the mailbox state
+
+![Mailbox list with a failed sign-in, an active mailbox and an interrupted mailbox with quarantined mails](/screenshots/inbound-mail/accounts.png)
+
+A failed sign-in is fixed with "Reactivate" in the row menu. Screens for reading mails and the quarantine are yours to build.
+
+## Reply from the mailbox
+
+Inside a handler or job: `accountId` and `received` come from the received mail, `invoiceFileId` is a file you stored.
+
+```ts illustration {3}
+import { sendMailFromAccount } from "@cosmicdrift/kumiko-bundled-features/inbound-mail-foundation";
+
+const sent = await sendMailFromAccount(ctx, {
+  accountId,
+  message: {
+    to: ["mieter@example.de"],
+    subject: "Re: Heating in flat 3",
+    text: "We will send a technician on Thursday.",
+    inReplyTo: received.messageIdHeader,
+    attachmentFileIds: [invoiceFileId],
   },
 });
 ```
 
-Adding `catchUp` to a running app runs the job for the whole history of every tenant. Side effects such as mails or webhooks must be safe for old events.
+## Details
 
-### What the framework does not ship
+<a id="what-the-framework-does-not-ship"></a>
+
+<details>
+<summary>Setup notes, and which screens the framework does not ship</summary>
+
+1. Mount the foundation and the IMAP provider. They need `compliance-profiles`, `tenant-lifecycle`, `secrets` and `user` (`includeBundled` in step 2 adds `user`). Mount a file provider too, or attachments are skipped with `no_file_storage`.
 
 The mailbox list, the connect and reconnect forms and the system check probe are framework screens. A message list, a message detail with attachments and a quarantine list belong to the app, because each app shows mails in its own context (a ticket, a tenant file, an invoice inbox).
 
-| I want to… | Section |
-| --- | --- |
-| know what a mail contains | [What a received mail carries](#what-a-received-mail-carries) |
-| handle mails that cannot be imported | [Quarantine](#quarantine) |
-| check that a sender is real | [Sender authentication](#sender-authentication) |
-| send a reply or a PDF | [Send from a mailbox](#send-from-a-mailbox) |
-| fix a failed sign-in | [Reactivate after a sign-in error](#reactivate-after-a-sign-in-error) |
-| read the mailbox states | [The mailbox list](#the-mailbox-list) |
+</details>
 
-## For developers
+<a id="react-to-mails"></a>
 
-### What a received mail carries
+<a id="what-a-received-mail-carries"></a>
+
+<a id="for-developers"></a>
+
+<details>
+<summary>What a received mail carries: fields, limits, HTML</summary>
+
+Process mails in a job triggered by the event. `catchUp: true` also runs the job for mails that arrived before the job existed, which is what you want for a new "create a ticket from each mail" feature.
+
+Adding `catchUp` to a running app runs the job for the whole history of every tenant. Side effects such as mails or webhooks must be safe for old events.
 
 Every mail produces exactly one `inbound-message-received` event (`INBOUND_MESSAGE_RECEIVED_EVENT_QN`). The aggregate id is derived from the mailbox and the provider message id, so a replay by the provider lands on the same stream. Next to sender, recipients and subject (PII-encrypted) the payload has:
 
@@ -107,7 +166,12 @@ The HTML body is sanitized within a budget: HTML nested deeper than 1,000 levels
 
 When the provider delivered only a snippet (file storage was down, for example), the mail is imported anyway. A background pass fetches the content later and appends `inbound-message-content-fetched` on the same aggregate. The query `message:content` returns the current body and attachments for one mail.
 
-### Quarantine
+</details>
+
+<a id="quarantine"></a>
+
+<details>
+<summary>Quarantine: mails that cannot be imported</summary>
 
 A single broken mail must not block its mailbox, and an outage of the database or file storage must not quarantine good mail. The importer therefore sorts failures:
 
@@ -118,7 +182,12 @@ A quarantined mail counts as seen and the cursor moves on. The table `store_mail
 
 The account's `lastError` names the current problem: `connection_failed`, `rate_limited`, `message_quarantined` or `file_storage_unavailable`. After three failed polls in a row the mailbox counts as degraded.
 
-### Sender authentication
+</details>
+
+<a id="sender-authentication"></a>
+
+<details>
+<summary>Checking that a sender is real</summary>
 
 A mail can claim any `From` address. To tell a real customer from a forgery, the mailbox reads the `Authentication-Results` header its own mail server added. Only the topmost `Authentication-Results` header is read, and only when its authserv-id equals the mailbox's `trustedAuthservId`; every header below it may come from the sender. Set the id only for a server that stamps every incoming mail: if it lets a mail through without its own header, the sender's forged header becomes the topmost one and counts as checked. Without a trusted id, without a matching header, or when the header was evaluated for another domain than the `From` domain, `senderAuthentication` is `null`.
 
@@ -131,34 +200,25 @@ if (!isSenderAuthenticated(payload.senderAuthentication)) {
 }
 ```
 
-### Send from a mailbox
+</details>
+
+<a id="send-from-a-mailbox"></a>
+
+<details>
+<summary>Sending: message fields, attachments, errors</summary>
 
 `sendMailFromAccount(ctx, { accountId, message })` sends through the mailbox's own SMTP (or provider API). The message takes `to`, `cc`, `subject`, `text` or `html`, `inReplyTo` and `references` for threading, and `attachmentFileIds` (at most 10 files, 18 MB together).
-
-```ts illustration
-import { sendMailFromAccount } from "@cosmicdrift/kumiko-bundled-features/inbound-mail-foundation";
-
-const sent = await sendMailFromAccount(ctx, {
-  accountId,
-  message: {
-    to: ["mieter@example.de"],
-    subject: "Re: Heating in flat 3",
-    text: "We will send a technician on Thursday.",
-    inReplyTo: received.messageIdHeader,
-    attachmentFileIds: [invoiceFileId],
-  },
-});
-```
 
 A handler that renders a PDF in `beforeTransaction` can attach it without storing it first: `attachedBytes` takes `{ fileName, mimeType, data }` entries. They follow `attachmentFileIds`, count against the same limits and are not access-checked, because the caller produced them. `renderPdfBeforeTransaction` returns the bytes as `pdfBytes` when called with `keepPdfBytes: true`. In tests, the `inmemory` provider records each sent mail for `sentMailsOf(accountId)`.
 
 A failure comes back as a write failure with a reason: `mail_send_not_configured`, `mail_send_login_rejected`, `mail_send_server_unreachable`, `mail_send_rejected`, `mail_send_invalid_message`, `mail_send_attachment_invalid` or `mail_send_attachments_too_large`. A disconnected mailbox and another user's personal mailbox are reported as not found.
 
-## For admins
+</details>
 
-### The mailbox list
+<a id="the-mailbox-list"></a>
 
-![Mailbox list with a failed sign-in, an active mailbox and an interrupted mailbox with quarantined mails](/screenshots/inbound-mail/accounts.png)
+<details>
+<summary>Mailbox states and confirming the quarantine</summary>
 
 Each mailbox shows its state:
 
@@ -168,7 +228,12 @@ Each mailbox shows its state:
 
 The quarantine count shows how many mails could not be imported. "Confirm quarantine" in the row menu marks them as seen; the mailbox returns to active on its next sync.
 
-### Reactivate after a sign-in error
+</details>
+
+<a id="reactivate-after-a-sign-in-error"></a>
+
+<details>
+<summary>Reactivate after a sign-in error</summary>
 
 ![Row menu of a mailbox with failed sign-in: Reactivate and Disconnect](/screenshots/inbound-mail/accounts-reconnect-menu.png)
 
@@ -178,9 +243,10 @@ The quarantine count shows how many mails could not be imported. "Confirm quaran
 
 The sign-in is checked before anything is saved. The mailbox keeps its id, so the cursor, the threads and already imported mails stay where they are, and fetching resumes where it stopped. A disconnected mailbox comes back the same way.
 
-### Connect an IMAP mailbox
+</details>
 
-![IMAP connect form with server sign-in, sending and sender check sections](/screenshots/inbound-mail/connect-imap.png)
+<details>
+<summary>The three sections of the connect form, rate limit and system check</summary>
 
 The form has three sections:
 
@@ -191,3 +257,5 @@ The form has three sections:
 "Check and connect" signs in before saving. Connecting is rate limited to 10 attempts per tenant in 10 minutes.
 
 The system check runs one probe per connected mailbox and links a failed one back to this list; see [System check](system-check.md).
+
+</details>

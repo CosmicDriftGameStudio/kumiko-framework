@@ -1,5 +1,7 @@
 # Slack notification example
 
+<!-- show: src/feature.ts#notify -->
+
 Shows how a feature posts to a tenant's Slack channel without ever handling the webhook URL.
 
 ## What you learn here

@@ -6,22 +6,9 @@ evidence: "packages/renderer/src/native/system-cells.tsx, system-sheet.tsx, row-
 
 # Hand-built native screens from system cells
 
-A hand-built screen (`type: "custom"`, see [Kumiko mobile version](./mobile-version.md)) built from the renderer's system cells looks like the system's own apps.
+Your own screen in the phone app can look like the system's apps: you build it from ready blocks, without styling.
 
-Declare the screen in your feature:
-
-```ts illustration
-r.screen({
-  id: "report",
-  type: "custom",
-  renderer: { react: { __component: "ReportScreen" } },
-  native: "implemented",
-});
-```
-
-Register the component under the short screen id, for example in the `App.tsx` of the [native template](../../samples/native-shell/):
-
-```tsx illustration
+```tsx illustration {6,15}
 import { KumikoNativeRoot, NativeGroup, NativeValueCell } from "@cosmicdrift/kumiko-renderer/native";
 
 function ReportScreen() {
@@ -40,19 +27,60 @@ function ReportScreen() {
 />;
 ```
 
+Put it in the app file of your copy of the [native shell](./mobile-version.md); `SERVER_URL`, `APP_NAME` and `NOTIFICATION_SCREENS` are already there. The screen shows a grouped list with title and value, in your theme's colors.
+
+## Declare the screen
+
+```ts illustration {5}
+r.screen({
+  id: "report",
+  type: "custom",
+  renderer: { react: { __component: "ReportScreen" } },
+  native: "implemented",
+});
+```
+
 Add a menu entry for the screen as for any other screen.
 
-| I want to… | Section |
-| --- | --- |
-| find the right block | [The blocks](#the-blocks) |
-| set title, buttons, menu or search | [The navigation bar of your own screen](#the-navigation-bar-of-your-own-screen) |
-| copy a mail list and a reply sheet | [Example](#example-an-inbox-row-and-a-form-in-a-sheet) |
+## Pick a block
 
-## The blocks
+| I want | Use |
+| --- | --- |
+| A group of rows | `NativeGroup` |
+| A row that opens something | `NativeCell` |
+| A mail list row with swipe | `NativeMailRow` |
+| An input | `NativeTextCell`, `NativeSwitchCell` |
+| A form in a sheet | `NativeSheet` |
+| An empty view | `NativeContentUnavailable` |
+
+## Set title, buttons and search
+
+Call `useScreenBar` (same import) inside your screen; `valid`, `save` and `discard` are yours.
+
+```tsx illustration {4}
+useScreenBar({
+  title: "New report",
+  titleMode: "inline",
+  buttons: [{ key: "save", label: "Save", symbol: "checkmark", emphasis: "prominent", disabled: !valid, onPress: save }],
+  menu: [{ key: "discard", label: "Discard draft", destructive: true, onPress: discard }],
+});
+```
+
+## Details
+
+<details>
+<summary>Why use these blocks</summary>
 
 Without help a hand-built screen ends up with its own cards, colour bars and text links, and looks like a web page in an app. The renderer exports the blocks the generated screens use: grouped lists, mail rows, forms with unframed inputs, and sheets with a cross and a check mark. Colours and fonts come from the theme. None of the blocks takes a style prop, so your screen needs no `StyleSheet` for colour or type.
 
 All blocks come from `@cosmicdrift/kumiko-renderer/native`. Symbols are neutral keys (`"check-circle-fill"`, `"chevron-right"`, `"camera"`); the binding turns them into SF Symbols or Material symbols. On Android the same blocks draw a plain Material list.
+
+</details>
+
+<a id="the-blocks"></a>
+
+<details>
+<summary>All blocks with their props, swipe actions and sheets</summary>
 
 | Block | What it is |
 | --- | --- |
@@ -76,7 +104,12 @@ All blocks come from `@cosmicdrift/kumiko-renderer/native`. Symbols are neutral 
 
 A dirty `NativeSheet` on iPhone turns its cross into a menu with one "Discard" entry and switches the swipe-down off. Where the system header is not available the sheet draws its own header, shows the done button in the footer, and asks through the system question.
 
-## The navigation bar of your own screen
+</details>
+
+<a id="the-navigation-bar-of-your-own-screen"></a>
+
+<details>
+<summary>The navigation bar: all options, large titles, search</summary>
 
 `useScreenBar({ title?, titleMode?, buttons?, menu?, search? })` from `@cosmicdrift/kumiko-renderer/native` sets what the bar shows. It runs on mount, follows every render and clears the bar on unmount; outside a navigator (a sheet) it does nothing.
 
@@ -87,15 +120,6 @@ A dirty `NativeSheet` on iPhone turns its cross into a menu with one "Discard" e
 | `buttons` | `HeaderButtonSpec[]` (`key`, `label`, `symbol`, `emphasis`, `disabled`, `destructive`, `onPress`). `symbol: "checkmark"` with `emphasis: "prominent"` is the confirm button in the tint; `disabled: true` draws it locked. |
 | `menu` | Entries `{ key, label, symbol?, destructive?, disabled?, onPress }` of the "..." system menu, drawn as the last button. |
 | `search` | `{ placeholder, onChangeText, placement? }`: the search of a framework list. On iPhone the floating capsule at the bottom, on Android the search in the bar. The system field keeps the text, `onChangeText` reports every change; it is removed when the screen unmounts or the option goes away. Web has no navigation bar and ignores it. Only for a page without a framework list as its body: such a list sets its own search and buttons, and the two would overwrite each other. |
-
-```tsx illustration
-useScreenBar({
-  title: "New report",
-  titleMode: "inline",
-  buttons: [{ key: "save", label: "Save", symbol: "checkmark", emphasis: "prominent", disabled: !valid, onPress: save }],
-  menu: [{ key: "discard", label: "Discard draft", destructive: true, onPress: discard }],
-});
-```
 
 `titleMode: "large"` is switched on before the first paint, so a list in a `FlatList` with `contentInsetAdjustmentBehavior="automatic"` starts below the large title even when its rows come from the cache.
 
@@ -108,7 +132,12 @@ const bottom = useSearchCapsuleInset(true);
 return <FlatList data={rows.filter(matches(query))} contentContainerStyle={{ paddingBottom: bottom }} contentInsetAdjustmentBehavior="automatic" renderItem={renderRow} />;
 ```
 
-## Example: an inbox row and a form in a sheet
+</details>
+
+<a id="example-an-inbox-row-and-a-form-in-a-sheet"></a>
+
+<details>
+<summary>Full example: a mail list row and a reply sheet</summary>
 
 ```tsx illustration
 import {
@@ -170,3 +199,5 @@ function ReplySheet({ open, onCancel, onSend, text, setText, apartment, pickApar
   );
 }
 ```
+
+</details>

@@ -116,6 +116,7 @@ export const bootstrapAcme = (
 ) =>
   runBootstrap({
     ...app,
+    // #region plan
     tenants: [
       {
         id: ACME,
@@ -125,6 +126,7 @@ export const bootstrapAcme = (
       },
     ],
     systemAdmins: [{ email: "ops@example.com", tenantId: ACME, role: "TenantAdmin" }],
+    // #endregion plan
   });
 // #endregion entry
 ```

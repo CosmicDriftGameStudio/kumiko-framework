@@ -1,5 +1,8 @@
 # ZIP stream file export example
 
+<!-- show: src/feature.ts#stream-to-file -->
+<!-- show: src/feature.ts#zip-entries -->
+
 A write handler packs documents into a ZIP and stores it as a file while the
 archive is still being built.
 

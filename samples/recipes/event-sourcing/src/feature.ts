@@ -33,6 +33,7 @@ import {
   createTextField,
   defineFeature,
   defineProjectionQueryHandler,
+  EXT_USER_DATA,
   type ProjectionDefinition,
   typedPayload,
 } from "@cosmicdrift/kumiko-framework/engine";
@@ -80,6 +81,9 @@ function receiptIdOf(source: { readonly tenantId: string; readonly aggregateId: 
 export const invoiceFeature = defineFeature("showcase", (r) => {
   r.entity(invoiceEntity);
   r.entity(receiptEntity);
+  // The name belongs to a customer, not to an app user, so forgetting a user never touches it.
+  // Without a hook an app with user-data-rights mounted refuses to boot.
+  r.applyExtension({ name: EXT_USER_DATA, entity: "showcase-invoice", delete: async () => {} });
 
   // Two domain events. "approved" is versioned — v1 stored `amount` as
   // string, v2 uses `amountCents` integer. The DECLARATIVE migration form
@@ -126,6 +130,7 @@ export const invoiceFeature = defineFeature("showcase", (r) => {
           transform: async (payload, ctx) => {
             const p = payload as { approverId: string };
             const row = await fetchOne<{ displayName: string }>(ctx.db, approverDirectoryTable, {
+              tenantId: ctx.tenantId,
               approverId: p.approverId,
             });
             return {
@@ -146,13 +151,13 @@ export const invoiceFeature = defineFeature("showcase", (r) => {
     table: invoiceDetailTable,
     apply: {
       "showcase-invoice.created": async (event, tx) => {
-        const p = event.payload as { customer: string; status: string };
+        const p = event.payload as { customerId: string; status: string; amountCents: number };
         await insertOne(tx, invoiceDetailTable, {
           invoiceId: event.aggregateId,
           tenantId: event.tenantId,
-          customer: p.customer,
+          customerId: p.customerId,
           status: p.status,
-          amountCents: 0,
+          amountCents: p.amountCents,
         });
       },
       [approved.name]: async (event, tx) => {
@@ -161,7 +166,7 @@ export const invoiceFeature = defineFeature("showcase", (r) => {
           tx,
           invoiceDetailTable,
           { status: "approved", amountCents: p.amountCents },
-          { invoiceId: event.aggregateId },
+          { invoiceId: event.aggregateId, tenantId: event.tenantId },
         );
       },
       [paid.name]: async (event, tx) => {
@@ -169,7 +174,7 @@ export const invoiceFeature = defineFeature("showcase", (r) => {
           tx,
           invoiceDetailTable,
           { status: "paid" },
-          { invoiceId: event.aggregateId },
+          { invoiceId: event.aggregateId, tenantId: event.tenantId },
         );
       },
     },
@@ -221,11 +226,12 @@ export const invoiceFeature = defineFeature("showcase", (r) => {
     table: customerRevenueTable,
     apply: {
       [paid.name]: async (event, tx) => {
-        // Resolve the customer: pull it from the invoice-detail projection
+        // Resolve the customer id: pull it from the invoice-detail projection
         // that the inline projection just populated. Cross-projection reads
         // are fine inside apply() — we're at the read model layer.
-        const detail = await fetchOne<{ customer: string }>(tx, invoiceDetailTable, {
+        const detail = await fetchOne<{ customerId: string }>(tx, invoiceDetailTable, {
           invoiceId: event.aggregateId,
+          tenantId: event.tenantId,
         });
         if (!detail) return;
         const p = typedPayload(event, paid);
@@ -233,13 +239,13 @@ export const invoiceFeature = defineFeature("showcase", (r) => {
           tx,
           customerRevenueTable,
           {
-            customer: detail.customer,
+            customerId: detail.customerId,
             tenantId: event.tenantId,
             paidInvoices: 1,
             totalCents: p.amountCents,
           },
           { paidInvoices: 1, totalCents: p.amountCents },
-          { conflictKeys: ["customer"] },
+          { conflictKeys: ["tenantId", "customerId"] },
         );
       },
     },
@@ -248,7 +254,7 @@ export const invoiceFeature = defineFeature("showcase", (r) => {
   r.writeHandler(invoiceCreateWrite);
   r.writeHandler(createInvoiceApproveWrite(approved));
   r.writeHandler(createInvoiceAcknowledgeWrite(acknowledged));
-  r.writeHandler(createInvoicePayWrite(paid));
+  r.writeHandler(createInvoicePayWrite(paid, approved.name));
   r.writeHandler(invoiceArchiveWrite);
   r.writeHandler(invoiceTakeSnapshotWrite);
 

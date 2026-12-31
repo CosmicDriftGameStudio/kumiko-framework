@@ -8,17 +8,20 @@ Feature appends a typed domain event via ctx.events.append; a r.multiStreamProje
 
 # Domain events between features example
 
+<!-- show: src/feature.ts#define-event -->
+<!-- show: src/reactions.ts#record-order-placed -->
+
 One feature writes an order and publishes a domain event. A second feature
 reacts to it without importing any code of the first.
 
 | File                                   | Feature          | Does                                         |
 | -------------------------------------- | ---------------- | -------------------------------------------- |
-| [`src/feature.ts`](src/feature.ts)     | `pubsubOrders`   | saves the order and publishes `order-placed` |
+| [`src/feature.ts`](src/feature.ts)     | `orders`         | saves the order and publishes `order-placed` |
 | [`src/reactions.ts`](src/reactions.ts) | `orderReactions` | consumes the event: projections and a job    |
 
-The reacting feature declares `r.requires({ features: ["pubsubOrders"] })` and
+The reacting feature declares `r.requires({ features: ["orders"] })` and
 subscribes to the event by its full name,
-`pubsub-orders:event:order-placed`. Because it does not import the event
+`orders:event:order-placed`. Because it does not import the event
 definition, it states the payload fields it needs in its own zod schema and
 parses the payload with it. TypeScript does not check the two against each
 other, the integration test does.
@@ -29,7 +32,7 @@ Four building blocks:
 
 - **`r.defineEvent("name", zodSchema, { piiFields })`** declares the name
   and payload. It returns the event definition with the qualified name
-  (`pubsub-orders:event:order-placed`) as `.name`.
+  (`orders:event:order-placed`) as `.name`.
 
 - **`emitEvent(ctx, orderPlaced, { aggregateId, aggregateType, payload, expectedVersion })`**
   appends the event to the aggregate's stream in the same transaction as the
@@ -56,8 +59,8 @@ Four building blocks:
 ```
 HTTP → writeHandler
          ↓ TX begin
-         orderExecutor.create(...)     ← business row + auto-event (pubsubOrder.created, v1)
-         emitEvent(ctx, orderPlaced)     ← domain event (pubsub-orders:event:order-placed, v2)
+         orderExecutor.create(...)     ← business row + auto-event (order.created, v1)
+         emitEvent(ctx, orderPlaced)     ← domain event (orders:event:order-placed, v2)
          ↓ TX commit
          (async, post-commit)
          event-dispatcher runOnce
@@ -99,18 +102,18 @@ import {
   userOfNewTenant,
   waitFor,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { pubsubOrderFeature } from "../feature";
+import { ordersFeature } from "../feature";
 import { invoicedOrderIds, orderReactionsFeature } from "../reactions";
 
 const customer = userOfNewTenant(["Customer"]);
 const stack = setupTestStackForSuite(() => ({
-  features: [pubsubOrderFeature, orderReactionsFeature],
+  features: [ordersFeature, orderReactionsFeature],
   jobs: { consumerLane: "worker", queueNamePrefix: `cross-feature-events-${generateId()}` },
 }));
 
 async function placeOrder(name: string): Promise<string> {
   const order = { customer: name, product: "Widget" };
-  const type = "pubsub-orders:write:order:place";
+  const type = "orders:write:order:place";
   return (await stack.http.writeOk<{ id: string }>(type, order, customer)).id;
 }
 
@@ -135,7 +138,7 @@ test("a catchUp job invoices every placed order exactly once, older ones include
 //
 // Proves:
 //   1. ctx.events.append persists the domain event into the events-table inside the same TX as
-//      the business write, on the aggregate's own stream (aggregateType = "pubsub-order").
+//      the business write, on the aggregate's own stream (aggregateType = "order").
 //   2. The event-dispatcher picks it up and invokes the r.multiStreamProjection handler
 //      at-least-once, with event.tenantId + payload intact.
 //   3. The handler is a regular async function — no timers, no magic callbacks. runOnce() drains
@@ -158,7 +161,7 @@ import {
   setupTestStackForSuite,
   userOfNewTenant,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { pubsubOrderFeature } from "../feature";
+import { ordersFeature } from "../feature";
 import {
   capturedEvents,
   OPERATOR_TENANT_ID,
@@ -166,7 +169,7 @@ import {
   orderReactionsFeature,
 } from "../reactions";
 
-const PLACE_ORDER = "pubsub-orders:write:order:place";
+const PLACE_ORDER = "orders:write:order:place";
 const PROGRESS = "order-reactions:query:operator:progress";
 const OPERATOR_PROJECTION = "order-reactions:projection:operator-order-counts";
 
@@ -177,7 +180,7 @@ const auditEvents: EscapeHatchUseEvent[] = [];
 
 // #region test-setup
 const stack = setupTestStackForSuite(() => ({
-  features: [pubsubOrderFeature, orderReactionsFeature],
+  features: [ordersFeature, orderReactionsFeature],
   extraContext: {
     _escapeHatchAuditSink: async (event: EscapeHatchUseEvent) => {
       auditEvents.push(event);
@@ -215,7 +218,7 @@ describe("cross-feature reactions via ctx.events.append + r.multiStreamProjectio
     const events = await orderPlacedEvents();
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({
-      aggregateType: "pubsub-order",
+      aggregateType: "order",
       aggregateId: orderId,
       version: 2,
       payload,
@@ -362,8 +365,8 @@ import {
 import { z } from "zod";
 
 export const orderEntity = createEntity({
-  name: "pubsub-order",
-  table: "read_sample_pubsub_orders",
+  name: "order",
+  table: "read_sample_orders",
   fields: {
     customer: createTextField({ personal: { of: "id" }, find: "none", required: true }),
     product: createTextField({ personal: false, reason: "is_business_data", required: true }),
@@ -373,7 +376,7 @@ export const orderEntity = createEntity({
 const { executor: orderExecutor } = createEntityExecutor(orderEntity);
 // #endregion setup
 
-export const pubsubOrderFeature = defineFeature("pubsubOrders", (r) => {
+export const ordersFeature = defineFeature("orders", (r) => {
   r.entity(orderEntity);
 
   // #region define-event
@@ -396,7 +399,7 @@ export const pubsubOrderFeature = defineFeature("pubsubOrders", (r) => {
         // concurrent write fail the append instead of interleaving.
         await emitEvent(ctx, orderPlaced, {
           aggregateId: String(result.data.id),
-          aggregateType: "pubsub-order",
+          aggregateType: "order",
           payload: {
             id: String(result.data.id),
             customer: event.payload.customer,
@@ -425,7 +428,7 @@ import { defineFeature } from "@cosmicdrift/kumiko-framework/engine";
 import { z } from "zod";
 
 // "<feature>:event:<short-name>", both parts in kebab-case
-export const ORDER_PLACED = "pubsub-orders:event:order-placed";
+export const ORDER_PLACED = "orders:event:order-placed";
 
 // The fields this feature relies on. Without the import, TypeScript cannot check them.
 const orderPlacedPayload = z.object({ id: z.string(), customer: z.string(), product: z.string() });
@@ -436,7 +439,7 @@ const orderPlacedPayload = z.object({ id: z.string(), customer: z.string(), prod
 // #region operator-table
 export const OPERATOR_TENANT_ID = "00000000-0000-4000-8000-0000000000f0";
 
-export const operatorOrderCountsTable = table("read_sample_pubsub_operator_counts", {
+export const operatorOrderCountsTable = table("read_sample_operator_order_counts", {
   orderId: uuid("order_id").primaryKey(),
   sourceTenantId: uuid("source_tenant_id").notNull(),
   tenantId: uuid("tenant_id").notNull(),
@@ -454,7 +457,7 @@ export const invoicedOrderIds: string[] = [];
 
 export const orderReactionsFeature = defineFeature("orderReactions", (r) => {
   // #region record-order-placed
-  r.requires({ features: ["pubsubOrders"] });
+  r.requires({ features: ["orders"] });
 
   // No `table`: a pure side-effect consumer, delivered at least once.
   r.multiStreamProjection({

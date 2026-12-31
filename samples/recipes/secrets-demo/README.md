@@ -1,5 +1,7 @@
 # Encrypted secrets with key rotation example
 
+<!-- show: src/feature.ts#declare -->
+<!-- show: src/feature.ts#read -->
 Tenant-owned secrets with envelope encryption, DEK cache, and KEK rotation.
 
 ## What it shows

@@ -2,7 +2,7 @@
 //
 // Proves:
 //   1. ctx.events.append persists the domain event into the events-table inside the same TX as
-//      the business write, on the aggregate's own stream (aggregateType = "pubsub-order").
+//      the business write, on the aggregate's own stream (aggregateType = "order").
 //   2. The event-dispatcher picks it up and invokes the r.multiStreamProjection handler
 //      at-least-once, with event.tenantId + payload intact.
 //   3. The handler is a regular async function — no timers, no magic callbacks. runOnce() drains
@@ -25,7 +25,7 @@ import {
   setupTestStackForSuite,
   userOfNewTenant,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { pubsubOrderFeature } from "../feature";
+import { ordersFeature } from "../feature";
 import {
   capturedEvents,
   OPERATOR_TENANT_ID,
@@ -33,7 +33,7 @@ import {
   orderReactionsFeature,
 } from "../reactions";
 
-const PLACE_ORDER = "pubsub-orders:write:order:place";
+const PLACE_ORDER = "orders:write:order:place";
 const PROGRESS = "order-reactions:query:operator:progress";
 const OPERATOR_PROJECTION = "order-reactions:projection:operator-order-counts";
 
@@ -44,7 +44,7 @@ const auditEvents: EscapeHatchUseEvent[] = [];
 
 // #region test-setup
 const stack = setupTestStackForSuite(() => ({
-  features: [pubsubOrderFeature, orderReactionsFeature],
+  features: [ordersFeature, orderReactionsFeature],
   extraContext: {
     _escapeHatchAuditSink: async (event: EscapeHatchUseEvent) => {
       auditEvents.push(event);
@@ -82,7 +82,7 @@ describe("cross-feature reactions via ctx.events.append + r.multiStreamProjectio
     const events = await orderPlacedEvents();
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({
-      aggregateType: "pubsub-order",
+      aggregateType: "order",
       aggregateId: orderId,
       version: 2,
       payload,

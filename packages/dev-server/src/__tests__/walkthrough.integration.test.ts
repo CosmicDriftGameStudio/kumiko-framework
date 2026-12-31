@@ -9,7 +9,9 @@ import { createPersonalAccessTokensFeature } from "@cosmicdrift/kumiko-bundled-f
 import { createSecretsFeature } from "@cosmicdrift/kumiko-bundled-features/secrets";
 import { createSessionsFeature } from "@cosmicdrift/kumiko-bundled-features/sessions";
 import { createRegistry, defineFeature, validateBoot } from "@cosmicdrift/kumiko-framework/engine";
+import { createTestUser } from "@cosmicdrift/kumiko-framework/seeding";
 import { composeFeatures } from "@cosmicdrift/kumiko-server-runtime/compose-features";
+import { setupTestStack } from "@cosmicdrift/kumiko-testing/stack";
 import { scaffoldApp } from "../scaffold-app.ts";
 import { scaffoldAppFeature } from "../scaffold-app-feature.ts";
 import { devServers } from "./dev-server-stage.ts";
@@ -47,6 +49,27 @@ describe("walkthrough", () => {
     expect(runConfig.replace(importLine, "")).toContain("notesFeature");
     expect(runConfig).toContain("createSecretsFeature()");
     expect(runConfig).toContain("createSessionsFeature()");
+  });
+
+  test("the list of the added feature opens for the admin and for nobody else", async () => {
+    const root = folder({}, { inRepo: true });
+    scaffoldAppFeature({ name: "notes", appRoot: root });
+    const { notesFeature } = await import(join(root, "src/features/notes/feature.ts"));
+    const stack = await setupTestStack({ features: [notesFeature], systemHooks: [] });
+    try {
+      const admin = createTestUser({ roles: ["TenantAdmin"] });
+      await stack.http.writeOk("notes:write:notes-item:create", { title: "Milk" }, admin);
+      const list = await stack.http.queryOk<{ rows: { title: string }[] }>(
+        "notes:query:notes-item:list",
+        {},
+        admin,
+      );
+      expect(list.rows.map((row) => row.title)).toEqual(["Milk"]);
+      const user = createTestUser({ id: 2, roles: ["User"] });
+      expect((await stack.http.query("notes:query:notes-item:list", {}, user)).status).toBe(403);
+    } finally {
+      await stack.cleanup();
+    }
   });
 
   // The scaffolded run-config cannot be imported: a temporary folder does not resolve the workspace

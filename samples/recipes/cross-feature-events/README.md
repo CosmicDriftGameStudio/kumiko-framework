@@ -1,16 +1,19 @@
 # Domain events between features example
 
+<!-- show: src/feature.ts#define-event -->
+<!-- show: src/reactions.ts#record-order-placed -->
+
 One feature writes an order and publishes a domain event. A second feature
 reacts to it without importing any code of the first.
 
 | File                                   | Feature          | Does                                         |
 | -------------------------------------- | ---------------- | -------------------------------------------- |
-| [`src/feature.ts`](src/feature.ts)     | `pubsubOrders`   | saves the order and publishes `order-placed` |
+| [`src/feature.ts`](src/feature.ts)     | `orders`         | saves the order and publishes `order-placed` |
 | [`src/reactions.ts`](src/reactions.ts) | `orderReactions` | consumes the event: projections and a job    |
 
-The reacting feature declares `r.requires({ features: ["pubsubOrders"] })` and
+The reacting feature declares `r.requires({ features: ["orders"] })` and
 subscribes to the event by its full name,
-`pubsub-orders:event:order-placed`. Because it does not import the event
+`orders:event:order-placed`. Because it does not import the event
 definition, it states the payload fields it needs in its own zod schema and
 parses the payload with it. TypeScript does not check the two against each
 other, the integration test does.
@@ -21,7 +24,7 @@ Four building blocks:
 
 - **`r.defineEvent("name", zodSchema, { piiFields })`** declares the name
   and payload. It returns the event definition with the qualified name
-  (`pubsub-orders:event:order-placed`) as `.name`.
+  (`orders:event:order-placed`) as `.name`.
 
 - **`emitEvent(ctx, orderPlaced, { aggregateId, aggregateType, payload, expectedVersion })`**
   appends the event to the aggregate's stream in the same transaction as the
@@ -48,8 +51,8 @@ Four building blocks:
 ```
 HTTP → writeHandler
          ↓ TX begin
-         orderExecutor.create(...)     ← business row + auto-event (pubsubOrder.created, v1)
-         emitEvent(ctx, orderPlaced)     ← domain event (pubsub-orders:event:order-placed, v2)
+         orderExecutor.create(...)     ← business row + auto-event (order.created, v1)
+         emitEvent(ctx, orderPlaced)     ← domain event (orders:event:order-placed, v2)
          ↓ TX commit
          (async, post-commit)
          event-dispatcher runOnce

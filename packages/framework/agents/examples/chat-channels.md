@@ -8,6 +8,8 @@ Chat channels. Delivery notifications to Slack, minus the browser tab.
 
 # Slack notification example
 
+<!-- show: src/feature.ts#notify -->
+
 Shows how a feature posts to a tenant's Slack channel without ever handling the webhook URL.
 
 ## What you learn here
@@ -244,11 +246,13 @@ export const opsFeature = defineFeature("ops", (r) => {
       }),
       access: { roles: ["Admin"] },
       handler: async (event, ctx) => {
+        // #region notify
         const notify = ctx.notify as NotifyFn;
         await notify(OPS_ANNOUNCEMENT_TYPE, {
           route: { slack: event.payload.connection },
           data: { title: event.payload.title, body: event.payload.body },
         });
+        // #endregion notify
         return { isSuccess: true, data: { announced: true } };
       },
     }),

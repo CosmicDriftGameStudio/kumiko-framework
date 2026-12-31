@@ -9,6 +9,7 @@ import { composeSaasStack } from "@cosmicdrift/kumiko-dev-server/compose-stacks"
 import { promptStoreTenantDataFeature } from "@cosmicdrift/kumiko-prompt-store";
 import type { RunProdAppOptions } from "@cosmicdrift/kumiko-server-runtime";
 
+// #region limits
 const TIER_CAPS = { free: { seats: 1 }, pro: { seats: 25 } };
 type Tier = keyof typeof TIER_CAPS;
 
@@ -18,6 +19,7 @@ const { resolveTier } = createTierResolver<Tier, { seats: number }>({
   isTierName: (value): value is Tier => value in TIER_CAPS,
   defaultTier: "free",
 });
+// #endregion limits
 
 export const billingFeatures = [
   ...composeSaasStack({
@@ -52,8 +54,10 @@ export const billingFeatures = [
   createFilesTenantDataFeature(),
 ];
 
+// #region price
 export const billing: RunProdAppOptions["billing"] = {
   stripe: { priceToTier: { price_pro_monthly: "pro" } }, // your price id from Stripe
   defaultTier: "free",
 };
+// #endregion price
 // #endregion billing

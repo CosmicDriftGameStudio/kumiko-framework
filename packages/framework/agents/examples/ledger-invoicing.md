@@ -34,12 +34,8 @@ Accrual accounting recognises revenue when an invoice is issued, not when the ca
 
 ## The invoicing flow
 
-The flow below is embedded from `usage.ts` and is run end-to-end against the
-real dispatcher + DB by this recipe's integration test (`the documented
-invoicingFlow …`):
-
-```ts file=<rootDir>/_samples/recipes-ledger-invoicing/src/usage.ts
-```
+The whole flow is in [`src/usage.ts`](src/usage.ts). This recipe's integration test
+runs it against the real dispatcher and database.
 
 ## Banking vs. invoicing
 

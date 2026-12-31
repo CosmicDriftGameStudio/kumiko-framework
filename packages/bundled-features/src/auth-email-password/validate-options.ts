@@ -70,17 +70,16 @@ export function assertCodeLoginHasNoEmailMfaFactor(features: readonly FeatureDef
   }
 }
 
-// The exchange route skips auth-mfa's boot check for the login link because the handler runs the
-// checker itself; with no checker that exemption would be a way past the second factor.
-export function assertLoginLinkHasMfaChecker(
+// Without the checker every sign-in succeeds on its first factor, also for accounts that enrolled a second one.
+export function assertMfaStatusCheckerIsWired(
   features: readonly FeatureDefinition[],
   hasMfaStatusChecker: boolean,
 ): void {
   const mfaMounted = features.some((feature) => feature.name === AUTH_MFA_FEATURE);
   if (mfaMounted && !hasMfaStatusChecker) {
-    throw bootRuleError(AUTH_EMAIL_PASSWORD_BOOT_RULES.loginLinkWithoutMfaChecker, {
+    throw bootRuleError(AUTH_EMAIL_PASSWORD_BOOT_RULES.mfaWithoutStatusChecker, {
       message:
-        "[auth-email-password] loginLink next to auth-mfa needs an mfaStatusChecker, or the sign-in link would skip the second factor",
+        "[auth-email-password] auth-mfa is mounted, but sign-in never asks for the second factor: mfaStatusChecker is missing",
     });
   }
 }

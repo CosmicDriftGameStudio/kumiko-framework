@@ -8,6 +8,8 @@ Beyond CRUD — when your domain refuses to fit a table.
 
 # Custom write and query handlers example
 
+<!-- show: src/feature.ts#increment-handler -->
+
 Replace the default CRUD with handler bodies that carry business rules.
 This recipe ships a `counter` entity with five write handlers (create, create
 many, increment with read-modify-write, reset with last-writer-wins, archive)

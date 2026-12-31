@@ -8,6 +8,9 @@ Packs documents into a ZIP and stores it as a file while it is being built, with
 
 # ZIP stream file export example
 
+<!-- show: src/feature.ts#stream-to-file -->
+<!-- show: src/feature.ts#zip-entries -->
+
 A write handler packs documents into a ZIP and stores it as a file while the
 archive is still being built.
 
@@ -85,15 +88,16 @@ import {
 } from "@cosmicdrift/kumiko-framework/files";
 import { z } from "zod";
 
-// #region zip-export
 type ExportDocument = { readonly name: string; readonly text: string };
 
+// #region zip-entries
 async function* entriesOf(documents: readonly ExportDocument[]): AsyncIterable<ZipEntry> {
   for (const document of documents) {
     // A real app opens a stored file here.
     yield { path: document.name, open: async () => new Blob([document.text]).stream() };
   }
 }
+// #endregion zip-entries
 
 function toReadableStream(source: AsyncIterable<Uint8Array>): ReadableStream<Uint8Array> {
   const chunks = source[Symbol.asyncIterator]();
@@ -116,7 +120,8 @@ export const documentExportFeature = defineFeature("document-export", (r) => {
       // No slashes and no leading dot: the name becomes a path inside the archive.
       documents: z.array(z.object({ name: z.string().regex(/^\w[\w .-]*$/), text: z.string() })),
     }),
-    access: { roles: ["User"] },
+    access: { roles: ["TenantAdmin", "User"] },
+    // #region stream-to-file
     handler: (event, ctx) =>
       createFileRefFromStream(ctx, {
         fileName: "export.zip",
@@ -126,7 +131,7 @@ export const documentExportFeature = defineFeature("document-export", (r) => {
         backup: false,
         keyCategory: "export",
       }),
+    // #endregion stream-to-file
   });
 });
-// #endregion zip-export
 ```

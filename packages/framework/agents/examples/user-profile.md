@@ -157,8 +157,7 @@ describe("user-profile recipe — boot validation", () => {
 
 ```ts
 // user-profile Recipe — shows the app-side wiring for the self-service
-// account page: the bundled feature ships the screen itself (fw#2312:
-// declarative `projectionDetail`, id "profile") including handler + i18n;
+// account page: the bundled feature ships the screen itself including handler + i18n;
 // the app only has to navigate to it, no own `r.screen()` registration
 // anymore (unlike before #2312 — see user-data-rights' recipe/demo pattern:
 // `r.nav({ screen: "<feature>:screen:<id>", ... })`).
@@ -189,7 +188,7 @@ import { createFilesFeature } from "@cosmicdrift/kumiko-framework/files";
 export function createAccountFeature(): FeatureDefinition {
   return defineFeature("account", (r) => {
     r.describe(
-      "App-side wiring for the user-profile bundled feature: just the nav entry — user-profile registers the `profile` screen itself (fw#2312 declarative projectionDetail).",
+      "App-side wiring for the user-profile bundled feature: just the nav entry — user-profile registers the `profile` screen itself.",
     );
     r.requires({ features: ["user-profile"] });
 
