@@ -2,6 +2,8 @@
 // server mounts, answers or refuses.
 
 import { afterEach, describe, expect, test } from "bun:test";
+import { createAgentToolsFeature } from "@cosmicdrift/kumiko-bundled-features/agent-tools";
+import { createAuditFeature } from "@cosmicdrift/kumiko-bundled-features/audit";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
 import {
   createConfigFeature,
@@ -13,6 +15,7 @@ import {
   signUnsubscribeToken,
 } from "@cosmicdrift/kumiko-bundled-features/delivery";
 import { createFileFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/file-foundation";
+import { createMcpServerFeature } from "@cosmicdrift/kumiko-bundled-features/mcp-server";
 import { createPersonalAccessTokensFeature } from "@cosmicdrift/kumiko-bundled-features/personal-access-tokens";
 import { createSessionsFeature } from "@cosmicdrift/kumiko-bundled-features/sessions";
 import {
@@ -273,6 +276,25 @@ describe("runDevApp with auth", () => {
       auth: { admin },
     });
     expect((await loginOf(server)).jti).toBeTypeOf("string");
+  });
+
+  test("an MCP server with OAuth sign-in starts and names the public address", async () => {
+    const publicOrigin = "https://app.example.eu";
+    const server = await runDev({
+      features: [
+        ...authFeatures,
+        createAuthFoundationFeature(),
+        createAuditFeature(),
+        createPersonalAccessTokensFeature({ scopes: {}, kinds: ["mcp"] }),
+        createAgentToolsFeature(),
+        createMcpServerFeature({
+          oauth: { authorizationServers: [publicOrigin], scopesSupported: [] },
+        }),
+      ],
+      auth: { admin, publicOrigin },
+    });
+    const discovery = await get(server, "/.well-known/oauth-protected-resource/api/mcp");
+    expect(await discovery.json()).toMatchObject({ resource: `${publicOrigin}/api/mcp` });
   });
 
   test("a seed acts as the seeded admin, who sees its rows after login", async () => {

@@ -157,7 +157,7 @@ export async function resolveDevBootConfig(
     : undefined;
   const { unsubscribeLinks, unsubscribeRoutes } = resolveUnsubscribeWiring({
     unsubscribe: options.unsubscribe,
-    publicOrigin: undefined,
+    publicOrigin: options.auth?.publicOrigin,
     mailBaseUrl: effectiveAuth?.mail?.baseUrl,
     envSource,
     warn: (message) => createFallbackLogger("runDevApp").warn(message),

@@ -67,6 +67,9 @@ export function buildDevServerOptions(deps: {
         ...(effectiveAuth.trustedProxyHops !== undefined && {
           trustedProxyHops: effectiveAuth.trustedProxyHops,
         }),
+        ...(options.auth?.publicOrigin !== undefined && {
+          publicOrigin: options.auth.publicOrigin,
+        }),
         ...auth.sessionAuthFragment,
         ...auth.patAuthFragment,
         ...(previewLogin && { previewLogin }),

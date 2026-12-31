@@ -82,6 +82,9 @@ export type RunDevAppAuthOptions = AppRuntimeAuthOptions & {
   /** Admin user to seed at boot. Idempotent — re-runs in persistent-DB
    *  mode reuse the existing user. */
   readonly admin: SeedAdminOptions;
+  /** Same option as in runProdApp. A feature that names the app's public URL, such as
+   *  mcp-server with `oauth`, does not start without it. */
+  readonly publicOrigin?: string;
 };
 
 /** Hook for app-specific seeding (demo data, fixtures). Runs after the
