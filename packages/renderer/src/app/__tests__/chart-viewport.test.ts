@@ -132,13 +132,20 @@ describe("snapping a brushed window to buckets", () => {
 });
 
 describe("rangeWindow", () => {
-  test("a window that ends before the data starts becomes the full window", () => {
-    expect(rangeWindow(12, monthAt(-30), monthAt(0), monthAt(LAST))).toEqual(fullWindow);
+  test("an anchor before the data shows the range from the first point on", () => {
+    for (const anchorMonth of [-30, -12, -3]) {
+      expect(rangeWindow(12, monthAt(anchorMonth), monthAt(0), monthAt(LAST))).toEqual({
+        startMs: monthAt(0),
+        endMs: monthAt(12),
+      });
+    }
   });
 
-  test("a window never starts after it ends", () => {
-    const window = rangeWindow(12, monthAt(-12), monthAt(0), monthAt(LAST));
-    expect(window.startMs).toBeLessThanOrEqual(window.endMs);
+  test("an anchor after the data shows the range up to the last point", () => {
+    expect(rangeWindow(12, monthAt(LAST + 30), monthAt(0), monthAt(LAST))).toEqual({
+      startMs: monthAt(LAST - 12),
+      endMs: monthAt(LAST),
+    });
   });
 
   test("a month-end anchor lands on the last day of a shorter month", () => {

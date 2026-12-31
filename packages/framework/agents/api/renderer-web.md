@@ -325,6 +325,7 @@ type ChartMarker = {
   atMs: number;
   label: string;
   color?: string; // Colors the pin and, on StackedAreaChart, draws a dashed guide line in the plot.
+  solid?: boolean; // Solid, heavier guide line and a solid legend swatch, for the marker that matters most.
   legendLabel?: string; // Translated by the caller.
 };
 type ChartSeries = {
@@ -1773,6 +1774,7 @@ type SignedBarChartProps = {
     format: (x: number) => string;
   };
   yAxis: NumericAxis;
+  referenceLines?: { value: number; label?: string; dashed?: boolean; }[]; // Vertical lines through the middle of the bar whose bucket has this `x`.
   colors?: ColorMap;
   formatValue?: (value: number) => string;
   ariaLabel: string;

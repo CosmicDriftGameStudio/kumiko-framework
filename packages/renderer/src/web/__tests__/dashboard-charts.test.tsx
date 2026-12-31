@@ -436,18 +436,18 @@ describe("stacked-area", () => {
       const data = remaining(150_000_000, 100_000_000, 50_000_000);
       await showChart("stacked-area", data, options, german);
       const tick = screen.getByText(/^1,5\sMio\.\s€$/);
-      screen.getByText(/^750\.000\s€$/);
+      screen.getByText(/^300\.000\s€$/);
       screen.getByText(/^0\s€$/);
       expect(tick.parentElement?.textContent).not.toContain("1.500.000,00");
     });
 
-    test("the tooltip rounds sub-million amounts to whole compact euros", async () => {
+    test("the tooltip shows the exact amount", async () => {
       const flat = 29_898_990;
       await showChart("stacked-area", remaining(flat, flat, flat), options, german);
       const overlay = screen.getByTestId("chart-tooltip-overlay");
       overlay.getBoundingClientRect = () => new DOMRect(0, 0, 400, 100);
       fireEvent.pointerMove(overlay, { pointerType: "mouse", clientX: 200 });
-      within(screen.getByTestId("chart-tooltip")).getByText(/^299\.000\s€$/);
+      within(screen.getByTestId("chart-tooltip")).getByText(/^298\.989,90\s€$/);
     });
   });
 

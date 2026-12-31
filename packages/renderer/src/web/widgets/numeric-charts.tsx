@@ -1,8 +1,10 @@
-import { type CSSProperties, type HTMLAttributes, type ReactNode, useState } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { cn } from "../lib/cn.ts";
-import { type ColorMap, chartColor, chartToneColor } from "./chart-data.ts";
+import { type ColorMap, chartColor, chartToneColor, percent } from "./chart-data.ts";
 import { ChartLegend } from "./chart-parts.tsx";
 import { niceTicks } from "./chart-scale.ts";
+import { ChartTooltip, ChartTooltipRow } from "./chart-tooltip.tsx";
+import { type ChartTooltipPlotProps, useChartTooltip } from "./use-chart-tooltip.ts";
 
 // Inline SVG charts for numeric axes (years, euros, correlations) without a chart dependency.
 // Same layout as TimeseriesChart: the SVG scales to its box, axis labels sit in HTML so they
@@ -14,6 +16,10 @@ const DEFAULT_HEIGHT = 192;
 const PLOT_GRID_CLASS = "grid grid-cols-[auto_minmax(0,1fr)] gap-2";
 const Y_GUTTER_MIN_WIDTH_CLASS = "min-w-12";
 const MAX_X_LABELS = 8;
+// Below the @md container width a line chart still has this much plot at a 390px screen.
+const NARROW_PLOT_WIDTH = 240;
+const X_LABEL_CHAR_WIDTH = 6.5;
+const X_LABEL_GAP = 4;
 
 export type NumericPoint = { readonly x: number; readonly y: number };
 export type NumericAxis = {
@@ -56,7 +62,11 @@ function formatterOf(axis: {
   return axis.format ?? String;
 }
 
-type AxisLabel = { readonly label: string; readonly position: number };
+type AxisLabel = {
+  readonly label: string;
+  readonly position: number;
+  readonly className?: string;
+};
 
 type PlotFrameProps = {
   readonly height: number;
@@ -66,7 +76,7 @@ type PlotFrameProps = {
   readonly yLabels: readonly AxisLabel[];
   // position: 0..1 from the left
   readonly xLabels: readonly AxisLabel[];
-  readonly plotHandlers?: Pick<HTMLAttributes<HTMLDivElement>, "onPointerMove" | "onPointerLeave">;
+  readonly plotProps?: ChartTooltipPlotProps;
   readonly overlay?: ReactNode;
   readonly footer?: ReactNode;
   readonly children: ReactNode;
@@ -86,13 +96,13 @@ function PlotFrame({
   testId,
   yLabels,
   xLabels,
-  plotHandlers,
+  plotProps,
   overlay,
   footer,
   children,
 }: PlotFrameProps): ReactNode {
   return (
-    <div className="flex flex-col gap-2" data-testid={testId}>
+    <div className="@container flex flex-col gap-2" data-testid={testId}>
       <div className={PLOT_GRID_CLASS}>
         {/* Zero-height rows in flow instead of absolute spans: the auto grid column then takes
             the width of the widest label, and the x-label row below shares that column. */}
@@ -114,7 +124,7 @@ function PlotFrame({
             </div>
           ))}
         </div>
-        <div className="relative min-w-0" {...plotHandlers}>
+        <div className="relative min-w-0" {...plotProps}>
           <svg
             viewBox={`0 0 ${VIEW_WIDTH} ${height}`}
             preserveAspectRatio="none"
@@ -123,7 +133,6 @@ function PlotFrame({
             role="img"
             aria-label={ariaLabel}
           >
-            <title>{ariaLabel}</title>
             {yLabels.map((tick) => (
               <line
                 key={tick.position}
@@ -148,7 +157,11 @@ function PlotFrame({
           {xLabels.map((tick) => (
             <span
               key={tick.position}
-              className={cn("absolute whitespace-nowrap", xLabelAlignClass(tick.position))}
+              className={cn(
+                "absolute whitespace-nowrap",
+                xLabelAlignClass(tick.position),
+                tick.className,
+              )}
               style={{ left: `${tick.position * 100}%` }}
             >
               {tick.label}
@@ -173,13 +186,42 @@ function ReferenceLabel({
   return (
     <span
       className={cn(
-        "pointer-events-none absolute rounded bg-background/80 px-1 text-[11px] text-muted-foreground",
+        "pointer-events-none absolute rounded bg-background px-1 text-[11px] text-muted-foreground",
         className,
       )}
       style={style}
     >
       {label}
     </span>
+  );
+}
+
+// Past the middle the label opens to the left, or the last bar would squeeze it out of the plot.
+function besideVerticalLine(fraction: number): CSSProperties {
+  return fraction > 0.5 ? { right: percent(1 - fraction) } : { left: percent(fraction) };
+}
+
+function ReferenceLine({
+  testId,
+  dashed,
+  ...points
+}: {
+  readonly testId: string;
+  readonly dashed: boolean;
+  readonly x1: number;
+  readonly x2: number;
+  readonly y1: number;
+  readonly y2: number;
+}): ReactNode {
+  return (
+    <line
+      data-testid={testId}
+      {...points}
+      stroke="var(--color-muted-foreground)"
+      strokeWidth={1}
+      strokeDasharray={dashed ? "4 3" : undefined}
+      vectorEffect="non-scaling-stroke"
+    />
   );
 }
 
@@ -224,9 +266,11 @@ export function NumericLineChart({
   height = DEFAULT_HEIGHT,
   testId,
 }: NumericLineChartProps): ReactNode {
-  const [hoverX, setHoverX] = useState<number | null>(null);
   const allX = series.flatMap((line) => line.points.map((point) => point.x));
   const xDomain = xAxis.domain ?? rangeOf(allX);
+  const { activeKey: hoverX, plotProps } = useChartTooltip(allX, (fraction) =>
+    nearestValue(allX, xDomain.min + fraction * (xDomain.max - xDomain.min)),
+  );
   const xTicks = niceTicks(xDomain.min, xDomain.max, xAxis.ticks).filter(
     (tick) => tick >= xDomain.min && tick <= xDomain.max,
   );
@@ -244,6 +288,18 @@ export function NumericLineChart({
   const yOf = (y: number): number => (1 - share(yExtent, y)) * height;
   const formatX = formatterOf(xAxis);
   const formatY = formatterOf(yAxis);
+  // The label at the right edge sits left of its tick, so two neighbors need one and a half widths.
+  const narrowLabelSpace =
+    1.5 * X_LABEL_CHAR_WIDTH * Math.max(0, ...xTicks.map((tick) => formatX(tick).length)) +
+    X_LABEL_GAP;
+  const [firstTick, secondTick] = xTicks;
+  const narrowLabelStep =
+    firstTick === undefined || secondTick === undefined
+      ? 1
+      : Math.ceil(
+          narrowLabelSpace /
+            (NARROW_PLOT_WIDTH * (share(xDomain, secondTick) - share(xDomain, firstTick))),
+        );
   const drawableReferences = referenceLines.filter(
     (line) => line.axis === "y" || (line.value >= xDomain.min && line.value <= xDomain.max),
   );
@@ -257,17 +313,14 @@ export function NumericLineChart({
         label: formatY(tick),
         position: 1 - share(yExtent, tick),
       }))}
-      xLabels={xTicks.map((tick) => ({ label: formatX(tick), position: share(xDomain, tick) }))}
-      plotHandlers={{
-        onPointerMove: (event) => {
-          const rect = event.currentTarget.getBoundingClientRect();
-          const fraction =
-            rect.width > 0 ? Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)) : 0;
-          const nearest = nearestValue(allX, xDomain.min + fraction * (xDomain.max - xDomain.min));
-          if (nearest !== undefined) setHoverX(nearest);
-        },
-        onPointerLeave: () => setHoverX(null),
-      }}
+      xLabels={xTicks.map((tick, index) => ({
+        label: formatX(tick),
+        position: share(xDomain, tick),
+        ...((xTicks.length - 1 - index) % narrowLabelStep !== 0 && {
+          className: "hidden @md:block",
+        }),
+      }))}
+      plotProps={plotProps}
       overlay={
         <>
           {drawableReferences.map((line) =>
@@ -279,22 +332,15 @@ export function NumericLineChart({
                 style={
                   line.axis === "y"
                     ? { top: `${(yOf(line.value) / height) * 100}%` }
-                    : { left: `${share(xDomain, line.value) * 100}%` }
+                    : besideVerticalLine(share(xDomain, line.value))
                 }
               />
             ),
           )}
-          {hoverX !== null && renderTooltip !== undefined && (
-            <div
-              data-testid="numeric-tooltip"
-              className="pointer-events-none absolute top-0 z-10 rounded border border-border bg-popover px-2 py-1 text-xs text-popover-foreground shadow"
-              style={{
-                left: `${share(xDomain, hoverX) * 100}%`,
-                transform: share(xDomain, hoverX) > 0.5 ? "translateX(-100%)" : undefined,
-              }}
-            >
+          {hoverX !== undefined && renderTooltip !== undefined && (
+            <ChartTooltip data-testid="numeric-tooltip" fraction={share(xDomain, hoverX)}>
               {renderTooltip(hoverX)}
-            </div>
+            </ChartTooltip>
           )}
         </>
       }
@@ -311,17 +357,14 @@ export function NumericLineChart({
       }
     >
       {drawableReferences.map((line) => (
-        <line
+        <ReferenceLine
           key={`${line.axis}:${line.value}`}
-          data-testid={`numeric-reference-${line.axis}`}
+          testId={`numeric-reference-${line.axis}`}
           x1={line.axis === "x" ? xOf(line.value) : 0}
           x2={line.axis === "x" ? xOf(line.value) : VIEW_WIDTH}
           y1={line.axis === "y" ? yOf(line.value) : 0}
           y2={line.axis === "y" ? yOf(line.value) : height}
-          stroke="var(--color-muted-foreground)"
-          strokeWidth={1}
-          strokeDasharray={line.dashed === true ? "4 3" : undefined}
-          vectorEffect="non-scaling-stroke"
+          dashed={line.dashed === true}
         />
       ))}
       {series.map((line, index) => (
@@ -337,13 +380,13 @@ export function NumericLineChart({
             .join(" ")}
           fill="none"
           stroke={chartColor(line.key, index, undefined, colors)}
-          strokeWidth={1.5}
+          strokeWidth={2.5}
           strokeLinejoin="round"
           strokeDasharray={line.dashed === true ? "5 4" : undefined}
           vectorEffect="non-scaling-stroke"
         />
       ))}
-      {hoverX !== null && (
+      {hoverX !== undefined && (
         <line
           data-testid="numeric-hover-line"
           x1={xOf(hoverX)}
@@ -369,6 +412,12 @@ export type SignedBarChartProps = {
   readonly series: readonly { readonly key: string; readonly label: string }[];
   readonly xAxis: { readonly format: (x: number) => string };
   readonly yAxis: NumericAxis;
+  /** Vertical lines through the middle of the bar whose bucket has this `x`. */
+  readonly referenceLines?: readonly {
+    readonly value: number;
+    readonly label?: string;
+    readonly dashed?: boolean;
+  }[];
   readonly colors?: ColorMap;
   readonly formatValue?: (value: number) => string;
   readonly ariaLabel: string;
@@ -383,6 +432,7 @@ export function SignedBarChart({
   series,
   xAxis,
   yAxis,
+  referenceLines = [],
   colors,
   formatValue = String,
   ariaLabel,
@@ -405,6 +455,18 @@ export function SignedBarChart({
   const slotWidth = VIEW_WIDTH / Math.max(1, buckets.length);
   const barWidth = slotWidth * 0.6;
   const labelEvery = Math.ceil(buckets.length / MAX_X_LABELS);
+  const centerFraction = (index: number): number => (index + 0.5) / buckets.length;
+  const bucketXs = buckets.map((bucket) => bucket.x);
+  const { activeKey: hoverX, plotProps } = useChartTooltip(
+    bucketXs,
+    (fraction) => bucketXs[Math.min(bucketXs.length - 1, Math.floor(fraction * bucketXs.length))],
+  );
+  const hoverIndex = buckets.findIndex((bucket) => bucket.x === hoverX);
+  const hovered = buckets[hoverIndex];
+  const drawableReferences = referenceLines.flatMap((line) => {
+    const index = bucketXs.indexOf(line.value);
+    return index === -1 ? [] : [{ ...line, fraction: centerFraction(index) }];
+  });
 
   return (
     <PlotFrame
@@ -417,9 +479,41 @@ export function SignedBarChart({
       }))}
       xLabels={buckets.flatMap((bucket, index) =>
         index % labelEvery === 0
-          ? [{ label: xAxis.format(bucket.x), position: (index + 0.5) / buckets.length }]
+          ? [{ label: xAxis.format(bucket.x), position: centerFraction(index) }]
           : [],
       )}
+      plotProps={plotProps}
+      overlay={
+        <>
+          {drawableReferences.map((line) =>
+            line.label === undefined ? null : (
+              <ReferenceLabel
+                key={`${line.value}:${line.label}`}
+                label={line.label}
+                className="top-0"
+                style={besideVerticalLine(line.fraction)}
+              />
+            ),
+          )}
+          {hovered !== undefined && (
+            <ChartTooltip fraction={centerFraction(hoverIndex)}>
+              <div className="mb-1 font-medium">{xAxis.format(hovered.x)}</div>
+              {series.map((line, index) => {
+                const value = bucketValue(hovered, line.key);
+                return value === 0 ? null : (
+                  <ChartTooltipRow
+                    key={line.key}
+                    color={chartColor(line.key, index, undefined, colors)}
+                    swatch="area"
+                    label={line.label}
+                    value={formatValue(value)}
+                  />
+                );
+              })}
+            </ChartTooltip>
+          )}
+        </>
+      }
       footer={
         <ChartLegend
           formatValue={formatValue}
@@ -431,6 +525,17 @@ export function SignedBarChart({
         />
       }
     >
+      {hovered !== undefined && (
+        <rect
+          data-testid="signed-bar-hover-slot"
+          x={hoverIndex * slotWidth}
+          width={slotWidth}
+          y={0}
+          height={height}
+          fill="var(--color-foreground)"
+          fillOpacity={0.06}
+        />
+      )}
       {buckets.map((bucket, bucketIndex) => {
         const left = bucketIndex * slotWidth + (slotWidth - barWidth) / 2;
         let positiveTop = 0;
@@ -454,9 +559,7 @@ export function SignedBarChart({
                   y={Math.min(yOf(from), yOf(to))}
                   height={Math.abs(yOf(from) - yOf(to))}
                   fill={chartColor(line.key, index, undefined, colors)}
-                >
-                  <title>{`${line.label}: ${formatValue(value)}`}</title>
-                </rect>
+                />
               );
             })}
           </g>
@@ -472,6 +575,17 @@ export function SignedBarChart({
         strokeWidth={1}
         vectorEffect="non-scaling-stroke"
       />
+      {drawableReferences.map((line) => (
+        <ReferenceLine
+          key={`${line.value}:${line.label}`}
+          testId="signed-bar-reference-line"
+          x1={line.fraction * VIEW_WIDTH}
+          x2={line.fraction * VIEW_WIDTH}
+          y1={0}
+          y2={height}
+          dashed={line.dashed === true}
+        />
+      ))}
     </PlotFrame>
   );
 }
@@ -537,7 +651,7 @@ export function HistogramChart({
             key={line.value}
             label={line.label}
             className="top-0"
-            style={{ left: `${share(xBounds, line.value) * 100}%` }}
+            style={besideVerticalLine(share(xBounds, line.value))}
           />
         ),
       )}
@@ -560,17 +674,14 @@ export function HistogramChart({
         </rect>
       ))}
       {drawableReferences.map((line) => (
-        <line
+        <ReferenceLine
           key={line.value}
-          data-testid="histogram-reference-line"
+          testId="histogram-reference-line"
           x1={xOf(line.value)}
           x2={xOf(line.value)}
           y1={0}
           y2={height}
-          stroke="var(--color-muted-foreground)"
-          strokeWidth={1}
-          strokeDasharray="4 3"
-          vectorEffect="non-scaling-stroke"
+          dashed
         />
       ))}
     </PlotFrame>

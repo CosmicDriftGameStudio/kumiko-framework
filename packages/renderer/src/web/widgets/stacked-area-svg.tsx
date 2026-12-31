@@ -98,8 +98,8 @@ function renderMarkerGuides(m: StackedAreaModel): ReactNode {
         y1={0}
         y2={PLOT_HEIGHT}
         stroke={marker.color}
-        strokeWidth={1}
-        strokeDasharray="2 3"
+        strokeWidth={marker.solid === true ? 1.5 : 1}
+        strokeDasharray={marker.solid === true ? undefined : "2 3"}
         vectorEffect="non-scaling-stroke"
       />
     );
@@ -121,8 +121,8 @@ function renderLinePaths(m: StackedAreaModel): ReactNode {
   ));
 }
 
-function renderTodayLine(m: StackedAreaModel): ReactNode {
-  const todayX = todayXOf(m);
+function renderTodayLine(todayFraction: number): ReactNode {
+  const todayX = todayFraction * PLOT_WIDTH;
   return (
     <line
       data-testid="chart-today-line"
@@ -141,6 +141,7 @@ function renderTodayLine(m: StackedAreaModel): ReactNode {
 export function renderPlotSvg(m: StackedAreaModel): ReactNode {
   const { clipId } = m;
   const hasToday = m.win.todayFraction !== undefined;
+  const { todayMarkFraction } = m.win;
   const ariaLabel = m.props.ariaLabel;
   return (
     <svg
@@ -150,7 +151,6 @@ export function renderPlotSvg(m: StackedAreaModel): ReactNode {
       role="img"
       aria-label={ariaLabel}
     >
-      <title>{ariaLabel}</title>
       {renderDefs(m)}
       {renderGridLines(m)}
       <g clipPath={`url(#${clipId}-past)`}>{renderBands(m, 0.55, 0.9)}</g>
@@ -161,7 +161,7 @@ export function renderPlotSvg(m: StackedAreaModel): ReactNode {
       )}
       {renderMarkerGuides(m)}
       {renderLinePaths(m)}
-      {hasToday && renderTodayLine(m)}
+      {todayMarkFraction !== undefined && renderTodayLine(todayMarkFraction)}
     </svg>
   );
 }

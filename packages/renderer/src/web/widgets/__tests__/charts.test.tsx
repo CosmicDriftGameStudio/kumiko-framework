@@ -8,6 +8,7 @@ import {
   screen,
   setViewportWidth,
 } from "../../__tests__/test-utils.tsx";
+import { niceTicks, roundAxisTicks } from "../chart-scale.ts";
 import { StatusBarChart, smoothPath, TimeseriesChart } from "../charts.tsx";
 import { DivergingBarChart } from "../diverging-bar-chart.tsx";
 import { HistogramChart, NumericLineChart, SignedBarChart } from "../numeric-charts.tsx";
@@ -68,7 +69,7 @@ describe("StatusBarChart", () => {
     expect(container.querySelectorAll("linearGradient").length).toBe(0);
     // 1 bar (non-last entry) + 1 bar + 1 last-highlight stripe (no tick) = 3 rects
     expect(container.querySelectorAll("rect").length).toBe(3);
-    expect(container.querySelectorAll("title").length).toBe(3); // aria title + 2 entry tooltips
+    expect(container.querySelectorAll("title").length).toBe(2); // one tooltip per entry
   });
 
   test("dense: level 0 remains a visible bar with a tooltip", () => {
@@ -331,6 +332,29 @@ describe("DivergingBarChart", () => {
   });
 });
 
+describe("niceTicks", () => {
+  test.each([
+    [1, 30, [0, 5, 10, 15, 20, 25, 30]],
+    [2026, 2055, [2025, 2030, 2035, 2040, 2045, 2050, 2055]],
+  ])("8 ticks over %d..%d step by five", (min, max, expected) => {
+    expect(niceTicks(min, max, 8)).toEqual(expected);
+  });
+});
+
+describe("roundAxisTicks", () => {
+  test.each([
+    [1, true, [0, 1]],
+    [3, true, [0, 1, 2, 3]],
+    [12, true, [0, 3, 6, 9, 12]],
+    [1_100_000, true, [0, 300_000, 600_000, 900_000, 1_200_000]],
+    [480_000, true, [0, 100_000, 200_000, 300_000, 400_000, 500_000]],
+    [0.7, false, [0, 0.2, 0.4, 0.6, 0.8]],
+    [0, true, [0, 1]],
+  ])("max %d", (max, wholeNumbers, expected) => {
+    expect(roundAxisTicks(max, wholeNumbers)).toEqual(expected);
+  });
+});
+
 describe("NumericLineChart", () => {
   const stubProperty = stubsRestoredAfterEach();
   beforeEach(() => {
@@ -368,18 +392,57 @@ describe("NumericLineChart", () => {
     screen.getByText("Sale");
   });
 
+  test.each([
+    ["short labels all fit", (year: number) => `Y${year - 2025}`, []],
+    ["years keep every second up to the last", (year: number) => String(year), [2030, 2040, 2050]],
+    ["long labels keep every third", (year: number) => `in ${year} AD`, [2030, 2035, 2045, 2050]],
+  ])("narrow containers: %s, wide ones show all", (_, format, expectedHidden) => {
+    render(
+      <NumericLineChart
+        ariaLabel="Years"
+        series={[
+          {
+            key: "a",
+            label: "A",
+            points: [
+              { x: 2026, y: 1 },
+              { x: 2055, y: 2 },
+            ],
+          },
+        ]}
+        xAxis={{ ticks: 8, format }}
+        yAxis={{ ticks: 3 }}
+      />,
+    );
+    const hiddenWhenNarrow = [2030, 2035, 2040, 2045, 2050, 2055].filter((year) =>
+      screen.getByText(format(year)).classList.contains("hidden"),
+    );
+    expect(hiddenWhenNarrow).toEqual(expectedHidden);
+  });
+
   test("a pointer move shows the tooltip for the nearest x and leaving hides it", () => {
     renderChart();
     expect(screen.queryByTestId("numeric-tooltip")).toBeNull();
     const plot = screen.getByTestId("numeric-line-property").closest("div");
     if (plot === null) throw new Error("plot area not found");
     // 170 of 200px is x = 17 on the 0..20 domain, nearest data x is 20
-    fireEvent.pointerMove(plot, { clientX: 170 });
+    fireEvent.pointerMove(plot, { pointerType: "mouse", clientX: 170 });
     expect(screen.getByTestId("numeric-tooltip").textContent).toBe("Year 20");
-    fireEvent.pointerMove(plot, { clientX: 90 });
+    fireEvent.pointerMove(plot, { pointerType: "mouse", clientX: 90 });
     expect(screen.getByTestId("numeric-tooltip").textContent).toBe("Year 10");
-    fireEvent.pointerLeave(plot);
+    fireEvent.pointerLeave(plot, { pointerType: "mouse" });
     expect(screen.queryByTestId("numeric-tooltip")).toBeNull();
+  });
+
+  test("a tap opens the tooltip and it survives the pointerleave a finger lift sends", () => {
+    renderChart();
+    const plot = screen.getByTestId("numeric-line-property").closest("div");
+    if (plot === null) throw new Error("plot area not found");
+    const touch = { pointerType: "touch", clientX: 90, clientY: 50 };
+    fireEvent.pointerDown(plot, touch);
+    fireEvent.pointerUp(plot, touch);
+    fireEvent.pointerLeave(plot, touch);
+    expect(screen.getByTestId("numeric-tooltip").textContent).toBe("Year 10");
   });
 });
 
@@ -403,9 +466,69 @@ describe("SignedBarChart", () => {
     render(signedBars({ buckets, formatValue: (value) => `${value} EUR` }));
     expect(screen.getByTestId("signed-bar-loss").getAttribute("data-sign")).toBe("negative");
     expect(screen.getByTestId("signed-bar-gain").getAttribute("data-sign")).toBe("positive");
-    expect(screen.getByTestId("signed-bar-loss").textContent).toContain("-200 EUR");
     screen.getByTestId("signed-bar-zero-line");
     screen.getByText("Year 1");
+  });
+
+  const threeBuckets = [2026, 2027, 2028].map((x) => ({
+    x,
+    values: { loss: x === 2027 ? 0 : -x, gain: 100 },
+  }));
+  function plotArea(): HTMLElement {
+    const plot = screen.getByRole("img", { name: "Cashflow" }).parentElement;
+    if (plot === null) throw new Error("plot area not found");
+    plot.getBoundingClientRect = () => new DOMRect(0, 0, 300, 100);
+    return plot;
+  }
+
+  test("hovering a slot lists its non-zero series and shades the slot, without a title", () => {
+    render(signedBars({ buckets: threeBuckets, formatValue: (value) => `${value} EUR` }));
+    const plot = plotArea();
+    fireEvent.pointerMove(plot, { pointerType: "mouse", clientX: 150 });
+    expect(screen.getByRole("tooltip").textContent).toBe("Year 2027Surplus100 EUR");
+    expect(screen.getByTestId("signed-bar-hover-slot").getAttribute("x")).toBe("100");
+    fireEvent.pointerMove(plot, { pointerType: "mouse", clientX: 10 });
+    expect(screen.getByRole("tooltip").textContent).toBe("Year 2026Subsidy-2026 EURSurplus100 EUR");
+    expect(screen.getAllByTestId("signed-bar-gain")[0]?.querySelector("title")).toBeNull();
+    fireEvent.pointerLeave(plot, { pointerType: "mouse" });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  test("a tap opens the tooltip, a swipe does not", () => {
+    render(signedBars({ buckets: threeBuckets }));
+    const plot = plotArea();
+    const touch = (clientY: number) => ({ pointerType: "touch", clientX: 150, clientY });
+    fireEvent.pointerDown(plot, touch(50));
+    fireEvent.pointerUp(plot, touch(90));
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    fireEvent.pointerDown(plot, touch(50));
+    fireEvent.pointerUp(plot, touch(50));
+    fireEvent.pointerLeave(plot, touch(50));
+    screen.getByRole("tooltip");
+  });
+
+  test("a reference line runs through the middle of its bar, one without a bucket is not drawn", () => {
+    render(
+      signedBars({
+        buckets: threeBuckets,
+        referenceLines: [
+          { value: 2027, label: "Sale 2027" },
+          { value: 2040, label: "Later" },
+        ],
+      }),
+    );
+    expect(screen.getByTestId("signed-bar-reference-line").getAttribute("x1")).toBe("150");
+    expect(Number.parseFloat(screen.getByText("Sale 2027").style.left)).toBe(50);
+    expect(screen.queryByText("Later")).toBeNull();
+  });
+
+  test("the label of a line on the last bar opens to the left, inside the plot", () => {
+    render(
+      signedBars({ buckets: threeBuckets, referenceLines: [{ value: 2028, label: "Sale 2028" }] }),
+    );
+    const { left, right } = screen.getByText("Sale 2028").style;
+    expect(left).toBe("");
+    expect(Number.parseFloat(right)).toBeCloseTo(100 / 6, 1);
   });
 
   test.each([

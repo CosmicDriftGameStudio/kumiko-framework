@@ -90,7 +90,7 @@ export function renderPlotRow(
 }
 
 function buildLegendItems(m: StackedAreaModel) {
-  const { tones, colors, showLegendTotals, markerLegend } = m.props;
+  const { tones, colors, showLegendTotals, markerLegend, markerLabels } = m.props;
   const { series, markers } = m.win;
   return [
     ...series.map((s, i) => ({
@@ -109,7 +109,8 @@ function buildLegendItems(m: StackedAreaModel) {
     ...(markerLegend === "legend"
       ? markerLegendItems(markers ?? []).map((item) => ({
           ...item,
-          swatch: "dashed-line" as const,
+          // Narrow containers already name each marker in the numbered list.
+          ...(markerLabels && { className: "hidden @2xl:flex" }),
         }))
       : []),
   ];

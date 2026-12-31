@@ -394,6 +394,7 @@ function NumericChartsDemo(): ReactNode {
           xAxis={{ format: (year) => String(year) }}
           yAxis={{ ticks: 5, format: (value) => euro(value, locale) }}
           formatValue={(value) => euro(value, locale)}
+          referenceLines={[{ value: 2032, label: "Sale 2032", dashed: true }]}
         />
         <HistogramChart
           ariaLabel="Distribution of the net result"

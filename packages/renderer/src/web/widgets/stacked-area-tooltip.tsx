@@ -1,17 +1,15 @@
-import type { PointerEvent, ReactNode } from "react";
-import { bucketIndexAtFraction } from "../../app/chart-viewport.ts";
+import type { ReactNode } from "react";
 import { cn } from "../lib/cn.ts";
 import { chartColor, percent, valueAt } from "./chart-data.ts";
-import { ChartSwatch, type ChartSwatchKind } from "./chart-parts.tsx";
+import type { ChartSwatchKind } from "./chart-parts.tsx";
+import { ChartTooltipRow } from "./chart-tooltip.tsx";
 import { STACKED_AREA_PLOT_HEIGHT_CLASS } from "./stacked-area-geometry.ts";
 import type { StackedAreaModel } from "./stacked-area-model.ts";
 
 const TOOLTIP_WIDTH_REM = 14;
 const TOOLTIP_OFFSET_PX = 8;
-// A swipe over the plot (scrolling the page or the chart) must not open the card.
-const TOOLTIP_TAP_MAX_MOVEMENT_PX = 8;
 
-type ChartTooltipRow = {
+type TooltipRow = {
   readonly key: string;
   readonly label: string;
   readonly color: string;
@@ -19,13 +17,13 @@ type ChartTooltipRow = {
   readonly value: number;
 };
 
-function buildTooltipRows(m: StackedAreaModel, tooltipAtMs: number): readonly ChartTooltipRow[] {
+function buildTooltipRows(m: StackedAreaModel, tooltipAtMs: number): readonly TooltipRow[] {
   const { tones, colors } = m.props;
   const { series, lines } = m.win;
   const { linePaths } = m.geometry;
   return [
     ...series.map(
-      (s, i): ChartTooltipRow => ({
+      (s, i): TooltipRow => ({
         key: s.key,
         label: s.label,
         color: chartColor(s.key, i, tones, colors),
@@ -33,7 +31,7 @@ function buildTooltipRows(m: StackedAreaModel, tooltipAtMs: number): readonly Ch
         value: valueAt(s, tooltipAtMs),
       }),
     ),
-    ...lines.flatMap((line, li): readonly ChartTooltipRow[] => {
+    ...lines.flatMap((line, li): readonly TooltipRow[] => {
       const value = line.points.find((p) => p.atMs === tooltipAtMs)?.value;
       return value === null || value === undefined
         ? []
@@ -67,70 +65,33 @@ function renderTooltipCard(m: StackedAreaModel, tooltipAtMs: number): ReactNode 
       <div
         data-testid="chart-tooltip"
         data-side={tooltipOnLeft ? "left" : "right"}
-        className="pointer-events-none absolute top-2 rounded-md border bg-popover p-2 text-xs text-popover-foreground shadow-sm"
+        className="pointer-events-none absolute top-2 z-10 rounded-md border bg-popover p-2 text-xs text-popover-foreground shadow-sm"
         style={{ left: tooltipLeft, width: `min(${TOOLTIP_WIDTH_REM}rem, 100%)` }}
       >
         <div className="mb-1 font-medium">{m.win.formatBucket(tooltipAtMs)}</div>
         {buildTooltipRows(m, tooltipAtMs).map((row) => (
-          <div key={row.key} className="flex items-center gap-1.5">
-            <ChartSwatch color={row.color} swatch={row.swatch} className="shrink-0" />
-            <span className="min-w-0 truncate text-muted-foreground">{row.label}</span>
-            <span className="ml-auto tabular-nums">{m.props.formatAxisValue(row.value)}</span>
-          </div>
+          <ChartTooltipRow
+            key={row.key}
+            color={row.color}
+            swatch={row.swatch}
+            label={row.label}
+            value={m.props.formatValue(row.value)}
+          />
         ))}
       </div>
     </>
   );
 }
 
-function bucketAtMsUnderPointer(
-  m: StackedAreaModel,
-  event: PointerEvent<HTMLDivElement>,
-): number | null {
-  const { times, visibleWindow } = m.win;
-  const rect = event.currentTarget.getBoundingClientRect();
-  return (
-    times[
-      bucketIndexAtFraction(
-        times,
-        visibleWindow,
-        rect.width === 0 ? 0 : (event.clientX - rect.left) / rect.width,
-      )
-    ] ?? null
-  );
-}
-
 export function renderTooltipOverlay(m: StackedAreaModel): ReactNode {
-  const { tooltipAtMs, setSelectedTooltipAtMs, tooltipOverlayRef, touchStartRef } = m.tooltip;
+  const { activeKey, plotProps } = m.tooltip;
   return (
     <div
-      ref={tooltipOverlayRef}
+      {...plotProps}
       data-testid="chart-tooltip-overlay"
       className={cn("absolute inset-x-0 top-0", STACKED_AREA_PLOT_HEIGHT_CLASS)}
-      onPointerMove={(event) => {
-        if (event.pointerType === "mouse") setSelectedTooltipAtMs(bucketAtMsUnderPointer(m, event));
-      }}
-      onPointerLeave={(event) => {
-        if (event.pointerType === "mouse") setSelectedTooltipAtMs(null);
-      }}
-      onPointerDown={(event) => {
-        if (event.pointerType === "mouse") return;
-        touchStartRef.current = { x: event.clientX, y: event.clientY };
-      }}
-      onPointerCancel={() => {
-        touchStartRef.current = null;
-      }}
-      onPointerUp={(event) => {
-        const start = touchStartRef.current;
-        touchStartRef.current = null;
-        if (event.pointerType === "mouse" || start === null) return;
-        const moved = Math.hypot(event.clientX - start.x, event.clientY - start.y);
-        if (moved >= TOOLTIP_TAP_MAX_MOVEMENT_PX) return;
-        const next = bucketAtMsUnderPointer(m, event);
-        setSelectedTooltipAtMs((current) => (current === next ? null : next));
-      }}
     >
-      {tooltipAtMs !== undefined && renderTooltipCard(m, tooltipAtMs)}
+      {activeKey !== undefined && renderTooltipCard(m, activeKey)}
     </div>
   );
 }

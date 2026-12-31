@@ -31,8 +31,8 @@ const texts = (testId: string) =>
 describe("StackedAreaChart axes, bands and lines", () => {
   test("y ticks use formatAxisValue with a grid line each, legend totals keep formatValue", () => {
     render(chart({ formatAxisValue: (value) => `axis:${value}` }));
-    expect(screen.getAllByText(/^axis:/)).toHaveLength(3);
-    expect(screen.getAllByTestId("chart-grid-line")).toHaveLength(3);
+    expect(screen.getAllByText(/^axis:/)).toHaveLength(6);
+    expect(screen.getAllByTestId("chart-grid-line")).toHaveLength(6);
     expect(screen.queryByText("full:0")).toBeNull();
     expect(screen.getByTestId("chart-legend-a").textContent).toContain("full:15000");
   });
@@ -145,6 +145,35 @@ describe("StackedAreaChart markers", () => {
   });
 });
 
+describe("StackedAreaChart solid marker and narrow legend", () => {
+  const markers = [
+    { atMs: jan(2028), label: "Binding ends", color: "red", solid: true },
+    { atMs: jan(2029), label: "Extra", color: "blue" },
+  ];
+
+  test("a solid marker draws a heavier unbroken guide and a solid legend swatch", () => {
+    render(chart({ markers, markerLegend: "legend" }));
+    const [solid, dashed] = screen.getAllByTestId("chart-marker-guide");
+    expect(solid?.getAttribute("stroke-dasharray")).toBeNull();
+    expect(solid?.getAttribute("stroke-width")).toBe("1.5");
+    expect(dashed?.getAttribute("stroke-dasharray")).toBe("2 3");
+    const swatchStyle = (testId: string) =>
+      screen.getByTestId(testId).querySelector("span")?.getAttribute("style");
+    expect(swatchStyle("chart-legend-marker-Binding ends-red")).not.toContain("gradient");
+    expect(swatchStyle("chart-legend-marker-Extra-blue")).toContain("repeating-linear-gradient");
+  });
+
+  test.each([
+    [true, true],
+    [false, false],
+  ])("markerLabels %s: marker legend entries hide on narrow charts: %s", (markerLabels, hidden) => {
+    render(chart({ markers, markerLegend: "legend", markerLabels }));
+    const entry = screen.getByTestId("chart-legend-marker-Extra-blue");
+    expect(entry.classList.contains("hidden")).toBe(hidden);
+    expect(entry.classList.contains("@2xl:flex")).toBe(hidden);
+  });
+});
+
 describe("StackedAreaChart tooltip", () => {
   const plotWidth = 400;
 
@@ -169,7 +198,7 @@ describe("StackedAreaChart tooltip", () => {
   const card = () => screen.queryByTestId("chart-tooltip");
   const cardText = () => card()?.textContent ?? "";
 
-  test("hovering shows the nearest bucket with compact values and lines, leaving hides it", () => {
+  test("hovering shows the nearest bucket with full values and lines, leaving hides it", () => {
     const debt = {
       key: "l",
       label: "Debt",
@@ -185,7 +214,7 @@ describe("StackedAreaChart tooltip", () => {
     hover(200);
     const tooltip = within(screen.getByTestId("chart-tooltip"));
     expect(cardText()).toContain("d2028");
-    expect(["axis:3000", "Debt", "axis:700"].filter((text) => !tooltip.queryByText(text))).toEqual(
+    expect(["full:3000", "Debt", "full:700"].filter((text) => !tooltip.queryByText(text))).toEqual(
       [],
     );
 

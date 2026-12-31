@@ -82,7 +82,11 @@ export function useStackedAreaWindow(props: ResolvedStackedAreaProps) {
   const span = Math.max(1, windowEndMs - windowStartMs);
   const fractionOf = (atMs: number): number =>
     Math.max(0, Math.min(1, (atMs - windowStartMs) / span));
+  // Clamped: it splits strong from pale fill even when today is outside the window.
   const todayFraction = todayMs !== undefined ? fractionOf(todayMs) : undefined;
+  const isTodayVisible =
+    todayMs !== undefined && todayMs >= windowStartMs && todayMs <= windowEndMs;
+  const todayMarkFraction = isTodayVisible ? todayFraction : undefined;
   return {
     isControlled,
     selection,
@@ -100,5 +104,6 @@ export function useStackedAreaWindow(props: ResolvedStackedAreaProps) {
     times,
     fractionOf,
     todayFraction,
+    todayMarkFraction,
   };
 }

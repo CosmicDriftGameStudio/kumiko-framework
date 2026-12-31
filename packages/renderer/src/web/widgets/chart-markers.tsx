@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { cn } from "../lib/cn.ts";
 import { type ChartMarker, percent } from "./chart-data.ts";
+import type { ChartSwatchKind } from "./chart-parts.tsx";
 
 // A 16px pin on a ~230px-wide plot (390px viewport) collides when markers sit
 // within ~7% of each other, so close pins are staggered into extra rows.
@@ -98,15 +99,21 @@ export function MarkerPins({
   );
 }
 
-export function markerLegendItems(
-  markers: readonly ChartMarker[],
-): readonly { readonly key: string; readonly label: string; readonly color: string }[] {
-  const items = new Map<string, { key: string; label: string; color: string }>();
+type MarkerLegendEntry = {
+  readonly key: string;
+  readonly label: string;
+  readonly color: string;
+  readonly swatch: ChartSwatchKind;
+};
+
+export function markerLegendItems(markers: readonly ChartMarker[]): readonly MarkerLegendEntry[] {
+  const items = new Map<string, MarkerLegendEntry>();
   for (const marker of markers) {
     const label = marker.legendLabel ?? marker.label;
     const color = marker.color ?? "var(--color-foreground)";
     const key = `marker-${label}-${color}`;
-    if (!items.has(key)) items.set(key, { key, label, color });
+    const swatch = marker.solid === true ? "line" : "dashed-line";
+    if (!items.has(key)) items.set(key, { key, label, color, swatch });
   }
   return [...items.values()];
 }

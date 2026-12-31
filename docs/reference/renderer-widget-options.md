@@ -61,18 +61,18 @@ The x axis is time, not index: five minutes of data in a 30-day window draws a n
 
 ## `NumericLineChart`, `SignedBarChart`, `HistogramChart` and `DivergingBarChart`: numeric axes
 
-These four charts from `@cosmicdrift/kumiko-renderer/web` cover numeric x axes (years, euros, correlations) that `TimeseriesChart` and `StackedBarChart` do not. They share the styling of `TimeseriesChart`: an SVG that scales to its box, axis labels in an HTML gutter, colors from the status theme tokens. `StackedAreaChart` and its types (`ChartSeries`, `ChartMarker`, `ChartLine`, `StackedAreaRanges`) are now exported from `/web` as well. `niceTicks(min, max, tickCount)` returns the round tick values the charts use.
+These four charts from `@cosmicdrift/kumiko-renderer/web` cover numeric x axes (years, euros, correlations) that `TimeseriesChart` and `StackedBarChart` do not. They share the styling of `TimeseriesChart`: an SVG that scales to its box, axis labels in an HTML gutter, colors from the status theme tokens. `StackedAreaChart` and its types (`ChartSeries`, `ChartMarker`, `ChartLine`, `StackedAreaRanges`) are now exported from `/web` as well. Its tooltip shows exact `formatValue` amounts, its y axis has round steps (whole numbers for whole-number data), and a marker with `solid: true` draws an unbroken, heavier guide line with a solid legend swatch. With `markerLabels` and `markerLegend="legend"`, narrow containers show only the numbered marker list, not the legend entries too. `niceTicks(min, max, tickCount)` returns the round tick values the charts use.
 
 ### `NumericLineChart`
 
 | Prop | Type | Effect |
 |---|---|---|
 | `series` | `{ key; label; points: { x; y }[]; dashed? }[]` | One line per series. |
-| `xAxis` | `{ ticks: number; format?; domain?: { min; max } }` | `domain` defaults to the min and max of all x values. |
+| `xAxis` | `{ ticks: number; format?; domain?: { min; max } }` | `domain` defaults to the min and max of all x values. Ticks step by 1, 2 or 5 times a power of ten and `ticks` is an upper bound to aim for, so ask for 8 to get steps of five over 1..30 or 2026..2055. |
 | `yAxis` | `{ ticks: number; format? }` | Ticks span `min(0, all y)` to `max(all y)`, rounded to 1, 2 or 5 times a power of ten. |
 | `referenceLines` | `{ axis: "x" \| "y"; value; label?; dashed? }[]` | Lines such as a sale date or a threshold. |
 | `colors` | `Record<string, string>` | Series key to CSS color. |
-| `renderTooltip` | `(x: number) => ReactNode` | Hover box for the x value nearest to the pointer. |
+| `renderTooltip` | `(x: number) => ReactNode` | Box for the x value nearest to the pointer: on hover with a mouse, on tap on touch screens. |
 | `ariaLabel`, `height`, `testId` | | `height` in px, default 192. |
 
 ```tsx
@@ -97,7 +97,8 @@ These four charts from `@cosmicdrift/kumiko-renderer/web` cover numeric x axes (
 | `series` | `{ key; label }[]` | Stack order and legend. |
 | `xAxis` | `{ format: (x: number) => string }` | Bucket label. |
 | `yAxis` | `{ ticks: number; format? }` | The range comes from the largest positive and the smallest negative sum. |
-| `colors`, `formatValue` | | `formatValue` fills the segment tooltips and the legend. |
+| `referenceLines` | `{ value; label?; dashed? }[]` | Vertical line through the middle of the bar whose bucket has `x === value`; a value without a bucket is not drawn. |
+| `colors`, `formatValue` | | `formatValue` fills the tooltip. |
 | `ariaLabel`, `height`, `testId` | | |
 
 ```tsx
@@ -107,8 +108,11 @@ These four charts from `@cosmicdrift/kumiko-renderer/web` cover numeric x axes (
   series={[{ key: "subsidy", label: t("cashflow.subsidy") }, { key: "surplus", label: t("cashflow.surplus") }]}
   xAxis={{ format: (year) => String(year) }}
   yAxis={{ ticks: 5 }}
+  referenceLines={[{ value: saleYear, label: t("cashflow.sale"), dashed: true }]}
 />
 ```
+
+Hovering a bar (tapping it on touch screens) opens a box with the bucket label and every series whose value is not 0.
 
 ### `HistogramChart`
 

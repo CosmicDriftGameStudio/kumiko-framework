@@ -9,7 +9,7 @@ import {
   valueAt,
 } from "./chart-data.ts";
 import { type KeyedMarker, sortMarkers } from "./chart-markers.tsx";
-import { evenYTickValues } from "./chart-parts.tsx";
+import { roundAxisTicks } from "./chart-scale.ts";
 
 export const STACKED_AREA_PLOT_HEIGHT_CLASS = "h-56 @2xl:h-64";
 
@@ -22,17 +22,6 @@ export const AXIS_TIERS = [
   { maxLabels: 7, visibilityClass: "hidden @xl:block @4xl:hidden" },
   { maxLabels: 12, visibilityClass: "hidden @4xl:block" },
 ] as const;
-
-const FINE_NICE_STEPS = [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10] as const;
-
-// Finer than niceCeil so a 1.1 M peak tops out at 1.2 M instead of 2 M.
-function fineNiceCeil(max: number): number {
-  if (max <= 0) return 1;
-  const magnitude = 10 ** Math.floor(Math.log10(max));
-  const normalized = max / magnitude;
-  const step = FINE_NICE_STEPS.find((candidate) => normalized <= candidate) ?? 10;
-  return step * magnitude;
-}
 
 function linePathSegments(
   line: ChartSeries,
@@ -128,7 +117,12 @@ export function buildStackedAreaGeometry(input: {
     line.points.flatMap((p) => (p.value === null ? [] : [p.value])),
   );
   // Doubling keeps a lone bucket away from the top edge of the y-scale.
-  const max = fineNiceCeil(Math.max(...totals, ...lineValues) * (times.length === 1 ? 2 : 1));
+  const headroom = times.length === 1 ? 2 : 1;
+  const yTickValues = roundAxisTicks(
+    Math.max(...totals, ...lineValues) * headroom,
+    [...totals, ...lineValues].every(Number.isInteger),
+  );
+  const max = yTickValues[yTickValues.length - 1] ?? 1;
   const yOf = (value: number): number => PLOT_HEIGHT - (value / max) * PLOT_HEIGHT;
   const lineColorOffset = series.length;
   const linePaths: readonly StackedLinePath[] = lines.map((line, li) => ({
@@ -139,7 +133,7 @@ export function buildStackedAreaGeometry(input: {
     d: linePathSegments(line, (atMs) => fractionOf(atMs) * PLOT_WIDTH, yOf),
   }));
   return {
-    yTickValues: evenYTickValues(max),
+    yTickValues,
     yOf,
     bands: buildBands({ times, series, yOf, fractionOf, palette }),
     linePaths,

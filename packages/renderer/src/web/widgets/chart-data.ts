@@ -37,6 +37,8 @@ export type ChartMarker = {
   readonly label: string;
   /** Colors the pin and, on StackedAreaChart, draws a dashed guide line in the plot. */
   readonly color?: string;
+  /** Solid, heavier guide line and a solid legend swatch, for the marker that matters most. */
+  readonly solid?: boolean;
   /** Translated by the caller. Groups markers into one legend entry when `markerLegend` is "legend". */
   readonly legendLabel?: string;
 };
