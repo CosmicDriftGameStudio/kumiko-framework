@@ -210,7 +210,7 @@ export {
   DOCUMENT_FONTS,
   type DocumentFont,
 } from "./web/document-fonts.ts";
-export type { DocumentFrameAttributes } from "./web/document-print-style.ts";
+export type { DocumentFrameAttributes } from "./web/document-print-attributes.ts";
 export {
   DOCUMENT_CONDITION_ATTRIBUTE,
   DOCUMENT_NODE_NAMES,

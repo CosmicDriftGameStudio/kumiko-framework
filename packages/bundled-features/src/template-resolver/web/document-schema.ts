@@ -7,12 +7,21 @@ import { Extension, type Extensions, Node } from "@tiptap/core";
 import { Link } from "@tiptap/extension-link";
 import { Table, TableCell, TableHeader, TableRow } from "@tiptap/extension-table";
 import StarterKit from "@tiptap/starter-kit";
+import { DOCUMENT_DATE_STYLES, type DocumentDateStyle } from "./date-variable-names.ts";
 import { createDocumentImagesNode } from "./document-images.ts";
 import {
   isAllowedDocumentLinkHref,
   isAllowedDocumentUrlHref,
   isDocumentPlaceholderHref,
 } from "./document-link-policy.ts";
+import {
+  readDividerColor,
+  readDividerWeightPt,
+  readEnumAttribute,
+  readImageAlign,
+  readImageWidthMm,
+  renderEnumAttribute,
+} from "./document-print-attributes.ts";
 import {
   DocumentBlockStyleAttributes,
   DocumentFrame,
@@ -22,12 +31,6 @@ import {
   documentRowLineAttributes,
   documentTablePrintAttributes,
   imagePrintHtmlAttributes,
-  readDividerColor,
-  readDividerWeightPt,
-  readEnumAttribute,
-  readImageAlign,
-  readImageWidthMm,
-  renderEnumAttribute,
 } from "./document-print-style.ts";
 import { isDocumentReferenceName } from "./document-reference-name.ts";
 import { createDocumentStepsNode } from "./document-steps.ts";
@@ -36,6 +39,8 @@ import { attributeParseRule } from "./tiptap-attribute-parse-rule.ts";
 const RESOURCE_KEY = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 
 export {
+  DOCUMENT_DATE_STYLES,
+  type DocumentDateStyle,
   isAllowedDocumentLinkHref,
   isAllowedDocumentUrlHref,
   isDocumentPlaceholderHref,
@@ -55,10 +60,6 @@ export const DOCUMENT_NODE_NAMES = [
   "steps",
   "images",
 ] as const;
-
-// "long" is what a date placeholder prints without a style, "short" is the numeric 15.01.2026.
-export const DOCUMENT_DATE_STYLES = ["short", "long"] as const;
-export type DocumentDateStyle = (typeof DOCUMENT_DATE_STYLES)[number];
 
 export function readDocumentDateStyle(element: {
   getAttribute(name: string): string | null;

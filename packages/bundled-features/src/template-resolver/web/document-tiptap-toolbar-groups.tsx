@@ -16,7 +16,7 @@ import {
   DIVIDER_WEIGHT_PT_RANGE,
   DOCUMENT_TABLE_ALIGNMENTS,
   TABLE_WIDTH_MM_RANGE,
-} from "./document-print-style.ts";
+} from "./document-print-attributes.ts";
 import type { DocumentRowLine } from "./document-style-css.ts";
 import type { TiptapContext } from "./document-tiptap-context.ts";
 import {

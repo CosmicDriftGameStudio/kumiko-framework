@@ -2,7 +2,7 @@ import { isOneOf } from "@cosmicdrift/kumiko-types/type-guards";
 import type { Editor, JSONContent } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import type { Selection } from "@tiptap/pm/state";
-import { type DocumentFrameAttributes, FRAME_PRESETS } from "./document-print-style.ts";
+import { type DocumentFrameAttributes, FRAME_PRESETS } from "./document-print-attributes.ts";
 import {
   type DocumentFrameBox,
   FRAME_FLOW_GAP_MM,

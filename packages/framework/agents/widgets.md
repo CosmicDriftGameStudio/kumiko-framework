@@ -218,6 +218,7 @@ Value exports of `@cosmicdrift/kumiko-renderer/web`.
 | `formatMoney` |  |
 | `formatPath` |  |
 | `formatRelativeWhen` |  |
+| `lazyScreen` |  |
 | `niceTicks` | Evenly spaced round tick values covering min..max; the outer ticks may lie beyond the data. |
 | `parsePath` |  |
 | `parseTargetFromSearchParams` | Parses the current search parameters back into a TargetRef. |
@@ -249,3 +250,4 @@ Value exports of `@cosmicdrift/kumiko-renderer/web`.
 | --- | --- |
 | `FileDownloadFailedError` |  |
 | `FileUploadFailedError` | Carries the server's own `error` message when the upload endpoint sent one. |
+| `ScreenCodeLoadError` |  |

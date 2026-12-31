@@ -4,7 +4,10 @@ import { collapseLineBreaks } from "@cosmicdrift/kumiko-types/collapse-line-brea
 import type { Element as ScanElement, Node as ScanNode } from "happy-dom";
 import { appendStyle } from "./compile-document-styles.ts";
 import { withParsedDocument } from "./document-sanitizer.ts";
-import { type DocumentFrameAttributes, readFrameAttributes } from "./web/document-print-style.ts";
+import {
+  type DocumentFrameAttributes,
+  readFrameAttributes,
+} from "./web/document-print-attributes.ts";
 import { addressParagraphCss, SENDER_LINE_SIZE_PT } from "./web/document-style-css.ts";
 
 const PREVIEW_FRAME_STYLE =

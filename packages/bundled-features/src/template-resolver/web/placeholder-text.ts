@@ -1,6 +1,7 @@
 import { collapseLineBreaks } from "@cosmicdrift/kumiko-types/collapse-line-breaks";
 import type { JSONContent } from "@tiptap/core";
-import { type DocumentDateStyle, isDocumentReferenceName } from "./document-schema.ts";
+import type { DocumentDateStyle } from "./date-variable-names.ts";
+import { isDocumentReferenceName } from "./document-reference-name.ts";
 
 const PLACEHOLDER_TOKEN = /\{\{([^{}]*)\}\}/g;
 

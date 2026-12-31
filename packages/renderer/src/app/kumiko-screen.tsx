@@ -3,7 +3,7 @@ import type {
   ScreenDefinition,
   TimelineScreenDefinition,
 } from "@cosmicdrift/kumiko-framework/ui-types";
-import { type ReactNode, useMemo } from "react";
+import { type ReactNode, Suspense, useMemo } from "react";
 import { useUserRoles } from "../context/user-roles-context.tsx";
 import type { ListRowViewModel, Translate } from "../headless/index.ts";
 import { PageHeaderSlotAvailableProvider } from "../page-header-slot.ts";
@@ -21,6 +21,7 @@ import { ProjectionListBody } from "./projection-list-body.tsx";
 import { lastSegment } from "./qn.ts";
 import { qualifyNavId } from "./qualify-nav-id.ts";
 import { qualifyScreenId } from "./qualify-screen-id.ts";
+import { QueryLoadingBanner } from "./query-state-banners.tsx";
 import { type ReturnHost, ReturnHostProvider, useReturnHost } from "./return-to.tsx";
 import { screenAccessAllows } from "./screen-access.ts";
 import { ScreenAccessDeniedBanner, ScreenMissingState } from "./screen-shared.tsx";
@@ -394,7 +395,12 @@ function CustomScreenBody({
       </Banner>
     );
   }
-  return <Component />;
+  // A feature may register lazyScreen(() => import(...)) so the screen's code loads when it is opened.
+  return (
+    <Suspense fallback={<QueryLoadingBanner />}>
+      <Component />
+    </Suspense>
+  );
 }
 
 // Re-export the ScreenDefinition type so callers don't reach into

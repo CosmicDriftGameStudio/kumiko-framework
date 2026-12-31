@@ -15,7 +15,7 @@ import {
   readTableAlign,
   readTableWidthMm,
   readTextStyleAttributes,
-} from "./web/document-print-style.ts";
+} from "./web/document-print-attributes.ts";
 import {
   documentBlockStyleCss,
   documentCellStyleCss,

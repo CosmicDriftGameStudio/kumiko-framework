@@ -1,5 +1,9 @@
 import { isPlainObject, propertyOf } from "@cosmicdrift/kumiko-types/type-guards";
 
+// "long" is what a date placeholder prints without a style, "short" is the numeric 15.01.2026.
+export const DOCUMENT_DATE_STYLES = ["short", "long"] as const;
+export type DocumentDateStyle = (typeof DOCUMENT_DATE_STYLES)[number];
+
 // A chip inside a repeat row is keyed `list.field`, the same key its label is registered under,
 // so a date item field never marks a top-level variable of the same name.
 export function dateVariableKey(listName: string | null, name: string): string {

@@ -6,8 +6,9 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { isDateVariable } from "./date-variable-names.ts";
 import type { DocumentFrameControl } from "./document-frame-control.ts";
 import { createFrameView, type FrameViewLabels } from "./document-frame-node-view.tsx";
+import { DOCUMENT_IMAGE_ALIGNMENTS } from "./document-print-attributes.ts";
 import { DocumentPrintEditing, loadDocumentEditorFonts } from "./document-print-decorations.ts";
-import { DOCUMENT_IMAGE_ALIGNMENTS, DocumentFrame } from "./document-print-style.ts";
+import { DocumentFrame } from "./document-print-style.ts";
 import type { RepeatStripOptions } from "./document-repeat-strip.ts";
 import {
   DOCUMENT_DATE_STYLES,

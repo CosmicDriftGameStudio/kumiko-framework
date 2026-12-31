@@ -25,7 +25,7 @@ export {
   LINE_HEIGHT_RANGE,
   PARAGRAPH_SPACE_PT_RANGE,
   TEXT_SIZE_PT_RANGE,
-} from "./document-print-style.ts";
+} from "./document-print-attributes.ts";
 export {
   type DocumentBlockStyle,
   type DocumentFrameBox,
