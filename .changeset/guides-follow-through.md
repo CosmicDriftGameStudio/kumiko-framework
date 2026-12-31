@@ -49,3 +49,10 @@ type: improvement
 title: A new app has a user menu with sign-out in the header
 detail: The generated src/client.tsx renders UserMenu next to the assistant button.
 -->
+
+<!-- kumiko-changes
+feature: dev-server
+type: fix
+title: Style changes are picked up when the dev server runs without a terminal
+detail: The Tailwind watcher ended at once when stdin was closed, for example under a process manager or in CI, so changes to styles.css showed up only after a restart.
+-->
