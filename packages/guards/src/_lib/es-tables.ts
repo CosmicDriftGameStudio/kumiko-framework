@@ -173,14 +173,26 @@ function entityRegistrationOf(call: CallExpression): EntityRegistration | undefi
   };
 }
 
-// `const xTable = buildEntityTable(<entityDef>, options?)` with a rebuildable entityDef.
+function isParameterBound(identifier: Identifier): boolean {
+  const declarations = identifier.getSymbol()?.getDeclarations() ?? [];
+  return declarations.some(
+    (d) => Node.isParameterDeclaration(d) || d.getFirstAncestorByKind(SyntaxKind.Parameter),
+  );
+}
+
+// `const xTable = buildEntityTable(<entityDef>, options?)` with a rebuildable entityDef. A factory
+// parameter cannot be traced to its registration, so it counts as rebuildable: fail closed.
 function rebuildableEntityTableDeclId(
   call: CallExpression,
   rebuildableEntities: ReadonlySet<TableId>,
 ): TableId | undefined {
   if (call.getExpression().getText() !== "buildEntityTable") return undefined;
-  const entityDid = unwrappedIdentifierDeclId(call.getArguments()[0]);
-  if (!entityDid || !rebuildableEntities.has(entityDid)) return undefined;
+  const argument = call.getArguments()[0];
+  const entity = argument && unwrapTableExpression(argument).asKind(SyntaxKind.Identifier);
+  if (!entity) return undefined;
+  const entityDid = declIdOf(entity);
+  const registered = entityDid !== undefined && rebuildableEntities.has(entityDid);
+  if (!registered && !(rebuildableEntities.size > 0 && isParameterBound(entity))) return undefined;
   const nameNode = call.getFirstAncestorByKind(SyntaxKind.VariableDeclaration)?.getNameNode();
   if (nameNode?.getKind() !== SyntaxKind.Identifier) return undefined;
   return declIdOf(nameNode.asKindOrThrow(SyntaxKind.Identifier));

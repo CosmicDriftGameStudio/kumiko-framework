@@ -106,6 +106,15 @@ function tableMinWidthRem(columns: readonly EmbeddedListColumn[], hasActions: bo
   return columnsRem + (hasActions ? ACTIONS_COLUMN_REM : 0);
 }
 
+// The default screen form column (640px) is narrower than such a table; default-form widens on this marker.
+const DEFAULT_FORM_COLUMN_REM = 40;
+
+function wideListMarker(columns: readonly EmbeddedListColumn[], hasActions: boolean) {
+  return tableMinWidthRem(columns, hasActions) > DEFAULT_FORM_COLUMN_REM
+    ? { "data-wide-list": "" }
+    : {};
+}
+
 type ScrollAffordance = {
   readonly canScrollLeft: boolean;
   readonly canScrollRight: boolean;
@@ -289,6 +298,7 @@ export function EmbeddedListInput(props: EmbeddedListInputProps): ReactNode {
       <div className="flex flex-col gap-2">
         <div
           ref={containerRef}
+          {...wideListMarker(columns, showControls)}
           data-testid={testId !== undefined ? `${testId}-empty` : "embedded-list-empty"}
           className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed p-10 text-center text-sm text-muted-foreground"
         >
@@ -407,7 +417,11 @@ function EmbeddedListTable(props: EmbeddedListTableProps): ReactNode {
     "shadow-[inset_1px_0_0_var(--color-border)]";
 
   return (
-    <div data-testid={testIdFor("desktop")} className="hidden min-w-0 md:block">
+    <div
+      {...wideListMarker(columns, showControls)}
+      data-testid={testIdFor("desktop")}
+      className="hidden min-w-0 md:block"
+    >
       <div className="min-w-0 overflow-hidden rounded-lg border bg-card">
         <div className="relative min-w-0">
           {/* This div — not ui/table.tsx's own `data-slot=table-container` wrapper — is the

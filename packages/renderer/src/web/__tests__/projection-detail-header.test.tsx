@@ -276,8 +276,8 @@ describe("screen-form column", () => {
     const column = screen
       .getByTestId("render-edit-form-scroll")
       .querySelector(".max-w-4xl, .max-w-3xl, .max-w-full, .max-w-\\[640px\\]");
-    expect(column?.className).toContain(expected);
-    expect(column?.className).not.toContain(excluded);
+    expect(column?.classList.contains(expected)).toBe(true);
+    expect(column?.classList.contains(excluded)).toBe(false);
   });
 });
 

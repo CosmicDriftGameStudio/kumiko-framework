@@ -497,11 +497,19 @@ function renderClient(appName: string, starter: ScaffoldStarter, hasAssistant: b
     names: ["AgentLayer", "AgentTrigger", "aiAgentClient"],
   };
   const hasTasks = starter === "demo";
+  const headerActions = hasAssistant
+    ? `headerActions={
+        <>
+          <AgentTrigger />
+          <UserMenu />
+        </>
+      }`
+    : "headerActions={<UserMenu />}";
   const imports = renderSortedImports([
     ...(hasAssistant ? [assistantImport] : []),
     {
       specifier: "@cosmicdrift/kumiko-bundled-features/auth-email-password/web",
-      names: ["emailPasswordClient", "useShellUser"],
+      names: ["emailPasswordClient", "UserMenu", "useShellUser"],
     },
     { specifier: "@cosmicdrift/kumiko-locale-de/web", names: ["localeDeClient"] },
     ...(hasTasks ? [{ specifier: "./features/tasks/web", names: ["tasksClient"] }] : []),
@@ -530,7 +538,7 @@ ${imports}
 function AppShell({ children, schema }: { children: ReactNode; schema: AppSchema }): ReactNode {
   const user = useShellUser();
   return (
-${renderDefaultAppShellElement(appName, hasAssistant ? ["headerActions={<AgentTrigger />}"] : [])}
+${renderDefaultAppShellElement(appName, [headerActions])}
       {children}${hasAssistant ? "\n      <AgentLayer />" : ""}
     </DefaultAppShell>
   );

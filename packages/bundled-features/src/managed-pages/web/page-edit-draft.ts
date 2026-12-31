@@ -74,8 +74,12 @@ function nullable(value: string): string | null {
   return value === "" ? null : value;
 }
 
-/** Create payload: every field. Update payload: only what differs, as the update handler expects. */
+/** The create handler rejects null, so an empty field is left out. */
 export function createPayloadOf(draft: PageDraft): Readonly<Record<string, unknown>> {
+  return Object.fromEntries(Object.entries(valuesOf(draft)).filter(([, value]) => value !== null));
+}
+
+function valuesOf(draft: PageDraft): Readonly<Record<string, unknown>> {
   return {
     slug: draft.slug,
     lang: draft.lang,
@@ -88,9 +92,10 @@ export function createPayloadOf(draft: PageDraft): Readonly<Record<string, unkno
   };
 }
 
+/** Update payload: only what differs, with null for a field the user emptied. */
 export function changesOf(draft: PageDraft, initial: PageDraft): Readonly<Record<string, unknown>> {
-  const all = createPayloadOf(draft);
-  const before = createPayloadOf(initial);
+  const all = valuesOf(draft);
+  const before = valuesOf(initial);
   const changes: Record<string, unknown> = {};
   for (const [field, value] of Object.entries(all)) {
     if (field === "bodyFormat") continue;

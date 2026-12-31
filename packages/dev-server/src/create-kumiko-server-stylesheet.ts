@@ -107,7 +107,9 @@ function spawnTailwindWatcher(
   outPath: string,
 ): () => void {
   const watcher = spawn(bunPath, ["run", cliPath, "-i", entryCss, "-o", outPath, "--watch"], {
-    stdio: "inherit",
+    // The CLI stops watching once its stdin ends, which is at once for a server without a terminal.
+    // An own pipe stays open for exactly as long as this process lives.
+    stdio: ["pipe", "inherit", "inherit"],
   });
   watcher.unref();
   return () => {

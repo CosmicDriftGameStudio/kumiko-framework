@@ -1,4 +1,5 @@
 import { type FormValues, type SubmitResult, snapshotWithPayloadPatch } from "../headless/index.ts";
+import { dropBlankTrailingRows } from "./drop-blank-trailing-rows.ts";
 import { refuseSaveWhileUndecided, takeTheirsWhereHidden } from "./render-edit-live.tsx";
 import {
   createdEntityIdOf,
@@ -149,6 +150,7 @@ export function createHandleSubmit<TValues extends FormValues, TCtx>(
     // skip: a field both sides changed still awaits its decision; the banner leads to it
     if (refuseSaveWhileUndecided(engine)) return;
     takeTheirsWhereHidden(engine);
+    dropBlankTrailingRows(engine);
     if (options?.isRepeat !== true) form.live.allowRepeatedSave();
     isSubmittingRef.current = true;
     state.setIsSubmitting(true);

@@ -1,14 +1,16 @@
 import { describe, expect, mock, spyOn, test } from "bun:test";
-import type { EmbeddedListInputProps } from "../../../index.ts";
+import type { EmbeddedListInputProps, FormProps } from "../../../index.ts";
 import { PHONE } from "../../__tests__/_table-stage.tsx";
 import {
   act,
   fireEvent,
+  render,
   restoreViewportWidthAfterEach,
   screen,
   setViewportWidth,
   within,
 } from "../../__tests__/test-utils.tsx";
+import { DefaultForm } from "../default-form.tsx";
 import { computeScrollAffordance } from "../embedded-list-input.tsx";
 import {
   COLUMNS,
@@ -249,5 +251,44 @@ describe("accessible names", () => {
   test("the row-actions column header uses the translated actionsLabel", () => {
     mountList({ actionsLabel: "Aktionen" });
     expect(desktop().queryAllByRole("columnheader", { name: "Aktionen" })).toHaveLength(1);
+  });
+});
+
+describe("a list too wide for the default form column", () => {
+  const invoiceColumns = [
+    column("description", "Description", "text"),
+    column("quantity", "Qty", "number"),
+    column("price", "Price", "money"),
+    column("amount", "Amount", "money", { derived: true }),
+  ];
+  const marked = () => screen.getByTestId("lines-desktop").hasAttribute("data-wide-list");
+
+  test("four invoice columns mark the list, the default three do not", () => {
+    const narrow = mountList();
+    expect(marked()).toBe(false);
+    narrow.unmount();
+    mountList({ columns: invoiceColumns });
+    expect(marked()).toBe(true);
+  });
+
+  test("the empty list is marked too, so adding the first row does not resize the form", () => {
+    mountList({ columns: invoiceColumns, rows: [] });
+    expect(screen.getByTestId("lines-empty").hasAttribute("data-wide-list")).toBe(true);
+  });
+
+  test("the screen form column widens for a marked list unless the screen sets a width", () => {
+    const columnClass = (width?: FormProps["width"]) => {
+      const view = render(
+        <DefaultForm testId="f" screenForm fillHeight onSubmit={() => {}} {...(width && { width })}>
+          <div />
+        </DefaultForm>,
+      );
+      const scroll = screen.getByTestId("f-scroll");
+      const className = scroll.firstElementChild?.firstElementChild?.className;
+      view.unmount();
+      return className;
+    };
+    expect(columnClass()).toContain("has-[[data-wide-list]]:max-w-4xl");
+    expect(columnClass("4xl")).not.toContain("data-wide-list");
   });
 });
