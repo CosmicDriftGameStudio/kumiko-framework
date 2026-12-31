@@ -54,7 +54,7 @@ export const gameSanctionDayDeleteHook: UserDataDeleteHook = async (ctx) => {
 
 export const gameSanctionsUserDataFeature = defineFeature("game-sanctions-user-data", (r) => {
   r.describe(
-    "GDPR (Art. 20 export / Art. 17 erasure) coverage for the `game-sanction` entity and the daily counters: a player's restrictions and counters are part of the data export, and both `delete` and `anonymize` remove them. Requires `game-sanctions` and `user-data-rights`.",
+    "GDPR (Art. 20 export / Art. 17 erasure) coverage for the `game-sanction` entity and the daily counters: a player's restrictions and counters are part of the data export, and both `delete` and `anonymize` remove them.",
   );
   r.requires({ features: [GAME_SANCTIONS_FEATURE, "user-data-rights"] });
   r.applyExtension({

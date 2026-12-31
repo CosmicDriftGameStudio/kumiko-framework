@@ -8,7 +8,7 @@ evidence: "packages/bundled-features/src/auth-email-password/web/return-path.ts,
 
 Your login page can live elsewhere, for example on your marketing site. Visitors are sent there and come back to the page they wanted.
 
-```ts illustration {5,7,8}
+```ts illustration {6-8}
 // src/client.tsx
 import { emailPasswordClient, NEXT_QUERY_PARAM } from "@cosmicdrift/kumiko-bundled-features/auth-email-password/web";
 

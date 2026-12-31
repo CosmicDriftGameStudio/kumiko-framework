@@ -422,6 +422,8 @@ fingerprint has been stable for a few consecutive polls, then captures.
 
 </details>
 
+<a id="template-instead-of-copy"></a>
+
 <details>
 <summary>Why the testing package is an API and not a file you copy</summary>
 
@@ -465,6 +467,14 @@ per-spec case, so it stays template-owned everywhere.
 </details>
 
 <a id="for-framework-contributors"></a>
+
+<a id="test-length-budget"></a>
+
+<a id="why-the-e2e-workers-follow-the-cpu-count"></a>
+
+<a id="why-the-real-provider-budget-is-240-s"></a>
+
+<a id="parallel-runs"></a>
 
 <details>
 <summary>Only for work on Kumiko itself: length budget, workers, parallel runs</summary>

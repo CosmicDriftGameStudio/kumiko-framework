@@ -8,7 +8,7 @@ evidence: "packages/bundled-features/src/auth-passkey/web/static-login.ts, passk
 
 Users can sign in with a password, a code by mail or a passkey. You list the methods in code, and the login screen shows exactly those.
 
-```ts illustration {4,7}
+```ts illustration {6}
 // bin/server.ts
 await runDevApp({
   mail: { transport: "inmemory" }, // dev only: no mail leaves your machine
@@ -146,6 +146,8 @@ The imports are `mfaStatusCheckerFromFeature` and `createAuthMfaFeature` from `.
 
 </details>
 
+<a id="code-by-mail"></a>
+
 <details>
 <summary>Code by mail: routes, limits and protection against guessing</summary>
 
@@ -175,6 +177,8 @@ const result = await codes.verify(redis, requestId, typedCode); // { ok: true, s
 
 </details>
 
+<a id="second-factor-by-mail"></a>
+
 <details>
 <summary>Second step by mail: what it protects against</summary>
 
@@ -185,6 +189,8 @@ The mail factor protects against a leaked password, not against a taken-over mai
 Creating a personal access token asks for no password or code of its own: it needs a sign-in from the last five minutes, and the normal sign-in (with this factor, or with a passkey) opens over the form when it is older. Adding a passkey supports the mailed code. A factor enrolled in any tenant of the user confirms a passkey registration, because a passkey signs in without a second factor.
 
 </details>
+
+<a id="passkeys"></a>
 
 <details>
 <summary>Passkeys: routes, domains and browser functions</summary>
@@ -199,6 +205,8 @@ A passkey login requires user verification (PIN or biometrics on the device) and
 
 </details>
 
+<a id="static-login-pages"></a>
+
 <details>
 <summary>A login page without React</summary>
 
@@ -209,12 +217,16 @@ A login page that is a plain script on a static site (no React) uses the DOM-fre
 
 </details>
 
+<a id="what-the-screens-derive"></a>
+
 <details>
 <summary>How the screens know which methods to show</summary>
 
 The login screen, signup completion, invite acceptance and the password section of the profile read `login-options` and show only the methods that are mounted: no password fields in a passwordless app, a code form when `"code"` is on, a passkey button when auth-passkey is mounted and the browser supports it. The MFA verify and setup screens read the active factor from the challenge and the offered factors from `mfa-options`. None of this needs a second setting on the client.
 
 </details>
+
+<a id="credential-revocation"></a>
 
 <details>
 <summary>Which changes sign the user out everywhere</summary>

@@ -100,6 +100,8 @@ You get back:
 
 </details>
 
+<a id="what-ctx-carries"></a>
+
 <details>
 <summary>All members of ctx</summary>
 
@@ -174,6 +176,8 @@ importing an internal type.
 
 </details>
 
+<a id="external-calls-run-before-the-transaction"></a>
+
 <details>
 <summary>Rules for beforeTransaction</summary>
 
@@ -189,6 +193,8 @@ A call to a slow external service (the PDF print service, later AI providers) mu
 
 </details>
 
+<a id="handlers-without-a-transaction-of-their-own"></a>
+
 <details>
 <summary>Rules for handlers without a transaction</summary>
 
@@ -197,6 +203,8 @@ Where no transaction is open, `ctx.dispatch.write` and `ctx.dispatch.writeAs` ru
 A `perCommand` handler orchestrates many commands without holding one long transaction: each `ctx.dispatch.write` commits on its own, so an earlier command stays committed when a later one fails. It cannot run as a nested `ctx.dispatch.write`, cannot be part of a multi-command batch, and cannot combine with `beforeTransaction` or `reserveBeforeTransaction`; boot rejects the combination.
 
 </details>
+
+<a id="keep-the-transaction-choice-visible"></a>
 
 <details>
 <summary>Rules for outsideTransaction</summary>
@@ -228,6 +236,8 @@ Hard constraints when using `ctx.db.outsideTransaction`:
 
 </details>
 
+<a id="capped-handlers-reserve-before-the-transaction"></a>
+
 <details>
 <summary>Usage limits: how withCapEnforcement books them</summary>
 
@@ -243,6 +253,8 @@ In the reservation phase the same surfaces are blocked as in `beforeTransaction`
 No connection is held across the handler, so capped requests cannot exhaust the pool, and the counter stream is not locked while the handler runs. A reservation covers one top-level command. A capped handler reached through a nested `ctx.dispatch.write`, `ctx.dispatch.writeAs` or a second run of the same type finds the reservation spent and fails with an `InternalError`. Book the nested work from the top-level handler instead, or make the capped handler the top-level command. If a commit fails with an unknown outcome, the release can under-count, so a wrapped handler must not book the same counter itself.
 
 </details>
+
+<a id="start-with-the-owning-feature"></a>
 
 <details>
 <summary>Metrics that belong to another feature</summary>
@@ -264,6 +276,8 @@ keeps an error-path counter from turning a handled error into a new exception.
 Other failures — invalid names or metric-type mismatches — still surface.
 
 </details>
+
+<a id="rsystemscope-handlers-self-check-through-ctxsystemdb"></a>
 
 <details>
 <summary>Work across tenants with r.systemScope()</summary>

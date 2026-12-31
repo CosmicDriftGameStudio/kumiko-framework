@@ -52,6 +52,8 @@ A seed that fails after the tenant was created is not retried: fix the data thro
 
 <a id="whole-file"></a>
 
+<a id="entry-point"></a>
+
 <details>
 <summary>The whole bootstrap.ts and how it is bundled</summary>
 
@@ -93,6 +95,8 @@ the API process. Otherwise the job writes rows the API cannot decrypt.
 
 </details>
 
+<a id="running-it"></a>
+
 <details>
 <summary>Running the job and the old password seed</summary>
 
@@ -120,6 +124,8 @@ the email masked.
 4. On Kubernetes, delete the job or keep the manifest for the next run.
 
 </details>
+
+<a id="running-it-again"></a>
 
 <details>
 <summary>What a second run does in each case</summary>
@@ -177,6 +183,8 @@ createAccountSecurityFeature({ nav: { icon: "shield-check", order: 90 } });
 ```
 
 </details>
+
+<a id="required-env-vars-in-your-own-scripts"></a>
 
 <details>
 <summary>Required env vars in your own scripts</summary>

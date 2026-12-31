@@ -591,7 +591,7 @@ Category: storage
 
 ## files-tenant-data
 
-GDPR coverage for the `files` feature's `fileRef` entity: tenant-destroy row purge (EXT_TENANT_DATA) and full storage-prefix binary wipe (EXT_STORAGE_PROVIDER), plus a manual backfill/GC job that sweeps derivatives orphaned by a forget/tenant-destroy that ran before binary cleanup was wired into those flows. Requires `tenant-lifecycle`, optionalRequires `files`.
+GDPR coverage for the `files` feature's `fileRef` entity: tenant-destroy row purge (EXT_TENANT_DATA) and full storage-prefix binary wipe (EXT_STORAGE_PROVIDER), plus a manual backfill/GC job that sweeps derivatives orphaned by a forget/tenant-destroy that ran before binary cleanup was wired into those flows.
 
 Category: compliance
 
@@ -627,7 +627,7 @@ Category: operations
 
 ## game-grants-user-data
 
-GDPR (Art. 20 export / Art. 17 erasure) coverage for the `game-grant` and `game-grant-receipt` entities: a player's grants and receipts are part of the data export; both `delete` and `anonymize` forget the grants and take the player off the receipts. Requires `game-grants` and `user-data-rights`.
+GDPR (Art. 20 export / Art. 17 erasure) coverage for the `game-grant` and `game-grant-receipt` entities: a player's grants and receipts are part of the data export; both `delete` and `anonymize` forget the grants and take the player off the receipts.
 
 Requires: `game-grants`, `user-data-rights`
 
@@ -653,7 +653,7 @@ Category: operations
 
 ## game-sanctions-user-data
 
-GDPR (Art. 20 export / Art. 17 erasure) coverage for the `game-sanction` entity and the daily counters: a player's restrictions and counters are part of the data export, and both `delete` and `anonymize` remove them. Requires `game-sanctions` and `user-data-rights`.
+GDPR (Art. 20 export / Art. 17 erasure) coverage for the `game-sanction` entity and the daily counters: a player's restrictions and counters are part of the data export, and both `delete` and `anonymize` remove them.
 
 Requires: `game-sanctions`, `user-data-rights`
 
@@ -735,7 +735,7 @@ Category: data
 
 ## legal-pages
 
-Opt-in wrapper around `template-resolver` text-blocks that registers public HTML routes (default: `/legal/impressum`, `/legal/datenschutz`, `/legal/imprint`, `/legal/privacy`) with Markdown-to-HTML rendering and a boot-time job that hard-fails in production when the required blocks (default: `imprint/de`, `privacy/de`) are not seeded in `SYSTEM_TENANT`. Both are configurable via `routes`/`requiredBlocks` for apps with a different default language or additional pages. Requires `anonymousAccess: { defaultTenantId: SYSTEM_TENANT_ID }` and `extraContext.templateResolver` to be wired at app bootstrap; for per-tenant imprints or a custom layout call `template-resolver:query:by-slug` directly.
+Opt-in wrapper around `template-resolver` text-blocks that registers public HTML routes (default: `/legal/impressum`, `/legal/datenschutz`, `/legal/imprint`, `/legal/privacy`) with Markdown-to-HTML rendering and a boot-time job that hard-fails in production when the required blocks (default: `imprint/de`, `privacy/de`) are not seeded in `SYSTEM_TENANT`. The routes and the required blocks are configurable via `routes`/`requiredBlocks` for apps with a different default language or additional pages. Requires `anonymousAccess: { defaultTenantId: SYSTEM_TENANT_ID }` and `extraContext.templateResolver` to be wired at app bootstrap; for per-tenant imprints or a custom layout call `template-resolver:query:by-slug` directly.
 
 Category: content
 

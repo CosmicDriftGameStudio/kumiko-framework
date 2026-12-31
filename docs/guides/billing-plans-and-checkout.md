@@ -161,7 +161,7 @@ r.nav({
 
 4. Pass `billing` in `bin/server.ts` and `bin/main.ts`. This adds Stripe and its webhook route (the address Stripe reports payments to). For the local test, also give the login the role `SystemAdmin` in `bin/server.ts`:
 
-   ```ts illustration {5,9}
+   ```ts illustration {6,10}
    // bin/server.ts (bin/main.ts takes billing the same way, in runProdApp)
    import { billing } from "../src/billing";
 

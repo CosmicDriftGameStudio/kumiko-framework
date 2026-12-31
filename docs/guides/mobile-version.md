@@ -168,8 +168,6 @@ The props not shown: `extensionSections` (native components for app-specific for
 
 </details>
 
-<a id="ship-to-the-stores"></a>
-
 <details>
 <summary>Publishing: Expo guides and what the template already has</summary>
 
@@ -218,6 +216,8 @@ The sample `samples/recipes/list-table-options` shows `optionIcons`, `cardTitle`
 </details>
 
 <a id="hand-built-screens"></a>
+
+<a id="app-specific-sections"></a>
 
 <details>
 <summary>Custom screens, app-only pages and app-specific form sections</summary>

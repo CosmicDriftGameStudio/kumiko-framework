@@ -570,6 +570,8 @@ initialTab: [{ when: { field: "status", eq: "open" }, tab: "overview" }],
 
 </details>
 
+<a id="tab-panels"></a>
+
 <details>
 <summary>Tab panels and tab badges</summary>
 

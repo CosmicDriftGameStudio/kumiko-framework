@@ -70,6 +70,8 @@ loops that call `sleep()` or `new Promise(r => setTimeout(r, n))`. A single
 
 </details>
 
+<a id="exceptions"></a>
+
 <details>
 <summary>Marking an exception</summary>
 
@@ -85,6 +87,8 @@ The marker needs an issue number and a technical reason. A marker without
 either is ignored and the guard says so. "Flaky" or "slow CI" is not a reason.
 
 </details>
+
+<a id="the-test-standard"></a>
 
 <details>
 <summary>The test standard and Playwright file notes</summary>

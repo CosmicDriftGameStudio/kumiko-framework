@@ -8,6 +8,10 @@ evidence: "kumiko-framework#4554; bundled-features/src/mcp-server, framework/src
 
 Claude, Claude Code or n8n can read your app's data and use it as tools, with a personal access token.
 
+<a id="get-started"></a>
+
+<a id="1-switch-it-on"></a>
+
 ```ts illustration source="samples/recipes/mcp-sign-in/src/tokens-only.ts" {8,13}
 import { createAgentToolsFeature } from "@cosmicdrift/kumiko-bundled-features/agent-tools";
 import { createAuditFeature } from "@cosmicdrift/kumiko-bundled-features/audit";
@@ -26,6 +30,8 @@ export const mcpFeatures = [
 ```
 
 The app now answers MCP at `POST /api/mcp`. A scope (here `orders`) names what a token may reach. A client can only read unless you allow [suggestions](#allow-suggestions).
+
+<a id="2-create-a-token"></a>
 
 ## Create a token
 
@@ -87,6 +93,8 @@ If your app has tiers, add `mcp-server` and `audit` to the tiers that may use MC
 
 </details>
 
+<a id="3-connect-a-client"></a>
+
 <details>
 <summary>Connecting Claude on web and desktop, and n8n</summary>
 
@@ -105,6 +113,8 @@ Ask about data the scope covers, for example "Which orders do we have?". With th
 
 </details>
 
+<a id="4-ask-the-first-question"></a>
+
 <details>
 <summary>The client shows no tools: how to check the server</summary>
 
@@ -122,6 +132,8 @@ curl -s https://<your-app>/api/mcp -H "Authorization: Bearer <token>" -H "Conten
 | An empty tool list | No low-risk query is covered by both the scopes and the roles of the token's owner, or `generatedTools` is `false` and the allowlists are empty |
 
 </details>
+
+<a id="try-it-in-the-sample-app"></a>
 
 <details>
 <summary>Try it in the sample app of the framework repository</summary>

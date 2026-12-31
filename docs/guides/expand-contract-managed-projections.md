@@ -11,6 +11,8 @@ For a small or empty table without rolling deploys you do not need this: the gen
 
 Never write the column directly with SQL: the next rebuild wipes it. The example renames `title` to `subject` on a `ticket`.
 
+<a id="the-pattern"></a>
+
 ## 1. Release N: add the new field
 
 Add `subject` as **nullable**. In the definition of the `ticket` entity (your record type), raise `eventVersion` and copy the old value:
@@ -49,6 +51,8 @@ The table is recreated and lists stay empty until the rebuild ends, so pick a qu
 
 ## Details
 
+<a id="when-this-applies"></a>
+
 <details>
 <summary>When the generator recreates a table and why that is risky</summary>
 
@@ -83,6 +87,10 @@ For a small or empty projection without rolling-deploy traffic, the
 
 </details>
 
+<a id="where-the-rebuild-runs"></a>
+
+<a id="managed-projections-are-not-a-relational-table"></a>
+
 <details>
 <summary>Running the rebuild locally and why SQL backfill does not work</summary>
 
@@ -97,6 +105,8 @@ direct-write-vs-rebuild failure mode). The backfill has to happen in event
 terms, not in table terms.
 
 </details>
+
+<a id="release-n--expand"></a>
 
 <details>
 <summary>Release N: full feature code</summary>
@@ -158,6 +168,8 @@ the column directly.
 
 </details>
 
+<a id="verify-before-n1"></a>
+
 <details>
 <summary>Other ways to rebuild the projection</summary>
 
@@ -180,6 +192,8 @@ when `jobs` is mounted and you pass `jobRunner`, and rebuilds right away
 otherwise.
 
 </details>
+
+<a id="release-n1--contract"></a>
 
 <details>
 <summary>Release N+1: full entity code and the generator checks</summary>
@@ -224,6 +238,8 @@ A rename of a pii field must not happen in a migration, because the ciphertext i
 
 </details>
 
+<a id="scope-limit"></a>
+
 <details>
 <summary>Values the events never recorded</summary>
 
@@ -235,6 +251,8 @@ real backfill source (an external system, a manual data entry pass) before
 any of this applies.
 
 </details>
+
+<a id="unmanaged-tables"></a>
 
 <details>
 <summary>Unmanaged tables</summary>

@@ -55,10 +55,12 @@ Meta does not protect against sending twice: if the answer is lost, a template c
 
 ## Details
 
+<a id="setup"></a>
+
 <details>
 <summary>Setup: imports, requirements, secrets and webhook path</summary>
 
-`channel-whatsapp` is a two-way WhatsApp Business channel: inbound messages arrive as events, and sending is a client you call from your own code. With the option `delivery` it is also a channel of `delivery` (see "As a delivery channel"); without it `ctx.notify` does not reach it. Everything is tenant-scoped, so each tenant uses its own Meta app.
+`channel-whatsapp` is a two-way WhatsApp Business channel: inbound messages arrive as events, and sending is a client you call from your own code. With the option `delivery` it is also a channel of `delivery` (see "Send notifications through WhatsApp"); without it `ctx.notify` does not reach it. Everything is tenant-scoped, so each tenant uses its own Meta app.
 
 All three imports come from `@cosmicdrift/kumiko-bundled-features/channel-whatsapp`. Mount `feature`, pass `extraRoutes` to your server and call `client` from your own handlers. The [WhatsApp sample](../../samples/recipes/whatsapp-channel/) does this and answers a message.
 
@@ -68,12 +70,18 @@ In the Meta app, subscribe the webhook to `https://<host>/api/channel-whatsapp/w
 
 </details>
 
+<a id="as-a-delivery-channel"></a>
+
 <details>
 <summary>Delivery channel: templates, retries and status reports</summary>
 
 With `delivery` set, the feature requires `delivery` and registers the queued channel `whatsapp`. A notification sends an approved Meta template by declaring `templates.whatsapp`, which returns `{ template: { name, language, parameters?, quickReplyPayloads? } }`; a catalog entry that allows `whatsapp` must have it, otherwise boot fails. `phoneNumberId` is one number, or a function `(db, { tenantId }) => Promise<string | null>` when each tenant has its own Meta app and number (null: the send fails as `missing_credentials`). A notification without `templates.whatsapp` output is skipped as `channel_not_allowed`, so apps with `resolvePhone` do not fill the log with errors for messages that were never meant for WhatsApp. A `route` address is the phone number; for a person with an account `resolvePhone` returns the number (no number: skipped as `no_address`). Hold, opt-out and the catalog apply as for mail and push. The attempt id travels as `biz_opaque_callback_data`, so Meta's status webhook reports back on the attempt: `delivered` and `read` confirm it, `failed` marks it undeliverable (the number is not blocked), `sent` changes nothing. A timeout, an unreachable Meta or a 5xx answer makes the job try again with the same attempt id. HTTP 429 or a Meta throttle code (4, 80007, 130429, 131056, which Meta mostly sends with HTTP 400) defers the send by 5 minutes without using up a retry; the attempt stays `queued`, and a notification whose `timeToLiveMinutes` runs out meanwhile ends as `expired`. A send that cannot wait (no job runner) fails instead. Other rejections end the attempt as failed. Meta has no protection against sending twice: if Meta accepts a message and the answer is lost, the template can arrive twice.
 
 </details>
+
+<a id="inbound"></a>
+
+<a id="consumers"></a>
 
 <details>
 <summary>Inbound: signature check, duplicates, media and personal data</summary>
@@ -90,12 +98,16 @@ A worker-run job triggered by `message-received` attaches the business process (
 
 </details>
 
+<a id="sender-limit"></a>
+
 <details>
 <summary>Sender limit per tenant</summary>
 
 Each sender gets a limit per tenant (default 30 per hour and 200 per day, `senderRateLimits`). A message over the limit is stored as `throttled` and answered 200, so Meta does not retry. The check runs after the wamid dedupe, so a redelivery costs no budget; statuses do not count. The handler also declares a large per-tenant flood limit (`rateLimit`); the factory refuses to disable it while a sender limit is set.
 
 </details>
+
+<a id="outbound"></a>
 
 <details>
 <summary>All send functions, templates, buttons and media download</summary>
@@ -115,6 +127,8 @@ const sent = await client.sendText(
 
 </details>
 
+<a id="senders-without-a-phone-number"></a>
+
 <details>
 <summary>Senders without a phone number</summary>
 
@@ -123,6 +137,8 @@ A WhatsApp user with a username may hide the phone number. Meta then sends only 
 To answer such a sender, pass `toUserId` instead of `to` to any send. `requestContactInfo(ctx, { phoneNumberId, toUserId, text })` asks them to share their number; the answer is a `contact_shared` message whose `sharedPhone` is the number. A contact card the sender forwards from their address book is a plain `other` message and never sets `sharedPhone`. Statuses of messages sent to a user id carry `recipientUserId` and a null `recipient`. Events stored before this change still read: the new fields default to null.
 
 </details>
+
+<a id="testing"></a>
 
 <details>
 <summary>Testing against a fake Meta</summary>

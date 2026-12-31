@@ -99,7 +99,7 @@ The upload answers `201 {"id": "...", "duplicate": false}`. A tested version of 
 
 A job (work that runs in the background) starts when a file arrives. Register it inside your `defineFeature`, where `r` comes from. `readInboundFile` gives you path and bytes.
 
-```ts illustration {4,6}
+```ts illustration {5,9}
 import { INBOUND_ITEM_CREATED_EVENT, readInboundFile } from "@cosmicdrift/kumiko-bundled-features/connectors";
 
 r.job({
@@ -195,6 +195,10 @@ Answers:
 - `409 retry`: the file was delivered and deleted again while the server processed it, so nothing was stored. Send it again.
 
 </details>
+
+<a id="storage-and-backup"></a>
+
+<a id="folders"></a>
 
 <details>
 <summary>Storage, backup and folders</summary>

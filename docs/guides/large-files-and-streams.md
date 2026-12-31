@@ -30,7 +30,7 @@ Copy the [whole file](#whole-file): it has the imports, `entriesOf` and `toReada
 2. In `src/run-config.ts`, import `documentExportFeature` from `./features/document-export/feature` and add it to `APP_FEATURES`. The app already has `createFilesFeature()`.
 3. Give the server a place for the files:
 
-```ts illustration {4,6}
+```ts illustration {4}
 // bin/server.ts
 import { createInMemoryFileProvider } from "@cosmicdrift/kumiko-framework/files";
 await runDevApp({
@@ -86,6 +86,8 @@ Nothing to do: downloads answer range requests, so players can jump to any posit
 ## Details
 
 <a id="whole-file"></a>
+
+<a id="create-a-file-from-a-stream"></a>
 
 <details>
 <summary>The whole file src/features/document-export/feature.ts</summary>
@@ -159,6 +161,8 @@ export const documentExportFeature = defineFeature("document-export", (r) => {
 
 <a id="find-and-clean-up"></a>
 
+<a id="mark-your-own-files-with-a-key-category"></a>
+
 <details>
 <summary>Find and clean up your own exports</summary>
 
@@ -167,6 +171,8 @@ export const documentExportFeature = defineFeature("document-export", (r) => {
 `tenantKeyCategoryPrefix(tenantId, keyCategory, { backup: false })` returns the prefix. List it on the provider to find the throwaway files of your feature, for example to clean up old exports. An invalid category throws.
 
 </details>
+
+<a id="stream-a-zip"></a>
 
 <details>
 <summary>ZIP entries and limits</summary>
@@ -182,6 +188,8 @@ The user data export (`packages/bundled-features/src/user-data-rights/run-export
 
 </details>
 
+<a id="byte-ranges-on-downloads"></a>
+
 <details>
 <summary>Range requests with your own storage provider</summary>
 
@@ -192,6 +200,8 @@ A storage provider takes part by setting `readsByteRanges: true` and honoring th
 </details>
 
 <a id="choose-storage"></a>
+
+<a id="choose-the-file-provider-in-code"></a>
 
 <details>
 <summary>Choose the storage provider for production</summary>

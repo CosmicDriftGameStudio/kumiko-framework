@@ -32,7 +32,7 @@ Every letter costs real money. Nothing goes out without approval, and the operat
 
 1. Add the foundation, the simulator and the print service. They need `config`, `files`, `cap-counter`, `secrets` and `tenant-lifecycle`.
 
-```ts illustration source="samples/recipes/letter-foundation/src/mount.ts" {6}
+```ts illustration source="samples/recipes/letter-foundation/src/mount.ts" {6-8}
 import { createLetterFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/letter-foundation";
 import { createLetterProviderInMemoryFeature } from "@cosmicdrift/kumiko-bundled-features/letter-provider-inmemory";
 import { createLetterProviderLetterXpressFeature } from "@cosmicdrift/kumiko-bundled-features/letter-provider-letterxpress";
@@ -135,6 +135,18 @@ and only while the price fits the monthly limit.
 </details>
 
 <a id="for-app-developers"></a>
+
+<a id="offer-only-what-the-provider-can-do"></a>
+
+<a id="envelope"></a>
+
+<a id="form-requirements"></a>
+
+<a id="delivery-is-not-a-state"></a>
+
+<a id="one-letter-per-recipient"></a>
+
+<a id="letters-of-one-business-record"></a>
 
 <details>
 <summary>For app developers: provider options, envelope, legal form, keys, letters of a record</summary>

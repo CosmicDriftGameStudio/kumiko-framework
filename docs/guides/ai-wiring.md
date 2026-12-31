@@ -45,6 +45,10 @@ The **System check** (`/main/system-check`) calls the real services. See [Models
 
 ## Details
 
+<a id="add-the-assistant-to-an-existing-app"></a>
+
+<a id="when-the-assistant-asks"></a>
+
 <details>
 <summary>Who this page is for, the sample and the confirm button</summary>
 
@@ -57,6 +61,8 @@ Follow [Existing app in the AI quickstart](/en/ai/quickstart/#existing-app): pac
 To let users allow single actions for good, pass `editEnabled: true` to `createAiAgentFeature` and mount `createAiAgentEditFeature()` from `@cosmicdrift/kumiko-ai-agent/edit` (the app needs both or does not boot). Then an admin sets **AI assistant mode** to edit on the **AI assistant** settings screen.
 
 </details>
+
+<a id="where-a-standard-model-comes-from"></a>
 
 <details>
 <summary>Model sources, environment variables and tenant choice</summary>
@@ -74,6 +80,8 @@ A tenant that stays on a platform connection cannot change the model or the effo
 
 </details>
 
+<a id="euzdr"></a>
+
 <details>
 <summary>Keys, model catalogs and EU/ZDR</summary>
 
@@ -84,6 +92,8 @@ The platform catalogs load on boot and on **Refresh now** in the platform row of
 With `enforceEuZdr: true` every connection must run on an EU endpoint with zero data retention. When the OpenRouter address in **AI platform** is empty, the platform uses `https://eu.openrouter.ai/api/v1` on its own; there is nothing to set. An address you enter yourself must lie on one of the `euZdrEndpoints` (default `https://eu.openrouter.ai`). Any other address stays refused, and the provider list says so. Under this policy dictation is not live, and read aloud is refused because its request cannot carry the routing.
 
 </details>
+
+<a id="what-the-assistant-says"></a>
 
 <details>
 <summary>Each reason explained, who sees which button and your own screens</summary>
@@ -105,6 +115,8 @@ App screens that use AI show the same notice with `useTextSetupGap(enabled)` and
 
 </details>
 
+<a id="what-the-provider-list-says"></a>
+
 <details>
 <summary>Problems shown in the provider list</summary>
 
@@ -121,6 +133,8 @@ App screens that use AI show the same notice with `useTextSetupGap(enabled)` and
 
 </details>
 
+<a id="who-uses-which-screen"></a>
+
 <details>
 <summary>Screens, roles and nav entries</summary>
 
@@ -134,6 +148,8 @@ App screens that use AI show the same notice with `useTextSetupGap(enabled)` and
 An app that has a platform workspace adds the nav entry `PLATFORM_STANDARD_MODELS_NAV_QN` to it. The screen ids for links are `PLATFORM_STANDARD_MODELS_SCREEN_ID` and `STANDARD_MODELS_SCREEN_ID` from `@cosmicdrift/kumiko-ai-foundation/web`.
 
 </details>
+
+<a id="checking-a-running-installation"></a>
 
 <details>
 <summary>Probes of the system check and the AI calls log</summary>

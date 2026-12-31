@@ -23,6 +23,8 @@ Pass `extraRoutes: mailFeedbackRoutes()` to your app. `createScalewayMailFeedbac
 2. Add an HTTPS subscription on that topic pointing to `https://<your-app>/api/mail-feedback/scaleway`. The route confirms the subscription itself.
 3. Create a Transactional Email webhook on your domain that publishes to the topic, with the events `email_delivered`, `email_mailbox_not_found`, `email_dropped`, `email_blocklisted` and `email_spam`.
 
+<a id="how-events-are-recorded"></a>
+
 ## What the log records
 
 | Scaleway event | Recorded as | Blocks the address |
@@ -39,6 +41,8 @@ Pass `extraRoutes: mailFeedbackRoutes()` to your app. `createScalewayMailFeedbac
 Send a mail to an address that exists. Within a minute its entry in the delivery log changes to "Delivered". A mail to a made-up mailbox on a real domain turns "Undeliverable" and the address stops receiving mail. A request without a valid signature gets 401 and leaves no trace in the log.
 
 ## Details
+
+<a id="what-goes-into-the-app"></a>
 
 <details>
 <summary>Import path, which messages are accepted and the rate limit</summary>

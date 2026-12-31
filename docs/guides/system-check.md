@@ -59,6 +59,8 @@ Use it when a tenant admin sets up mail, storage or AI on their own and needs to
 
 </details>
 
+<a id="mount-the-screen"></a>
+
 <details>
 <summary>Full sample: screen and own probe</summary>
 
@@ -98,6 +100,8 @@ Without `nav` the feature still answers its queries and runs probes, but the scr
 
 </details>
 
+<a id="write-a-probe"></a>
+
 <details>
 <summary>All probe options and what a probe may do</summary>
 
@@ -133,6 +137,8 @@ The probe context has `db`, `registry`, `obs`, `tz` and `services` of the job, p
 
 </details>
 
+<a id="what-the-admin-sees"></a>
+
 <details>
 <summary>What the admin sees: tiles, rows and history</summary>
 
@@ -158,6 +164,8 @@ The mailbox probe uses `targets` (one row per connected mailbox) and links failu
 ![IMAP connect form with server sign-in, sending and sender check sections](/screenshots/inbound-mail/connect-imap.png)
 
 </details>
+
+<a id="built-in-probes"></a>
 
 <details>
 <summary>Which probes register themselves</summary>

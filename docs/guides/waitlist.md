@@ -32,6 +32,8 @@ Your page sends name and email to `waitlist:write:submit`, no login needed. Syst
 
 ## Details
 
+<a id="options"></a>
+
 <details>
 <summary>All options in full</summary>
 
@@ -49,12 +51,16 @@ Your page sends name and email to `waitlist:write:submit`, no login needed. Syst
 
 </details>
 
+<a id="linkonsignup"></a>
+
 <details>
 <summary>linkOnSignup: when an entry counts as signed up</summary>
 
 The link runs as a multi-stream consumer on `tenantMembership.created`, so it is asynchronous and at least once. It covers every path that creates the membership: accepting an own-tenant invite and open signup with an invited address. Only the tenant's first TenantAdmin membership counts, and only entries in `invited` change, so a replay is harmless. The consumer overwrites `linkedTenantId` with the tenant the person actually owns. A consumer registered on an existing app starts at the beginning of the event log: the first boot with `linkOnSignup: true` replays every historical membership and also provisions entries that were invited long ago. Apps that mount the feature need a schema migration for the new `provisioned` status and the `provisionedAt` column (`bunx kumiko-schema generate`).
 
 </details>
+
+<a id="export-and-purge"></a>
 
 <details>
 <summary>Export and purge handlers</summary>
@@ -65,6 +71,8 @@ Both handlers are SystemAdmin-only, high risk and not exposed to agents.
 - `waitlist:write:purge` takes `confirmCount`. A count that differs from the current number of entries fails with 422 `waitlist_confirm_count_mismatch` and deletes nothing. Otherwise every entry is forgotten through the entity executor, and only after all forgets succeeded the per-subject keys are shredded. An audit event `waitlist:event:purged` stores the count.
 
 </details>
+
+<a id="migrating-a-legacy-waitlist"></a>
 
 <details>
 <summary>Migrating a waitlist from before this feature</summary>

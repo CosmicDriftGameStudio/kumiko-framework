@@ -99,6 +99,8 @@ For an `Employee`, `salary` is missing from query results, writing it fails with
 
 </details>
 
+<a id="context"></a>
+
 <details>
 <summary>Where to find what in the decisions below</summary>
 
@@ -132,18 +134,6 @@ so the rule is enforced at write time and at read time
 <a id="decision-1--roles-have-two-origins-hasaccess-is-origin-blind"></a>
 
 <a id="decision-1a--active-membership-is-resolved-before-roles-are-assembled"></a>
-
-<a id="decision-3--enforce-at-write-time-and-read-time"></a>
-
-<a id="decision-2--reserved-roles-are-global-only-the-invariant"></a>
-
-<a id="decision-5--one-declaration-per-cross-tenant-path"></a>
-
-<a id="postgres-rls"></a>
-
-<a id="job-status-for-app-roles"></a>
-
-<a id="enforcement"></a>
 
 <details>
 <summary>Role origins and active membership</summary>
@@ -185,6 +175,10 @@ principal set to `Restricted` while a long-running job loops over
 
 </details>
 
+<a id="decision-3--enforce-at-write-time-and-read-time"></a>
+
+<a id="decision-2--reserved-roles-are-global-only-the-invariant"></a>
+
 <details>
 <summary>Reserved roles and enforcement at write and read time</summary>
 
@@ -225,6 +219,8 @@ a resurrected role on the way into the session, without any projection surgery.
 
 </details>
 
+<a id="decision-4--cross-tenant-overrides-go-through-one-chokepoint"></a>
+
 <details>
 <summary>tenantIdOverride and tokens</summary>
 
@@ -249,6 +245,8 @@ automatic tenant filter entirely; [`ctx.systemDb`](../guides/handler-context-and
 is that pattern's equivalent self-check requirement.
 
 </details>
+
+<a id="decision-5--one-declaration-per-cross-tenant-path"></a>
 
 <details>
 <summary>Every cross-tenant declaration in one table</summary>
@@ -297,12 +295,16 @@ handlers keep `access` as the only gate. The former `crossTenant: true` option i
 
 </details>
 
+<a id="postgres-rls"></a>
+
 <details>
 <summary>Postgres row level security</summary>
 
 Since 0.390.0, row level security is on by default as a second layer under the TypeScript boundary above (decision of 2026-10-23 in [decisions](decisions.md)). Each declaration in Decision 5 maps to a Postgres scope: `ctx.db` runs in the tenant scope of the call, and `ctx.crossTenantReads`, a granted `unsafeRaw` and `ctx.systemDb` run in the system scope with their reason. Scope per transaction, the 42501 error and the boot checks are described in [security defaults](security-defaults.md#row-level-security).
 
 </details>
+
+<a id="job-status-for-app-roles"></a>
 
 <details>
 <summary>Job status for app roles</summary>
@@ -316,6 +318,10 @@ createJobsFeature({ readRoles: ["PropertyManager"] });
 Both queries stay limited to the caller's own tenant. `readRoles` must not contain `"anonymous"`; the feature throws at definition time, because job failures can carry tenant data.
 
 </details>
+
+<a id="consequences"></a>
+
+<a id="enforcement"></a>
 
 <details>
 <summary>What CI checks and what apps must not rebuild</summary>

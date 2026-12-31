@@ -54,6 +54,8 @@ Add a nav entry for `HelpdeskScreens.myRequests`. Each user sees only their own 
 
 ## Details
 
+<a id="what-you-need"></a>
+
 <details>
 <summary>What you need and the AI assistant</summary>
 
@@ -66,6 +68,8 @@ The same handbook data also feeds the AI assistant. This guide covers the part f
 
 </details>
 
+<a id="mount-the-feature-on-the-server"></a>
+
 <details>
 <summary>Mount options and the queries of the feature</summary>
 
@@ -77,6 +81,8 @@ The same handbook data also feeds the AI assistant. This guide covers the part f
 The feature adds two queries for the screens, `handbook-knowledge:query:catalog` (no body, no payload) and `handbook-knowledge:query:page-html` (payload `{ id }`, answers sanitized HTML). They are not agent tools.
 
 </details>
+
+<a id="guides-screen"></a>
 
 <details>
 <summary>Search, grouping and reading view of the guides screen</summary>
@@ -97,6 +103,8 @@ The client plugin from [Show the guides screen](#show-the-guides-screen) mounts 
 
 </details>
 
+<a id="help-for-this-page"></a>
+
 <details>
 <summary>Side panel: size, report form and hooks</summary>
 
@@ -106,6 +114,8 @@ The client plugin from [Show the guides screen](#show-the-guides-screen) mounts 
 
 </details>
 
+<a id="my-requests"></a>
+
 <details>
 <summary>My requests and the report form</summary>
 
@@ -114,6 +124,8 @@ The client plugin from [Show the guides screen](#show-the-guides-screen) mounts 
 The report form `helpdesk:screen:report` prefills the field `page` from the search parameter `?page=` and shows it read-only. The help panel sends the title of the handbook page of the active screen, or the screen id when that screen has no handbook page.
 
 </details>
+
+<a id="check-it"></a>
 
 <details>
 <summary>Where a mounted sample lives</summary>

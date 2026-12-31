@@ -55,6 +55,8 @@ The database refuses to update or delete stored events by accident. Rolling back
 
 ## Details
 
+<a id="content-security-policy"></a>
+
 <details>
 <summary>Content-Security-Policy: default value, script hashes and options</summary>
 
@@ -85,6 +87,10 @@ A `hostDispatch` CSP that drops `'self'` from `default-src` must allow `worker-s
 
 </details>
 
+<a id="rate-limits"></a>
+
+<a id="client-ip-behind-a-proxy"></a>
+
 <details>
 <summary>Rate limits: layers, proxy hops and handler limits</summary>
 
@@ -100,6 +106,8 @@ A handler adds its own L3 limit with `rateLimit: { per, limit, windowSeconds }`.
 The limits are keyed on the client IP. Behind an ingress or load balancer set `trustedProxyHops` (or `KUMIKO_TRUSTED_PROXY_HOPS`) to the number of trusted hops. Without it every request carries the proxy's address, all clients share one bucket and the default limits throttle the whole site at once. In production `runProdApp` refuses to boot when neither is set; pass `0` when the app is exposed directly. Set it to the real hop count only: a higher value lets a client choose its own bucket through `X-Forwarded-For`.
 
 </details>
+
+<a id="scope-per-transaction"></a>
 
 <details>
 <summary>Row level security: config value and scope per transaction</summary>
@@ -133,6 +141,10 @@ The setting is transaction-local, so a pooled connection never carries tenant A 
 
 </details>
 
+<a id="what-a-statement-sees"></a>
+
+<a id="who-sets-the-scope"></a>
+
 <details>
 <summary>What a statement sees and who sets the scope</summary>
 
@@ -157,6 +169,10 @@ const openInvoices = await tenantDb.selectMany(invoiceTable, { status: "open" })
 ```
 
 </details>
+
+<a id="escape-hatches"></a>
+
+<a id="statement-path"></a>
 
 <details>
 <summary>Escape hatches and their Postgres scope</summary>
@@ -201,6 +217,8 @@ r.job({
 
 </details>
 
+<a id="reasons-and-the-guard"></a>
+
 <details>
 <summary>Escape hatch pitfalls, reasons and the guard</summary>
 
@@ -216,6 +234,8 @@ A system scope always names a reason (`runInSystemRowLevelSecurityScope(reason, 
 
 </details>
 
+<a id="schema-and-boot-checks"></a>
+
 <details>
 <summary>Schema, boot checks and how to verify on a database</summary>
 
@@ -224,6 +244,10 @@ A system scope always names a reason (`runInSystemRowLevelSecurityScope(reason, 
 Check it on a database: `SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname = '<table>'` shows the flags, `SELECT policyname, permissive, cmd FROM pg_policies WHERE tablename = '<table>'` the policies, and `SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user` the role.
 
 </details>
+
+<a id="event-store-is-append-only-in-the-database"></a>
+
+<a id="rolling-back-rolling-deploys-and-manual-fixes"></a>
 
 <details>
 <summary>Event store triggers, rollback and manual fixes</summary>

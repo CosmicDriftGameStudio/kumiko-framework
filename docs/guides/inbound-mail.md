@@ -90,6 +90,8 @@ await supervisor.start();
 
 **`catchUp: true` runs the job for the whole mail history of every tenant.** Side effects such as mails or webhooks must be safe for old events.
 
+<a id="for-admins"></a>
+
 ## Connect an IMAP mailbox
 
 The admin enters server, user and password. "Check and connect" signs in before saving.
@@ -137,6 +139,8 @@ The mailbox list, the connect and reconnect forms and the system check probe are
 <a id="react-to-mails"></a>
 
 <a id="what-a-received-mail-carries"></a>
+
+<a id="for-developers"></a>
 
 <details>
 <summary>What a received mail carries: fields, limits, HTML</summary>
