@@ -1,7 +1,7 @@
 {
   "name": "@cosmicdrift/kumiko-cli",
   "version": "0.431.0",
-  "description": "CLI for Kumiko apps. `bunx @cosmicdrift/kumiko-cli new app <name>` scaffolds a runnable workspace; `add feature <name>` mounts a feature; `check` runs boot validation plus the guard suites with the step list derived from kumiko.json; `agent lint`, `project` and `consumer` operate on an existing app; `handbuch build` renders the HTML handbuch.",
+  "description": "Command line for Kumiko apps: create an app, add features and check the app before you ship it. Start with: bunx @cosmicdrift/kumiko-cli new app my-app",
   "license": "MIT",
   "author": "Marc Frost <marc@cosmicdriftgamestudio.com>",
   "repository": {

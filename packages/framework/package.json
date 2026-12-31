@@ -1,7 +1,7 @@
 {
   "name": "@cosmicdrift/kumiko-framework",
   "version": "0.431.0",
-  "description": "Framework core — engine, pipeline, API, DB, and every other bit that makes Kumiko go.",
+  "description": "TypeScript framework for business apps with a built-in AI assistant that asks first. One definition gives you the API, permissions, screens and AI tools. Start with: bun create kumiko-app my-app",
   "license": "MIT",
   "author": "Marc Frost <marc@cosmicdriftgamestudio.com>",
   "repository": {

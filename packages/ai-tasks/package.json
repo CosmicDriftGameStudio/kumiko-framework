@@ -1,7 +1,7 @@
 {
   "name": "@cosmicdrift/kumiko-ai-tasks",
   "version": "0.431.0",
-  "description": "AI-Tasks — single-call AI tasks: extract the data a document contains (JSON-Schema shaped) and triage an inbound message into a category plus proposed actions.",
+  "description": "Reads data out of documents and sorts incoming messages in your Kumiko app, with one AI call each.",
   "license": "MIT",
   "author": "Marc Frost <marc@cosmicdriftgamestudio.com>",
   "type": "module",

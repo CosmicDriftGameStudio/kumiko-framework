@@ -34,6 +34,16 @@ test("the server process gets the preload and its own arguments", async () => {
   expect(await new Response(run.stdout).text()).toBe("true --port 1\n");
 });
 
+test("a flag in place of the server file is refused, not handed to bun", async () => {
+  const run = Bun.spawn([process.execPath, KUMIKO_DEV, "--eval=console.log('ran')"], {
+    cwd: dir,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  expect(await new Response(run.stdout).text()).toBe("");
+  expect(await run.exited).toBe(2);
+});
+
 test("a server that never came up exits with its code", async () => {
   writeFileSync(server, "process.exit(3);");
   expect(await kumikoDev().exited).toBe(3);
