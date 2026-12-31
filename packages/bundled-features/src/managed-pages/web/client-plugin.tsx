@@ -5,6 +5,7 @@
 
 import { mergeTranslations, type TranslationsByLocale } from "@cosmicdrift/kumiko-renderer";
 import type { ClientFeatureDefinition } from "@cosmicdrift/kumiko-renderer/web";
+import { defaultTranslations as documentEditorTranslations } from "../../template-resolver/web/i18n.ts";
 import { WebPreviewRenderer } from "../../template-resolver/web/index.ts";
 import { PAGE_EDIT_SCREEN_ID } from "./constants.ts";
 import { defaultTranslations } from "./default-translations.ts";
@@ -18,7 +19,11 @@ export type ManagedPagesClientOptions = {
 export function managedPagesClient(options?: ManagedPagesClientOptions): ClientFeatureDefinition {
   return {
     name: "managed-pages",
-    translations: mergeTranslations(defaultTranslations, options?.translations ?? {}),
+    // The page mask shows the document editor, whose labels live in template-resolver.
+    translations: mergeTranslations(
+      mergeTranslations(documentEditorTranslations, defaultTranslations),
+      options?.translations ?? {},
+    ),
     contentPreviews: { web: WebPreviewRenderer },
     components: { [PAGE_EDIT_SCREEN_ID]: PageEditScreen },
   };

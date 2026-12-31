@@ -1,6 +1,7 @@
 ---
 "@cosmicdrift/kumiko-renderer": patch
 "@cosmicdrift/kumiko-guards": patch
+"@cosmicdrift/kumiko-bundled-features": patch
 ---
 
 Fixes found while following the guides in fresh apps.
@@ -31,4 +32,11 @@ feature: guards
 type: fix
 title: Reading a table built inside a query factory no longer fails the check
 detail: A table built from a factory parameter in an app with r.crud or r.entity counts as an entity table. Reads pass, direct writes are findings.
+-->
+
+<!-- kumiko-changes
+feature: managed-pages
+type: fix
+title: A new page can be saved without a description or preview image
+detail: The form sent null for empty fields, which the create handler rejects. managedPagesClient now also brings the labels of the document editor.
 -->

@@ -3,6 +3,7 @@
 // created or updated with one submit for settings and body.
 
 import { afterEach, describe, expect, test } from "bun:test";
+import { defineEntityCreateHandler } from "@cosmicdrift/kumiko-framework/engine";
 import {
   ContentPreviewsProvider,
   createStaticLocaleResolver,
@@ -22,9 +23,15 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import type { ReactNode } from "react";
 import { defaultTranslations as templateResolverTranslations } from "../../../template-resolver/web/i18n.ts";
 import { BODY_REJECTED_I18N_KEY, sanitizePageBody } from "../../handlers/page-body-issues.ts";
+import { pageEntity } from "../../table.ts";
+import { managedPagesClient } from "../client-plugin.tsx";
 import { PAGE_CREATE_HANDLER, PAGE_UPDATE_HANDLER } from "../constants.ts";
 import { defaultTranslations } from "../default-translations.ts";
 import { PageEditScreen } from "../page-edit-screen.tsx";
+
+const pageCreate = defineEntityCreateHandler("page", pageEntity, {
+  access: { roles: ["TenantAdmin"] },
+});
 
 type Write = { type: string; payload: Record<string, unknown> };
 let writes: Write[] = [];
@@ -199,6 +206,12 @@ describe("page workbench", () => {
       published: false,
       bodyFormat: "document",
     });
+    expect(pageCreate.schema.safeParse(write?.payload).success).toBe(true);
+  });
+
+  test("the client brings the labels of the document editor", () => {
+    const { translations } = managedPagesClient();
+    expect(translations?.["en"]).toHaveProperty(["template-resolver.documentEditor.button"]);
   });
 
   test("after a successful create the leave guard already reports clean when the route is replaced", async () => {
