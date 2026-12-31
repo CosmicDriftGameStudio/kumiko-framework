@@ -32,21 +32,12 @@ The detail page shows the full error. **Restart** retries the failing event; the
 
 ![Event consumer detail with the last error and the open menu offering Skip event and Pause](/screenshots/features/event-consumer-detail-menu/en/default-light/desktop.png)
 
-Restart and Skip event show up only while the consumer is stopped by an error, and Skip event asks for confirmation: the skipped event is never applied by this consumer, so fix the cause and restart when you can. A paused consumer offers the action to resume it instead. The same operations exist on the command line as `kumiko consumer`.
-
-The command runs in your app folder, with the same version as the server and with `DATABASE_URL` set. The server image does not include it. A [Solo](/en/platform/deploy-solo/) server opens no database port, so use the screen, or open one for the time you need it: add `ports: ["127.0.0.1:5432:5432"]` to the `db` service, run `docker compose up -d db` (the database restarts briefly), and open a tunnel from your machine:
+Restart and Skip event show up only while the consumer is stopped by an error, and Skip event asks for confirmation: the skipped event is never applied by this consumer, so fix the cause and restart when you can. A paused consumer offers the action to resume it instead. Without the screen, the production image can show and restart one consumer by its name. On a [Solo](/en/platform/deploy-solo/) server, run this next to the Compose file:
 
 ```bash
-ssh -L 5433:127.0.0.1:5432 user@your-vm
+docker compose exec app bun /app/kumiko.js consumer status CONSUMER_NAME
+docker compose exec app bun /app/kumiko.js consumer restart CONSUMER_NAME
 ```
-
-Then, in your app folder, with `DB_PASSWORD` from the server's `.env`:
-
-```bash
-DATABASE_URL="postgresql://app:DB_PASSWORD@127.0.0.1:5433/app" bunx kumiko consumer list
-```
-
-Remove the `ports` line afterwards and run `docker compose up -d db` again.
 
 ## Audit log
 

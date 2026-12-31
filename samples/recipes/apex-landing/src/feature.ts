@@ -120,6 +120,7 @@ export function buildLandingPage(input: LandingInput): ApexPage {
       // separate feature mount, see seo.ts. This file only renders the page,
       // it has no server/feature of its own to attach routes to. managed-pages
       // and legal-pages routes are wired in samples/apps/use-all-bundled.
+      // #region schema-json
       schemaJson: {
         "@context": "https://schema.org",
         "@graph": [
@@ -135,6 +136,7 @@ export function buildLandingPage(input: LandingInput): ApexPage {
           }),
         ],
       },
+      // #endregion schema-json
     },
     header: {
       brand: { href: "/", label: "Tasklane" },

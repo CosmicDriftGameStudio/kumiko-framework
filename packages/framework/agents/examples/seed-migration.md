@@ -88,10 +88,10 @@ A seeder that inserts only what is missing leaves existing records alone. When t
 
 ```bash
 # Create a migration with today's date
-bunx kumiko ops seed:new fix-admin-roles
+bunx @cosmicdrift/kumiko-cli ops seed:new fix-admin-roles
 
 # See what ran and what is pending
-bunx kumiko ops seed:status
+bunx @cosmicdrift/kumiko-cli ops seed:status
 ```
 
 The next boot runs what is pending.
