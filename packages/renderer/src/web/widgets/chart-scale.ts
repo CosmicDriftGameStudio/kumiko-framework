@@ -22,7 +22,7 @@ export function niceTicks(min: number, max: number, tickCount: number): readonly
   return Array.from({ length }, (_, i) => Number((start + i * step).toFixed(decimals)));
 }
 
-const ROUND_STEP_MULTIPLIERS = [1, 2, 2.5, 3, 4, 5, 10] as const;
+const ROUND_STEP_MULTIPLIERS = [1, 2, 3, 4, 5, 10] as const;
 // Five labels first; four or six only when they end lower.
 const ROUND_INTERVAL_COUNTS = [4, 5, 3] as const;
 const MAX_UNIT_STEPS = 5;

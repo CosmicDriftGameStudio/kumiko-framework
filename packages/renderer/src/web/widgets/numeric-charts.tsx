@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
 import { cn } from "../lib/cn.ts";
-import { type ColorMap, chartColor, chartToneColor } from "./chart-data.ts";
+import { type ColorMap, chartColor, chartToneColor, percent } from "./chart-data.ts";
 import { ChartLegend } from "./chart-parts.tsx";
 import { niceTicks } from "./chart-scale.ts";
 import { ChartTooltip, ChartTooltipRow } from "./chart-tooltip.tsx";
@@ -194,6 +194,11 @@ function ReferenceLabel({
   );
 }
 
+// Past the middle the label opens to the left, or the last bar would squeeze it out of the plot.
+function besideVerticalLine(fraction: number): CSSProperties {
+  return fraction > 0.5 ? { right: percent(1 - fraction) } : { left: percent(fraction) };
+}
+
 function ReferenceLine({
   testId,
   dashed,
@@ -312,7 +317,7 @@ export function NumericLineChart({
                 style={
                   line.axis === "y"
                     ? { top: `${(yOf(line.value) / height) * 100}%` }
-                    : { left: `${share(xDomain, line.value) * 100}%` }
+                    : besideVerticalLine(share(xDomain, line.value))
                 }
               />
             ),
@@ -471,7 +476,7 @@ export function SignedBarChart({
                 key={`${line.value}:${line.label}`}
                 label={line.label}
                 className="top-0"
-                style={{ left: `${line.fraction * 100}%` }}
+                style={besideVerticalLine(line.fraction)}
               />
             ),
           )}
@@ -631,7 +636,7 @@ export function HistogramChart({
             key={line.value}
             label={line.label}
             className="top-0"
-            style={{ left: `${share(xBounds, line.value) * 100}%` }}
+            style={besideVerticalLine(share(xBounds, line.value))}
           />
         ),
       )}

@@ -348,7 +348,7 @@ describe("roundAxisTicks", () => {
     [12, true, [0, 3, 6, 9, 12]],
     [1_100_000, true, [0, 300_000, 600_000, 900_000, 1_200_000]],
     [480_000, true, [0, 100_000, 200_000, 300_000, 400_000, 500_000]],
-    [0.7, false, [0, 0.25, 0.5, 0.75]],
+    [0.7, false, [0, 0.2, 0.4, 0.6, 0.8]],
     [0, true, [0, 1]],
   ])("max %d", (max, wholeNumbers, expected) => {
     expect(roundAxisTicks(max, wholeNumbers)).toEqual(expected);
@@ -514,8 +514,17 @@ describe("SignedBarChart", () => {
       }),
     );
     expect(screen.getByTestId("signed-bar-reference-line").getAttribute("x1")).toBe("150");
-    expect(screen.getByText("Sale 2027").style.left).toBe("50%");
+    expect(Number.parseFloat(screen.getByText("Sale 2027").style.left)).toBe(50);
     expect(screen.queryByText("Later")).toBeNull();
+  });
+
+  test("the label of a line on the last bar opens to the left, inside the plot", () => {
+    render(
+      signedBars({ buckets: threeBuckets, referenceLines: [{ value: 2028, label: "Sale 2028" }] }),
+    );
+    const { left, right } = screen.getByText("Sale 2028").style;
+    expect(left).toBe("");
+    expect(Number.parseFloat(right)).toBeCloseTo(100 / 6, 1);
   });
 
   test.each([
