@@ -86,12 +86,12 @@ const spawnServer = (startedBy: "wrapper" | "edit"): void => {
   const startedAt = Date.now();
   // Taken before the start: a fix saved while the broken server is still coming up counts too.
   const lastChange = newestChange(editRoots());
-  const child = spawn(bunPath, ["run", ...process.execArgv, entry, ...passthroughArgs], {
-    stdio: "inherit",
-    // Error responses carry cause details only under an explicit development/test NODE_ENV,
-    // so a local dev run without one would hide them.
-    env: { ...process.env, NODE_ENV: process.env["NODE_ENV"] ?? "development" },
-  });
+  const serverCommand = ["run", ...process.execArgv, entry, ...passthroughArgs];
+  // Error responses carry cause details only under an explicit development/test NODE_ENV,
+  // so a local dev run without one would hide them.
+  const env = { ...process.env, NODE_ENV: process.env["NODE_ENV"] ?? "development" };
+  // tssecurity:S8705: a local tool that runs the file its caller names. No shell, and a flag as entry is refused above.
+  const child = spawn(bunPath, serverCommand, { stdio: "inherit", env }); // NOSONAR
 
   child.on("exit", (code, signal) => {
     if (signal !== null) {
