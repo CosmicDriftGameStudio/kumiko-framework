@@ -1,6 +1,6 @@
 ---
 status: reference
-verified: 2026-12-13
+verified: 2026-12-31
 evidence: "packages/bundled-features/src/delivery/template-context.ts; packages/bundled-features/src/delivery/__tests__/delivery-language.integration.test.ts; packages/renderer/src/app/__tests__/row-actions-navigate-filter.test.ts; packages/renderer/src/web/__tests__/row-action-confirm-fields.test.tsx; packages/renderer/src/web/__tests__/param-filter-chip.test.tsx; samples/recipes/screens-nav"
 ---
 
@@ -27,11 +27,14 @@ This is the in-app template of your notification; `data` is what you pass to `ct
 
 ## Open a filtered list on click
 
-```ts illustration {1}
-data: { target: inAppTarget("audit:screen:log-list", undefined, { field: "tokenId", value: id, label: "Growth team" }) }
+```ts illustration {3}
+inApp: (data, { t }) => ({
+  title: t("tokens.expiring.title"),
+  target: inAppTarget("audit:screen:log-list", undefined, { field: "tokenId", value: String(data["tokenId"]) }),
+}),
 ```
 
-`inAppTarget` comes from `@cosmicdrift/kumiko-bundled-features/channel-in-app`; `id` is the id of the entry you warn about. The list opens filtered. The user removes the filter with its chip. A row action can do the same:
+`inAppTarget` comes from `@cosmicdrift/kumiko-bundled-features/channel-in-app`. Return `target` from the template, next to `title`: only a notification without an in-app template reads it from the `data` of `ctx.notify`. The list opens filtered. The user removes the filter with its chip. A row action can do the same:
 
 ```ts illustration
 { kind: "navigate", id: "log", label: "app.actions.log", screen: "audit:screen:log-list",

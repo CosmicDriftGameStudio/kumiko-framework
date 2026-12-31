@@ -387,11 +387,12 @@ function CustomScreenBody({
   if (Component === undefined) {
     return (
       <Banner padded variant="error" testId="kumiko-screen-custom-placeholder">
-        Custom screen <Text variant="code">{screenId}</Text> (Feature{" "}
-        <Text variant="code">{featureName}</Text>) hat keine Component in{" "}
-        <Text variant="code">clientFeatures.components</Text> — das Web-Client-Plugin des Features
-        (siehe <Text variant="code">{featureName}/web/client-plugin.tsx</Text>) fehlt in{" "}
-        <Text variant="code">clientFeatures</Text>.
+        Custom screen <Text variant="code">{screenId}</Text> (feature{" "}
+        <Text variant="code">{featureName}</Text>) has no component. Add it under the key{" "}
+        <Text variant="code">{screenId}</Text> to <Text variant="code">components</Text> in{" "}
+        <Text variant="code">src/features/{featureName}/web/index.ts</Text>, and pass that client
+        feature to <Text variant="code">clientFeatures</Text> in{" "}
+        <Text variant="code">src/client.tsx</Text>.
       </Banner>
     );
   }

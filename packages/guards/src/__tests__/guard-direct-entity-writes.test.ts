@@ -488,6 +488,34 @@ describe("guard.run()", () => {
     expect(violations.length).toBeGreaterThan(0);
   });
 
+  const factoryApp = (statement: string): string => `
+    declare function buildEntityTable(e: unknown): unknown;
+    declare function insertOne(db: unknown, table: unknown, row: unknown): void;
+    declare function updateMany(db: unknown, table: unknown, s: unknown, w: unknown): void;
+    declare function deleteMany(db: unknown, table: unknown, w: unknown): void;
+    declare function selectMany(db: unknown, table: unknown): unknown;
+    declare const taskEntity: unknown;
+    function setup(r: { crud: (...args: unknown[]) => void }) { r.crud(taskEntity, {}); }
+    export const overviewQuery = (entity: unknown) => {
+      const taskTable = buildEntityTable(entity);
+      return (db: unknown) => ${statement};
+    };
+  `;
+
+  test("reading a table a factory builds for an r.crud entity is no finding", () => {
+    expect(violationsOf(factoryApp("selectMany(db, taskTable)"))).toEqual([]);
+  });
+
+  test.each([
+    "insertOne(db, taskTable, {})",
+    "updateMany(db, taskTable, {}, {})",
+    "deleteMany(db, taskTable, {})",
+  ])("a factory-built table of an r.crud app stays write-protected: %s", (statement) => {
+    const violations = violationsOf(factoryApp(statement));
+    expect(violations).toHaveLength(1);
+    expect(violations.some(isCanary)).toBe(false);
+  });
+
   test("a write on a catalog table of an installed package is a finding, not the canary", () => {
     const project = writeThrough(
       memoryProject({

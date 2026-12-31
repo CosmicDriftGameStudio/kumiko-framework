@@ -105,6 +105,18 @@ describe("KumikoScreen: which screen may be shown", () => {
     expect(placeholder.textContent).toContain("clientFeatures");
   });
 
+  test("custom screen placeholder says which file and which key to add", () => {
+    mountTasks({
+      id: "board",
+      type: "custom",
+      renderer: { react: { __component: "TaskBoard" } },
+    });
+
+    const text = screen.getByTestId("kumiko-screen-custom-placeholder").textContent;
+    expect(text).toContain("src/features/tasks/web/index.ts");
+    expect(text).toContain("key board to components");
+  });
+
   test("custom screen registered with lazyScreen: loading banner until its code has arrived", async () => {
     const dashboard: ScreenDefinition = {
       id: "dashboard",

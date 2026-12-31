@@ -25,7 +25,7 @@ const homeFeature = defineFeature("home", (r) => {
   r.screen({
     id: "home",
     type: "custom",
-    renderer: { react: { __component: "admin-console-home" } },
+    renderer: { react: { __component: "home" } },
     dormant: true,
   });
   r.translations({

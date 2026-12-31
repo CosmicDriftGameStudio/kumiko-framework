@@ -19,7 +19,7 @@ createKumikoApp({
   clientFeatures: [
     localeDeClient(),
     emailPasswordClient(),
-    { name: "home", components: { "admin-console-home": HomeScreen } },
+    { name: "home", components: { home: HomeScreen } },
     adminShellClient(),
     tenantClient(),
     auditClient(),

@@ -250,6 +250,8 @@ function screenFormLayout(
                 screenFormWidth !== undefined
                   ? screenFormColumnWidthClassName[screenFormWidth]
                   : "max-w-[640px]",
+                // Not with a sidebar: the :has() selector would outrank its 50% split.
+                screenFormWidth === undefined && !hasSidebar && "has-[[data-wide-list]]:max-w-4xl",
                 hasSidebar && "xl:max-w-[50%]",
               )}
             >
