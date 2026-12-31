@@ -34,6 +34,8 @@ export type {
   HeadingProps,
   InputProps,
   KumikoScreenProps,
+  LazyBundle,
+  LazyTranslations,
   LiveEvent,
   LiveEventSubscriber,
   LiveEventsProviderProps,

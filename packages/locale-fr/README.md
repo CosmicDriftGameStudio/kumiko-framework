@@ -9,3 +9,5 @@ localeFr();
 
 // createKumikoApp({ clientFeatures: [localeFrClient(), ...] })
 ```
+
+Web apps can load the texts only when the language is active: use `localeFrOnDemandClient()` from `@cosmicdrift/kumiko-locale-fr/on-demand` instead of `localeFrClient()`. React Native stays on `/web`.

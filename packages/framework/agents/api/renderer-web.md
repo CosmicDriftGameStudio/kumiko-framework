@@ -342,6 +342,7 @@ type ClientFeatureDefinition = {
   providers?: ComponentType<{ children: ReactNode; }>[]; // Context providers wrapped around the complete renderer tree.
   gates?: ComponentType<{ children: ReactNode; }>[]; // Screen decorators placed between the provider stack and the shell or screen render.
   translations?: TranslationsByLocale; // Default translations supplied by the feature for its UI strings.
+  lazyTranslations?: LazyTranslations; // Like `translations`, but each language loads only once it is active (language packs).
   components?: Readonly<Record<string, ComponentType>>; // Custom screen components, mapped by screenId.
   columnRenderers?: Readonly<Record<string, ColumnRendererComponent>>; // Column renderer components, mapped by renderer name.
   extensionSectionComponents?: Readonly<Record<string, ExtensionSectionComponent>>; // Extension-section components, mapped by `__component` name.
@@ -488,7 +489,7 @@ type CreatePublicSurfaceOptions = {
   locale?: LocaleResolver;
   primitives?: Partial<PrimitivesRegistry>;
   dispatcher?: Dispatcher; // Dispatcher for handler calls (e.g. an anonymous deletion request).
-  clientFeatures?: ClientFeatureDefinition[]; // Feature client extensions — ONLY `providers` + `translations` are stacked.
+  clientFeatures?: ClientFeatureDefinition[]; // Feature client extensions — ONLY `providers` + `translations` / `lazyTranslations` are stacked.
   shell?: (props: { children: ReactNode; }) => ReactNode; // Page chrome around the matched content (apex/marketing layout).
   formality?: Formality; // Wording for every page of this surface.
 };
@@ -1160,6 +1161,11 @@ type LanguageSwitcherProps = {
   testId?: string;
   onSelect?: (code: string) => void; // Called after the resolver switched, e.g. to save the choice on the signed-in user.
 };
+type LazyBundle = {
+  translations: LazyTranslations;
+  after?: number; // How many `fallbackBundles` take priority over these texts.
+};
+type LazyTranslations = Readonly<Record<string, () => Promise<TranslationsByLocale>>>; // Texts loaded on demand, keyed by language without region (`"de"`); a loader returns every bundle of that language.
 type LiveEvent = {
   type: string;
   data: {
@@ -1184,6 +1190,7 @@ type LocaleOption = {
 type LocaleProviderProps = {
   resolver: LocaleResolver;
   fallbackBundles?: TranslationsByLocale[]; // Default bundles supplied by feature plugins.
+  lazyBundles?: LazyBundle[] | undefined; // Bundles fetched only for the active and the fallback language.
   fallbackLocale?: string; // Falls back to fallbackLocale when neither the current-locale nor the key lookup hits in a plugin bundle.
   children: ReactNode;
 };

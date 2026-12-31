@@ -25,9 +25,13 @@ import {
   type ReactNode,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
+  useReducer,
+  useRef,
   useSyncExternalStore,
 } from "react";
+import { rendererError } from "./dev-console.ts";
 import type { LocaleResolver } from "./headless/index.ts";
 
 /** Map of i18n key → TranslationValue. Strings may contain `{name}`
@@ -37,6 +41,16 @@ export type TranslationBundle = Readonly<Record<string, TranslationValue>>;
 
 /** Map from locale code (BCP-47, e.g. `"de"`, `"en-US"`) → bundle. */
 export type TranslationsByLocale = Readonly<Record<string, TranslationBundle>>;
+
+/** Texts loaded on demand, keyed by language without region (`"de"`); a loader returns every
+ *  bundle of that language. Keep loader identity stable: each loader runs once. */
+export type LazyTranslations = Readonly<Record<string, () => Promise<TranslationsByLocale>>>;
+
+export type LazyBundle = {
+  readonly translations: LazyTranslations;
+  /** How many `fallbackBundles` take priority over these texts. Default: none. */
+  readonly after?: number;
+};
 
 /** Key-first shape for `r.translations({ keys })` — each key maps locale → TranslationValue. */
 export type TranslationsByKey = Readonly<
@@ -104,6 +118,61 @@ const FormalityContext = createContext<Formality>("informal");
 // fallbackBundles.
 const EMPTY_FALLBACK_BUNDLES: readonly TranslationsByLocale[] = [];
 
+type TranslationsLoader = LazyTranslations[string];
+
+const loadedBundles = new WeakMap<TranslationsLoader, TranslationsByLocale>();
+const loadingBundles = new WeakMap<TranslationsLoader, Promise<void>>();
+const NO_LOADERS: readonly TranslationsLoader[] = [];
+
+function loadOnce(loader: TranslationsLoader): Promise<void> {
+  const loading =
+    loadingBundles.get(loader) ??
+    loader().then(
+      (bundles) => {
+        loadedBundles.set(loader, bundles);
+      },
+      (error: unknown) => {
+        rendererError("[kumiko] Loading translations failed", error);
+        // Not kept as loaded: the next switch to this language tries again.
+        loadingBundles.delete(loader);
+      },
+    );
+  loadingBundles.set(loader, loading);
+  return loading;
+}
+
+function pendingLoaders(
+  lazyBundles: readonly LazyBundle[] | undefined,
+  languages: readonly string[],
+): readonly TranslationsLoader[] {
+  if (lazyBundles === undefined) return NO_LOADERS;
+  return languages
+    .flatMap((wanted) => lazyBundles.flatMap((lazy) => lazy.translations[wanted] ?? []))
+    .filter((loader) => !loadedBundles.has(loader));
+}
+
+function languageOf(locale: string): string {
+  return locale.split("-")[0] ?? locale;
+}
+
+function insertLoadedBundles(
+  fallbackBundles: readonly TranslationsByLocale[],
+  lazyBundles: readonly LazyBundle[],
+): readonly TranslationsByLocale[] {
+  const loadedAt = (position: number): TranslationsByLocale[] =>
+    lazyBundles
+      .filter((lazy) => Math.min(lazy.after ?? 0, fallbackBundles.length) === position)
+      .flatMap((lazy) => Object.values(lazy.translations))
+      .flatMap((loader) => {
+        const loaded = loadedBundles.get(loader);
+        return loaded === undefined ? [] : [loaded];
+      });
+  return [
+    ...fallbackBundles.flatMap((bundle, position) => [...loadedAt(position), bundle]),
+    ...loadedAt(fallbackBundles.length),
+  ];
+}
+
 export type LocaleProviderProps = {
   readonly resolver: LocaleResolver;
   /** Default bundles supplied by feature plugins. Lookup order per key:
@@ -111,6 +180,9 @@ export type LocaleProviderProps = {
    *  Apps can thus override individual keys without swapping out whole
    *  feature bundles. */
   readonly fallbackBundles?: readonly TranslationsByLocale[];
+  /** Bundles fetched only for the active and the fallback language. Children first render once
+   *  those are there; a later language switch keeps them mounted while the texts arrive. */
+  readonly lazyBundles?: readonly LazyBundle[] | undefined;
   /** Falls back to fallbackLocale when neither the current-locale nor the
    *  key lookup hits in a plugin bundle. Default: `"en"`. */
   readonly fallbackLocale?: string;
@@ -120,9 +192,42 @@ export type LocaleProviderProps = {
 export function LocaleProvider({
   resolver,
   fallbackBundles = EMPTY_FALLBACK_BUNDLES,
+  lazyBundles,
   fallbackLocale = "en",
   children,
 }: LocaleProviderProps): ReactNode {
+  // Constant without lazyBundles, so a language switch does not re-render the provider then.
+  const getLanguage = () => (lazyBundles === undefined ? "" : languageOf(resolver.locale()));
+  const language = useSyncExternalStore(resolver.subscribe, getLanguage, getLanguage);
+  const fallbackLanguage = languageOf(fallbackLocale);
+  // Latched: once shown, the tree must never unmount again, or a language switch would drop form input.
+  const hasShownChildren = useRef(false);
+  const [, rerender] = useReducer((renders: number) => renders + 1, 0);
+  useEffect(() => {
+    const wanted = pendingLoaders(lazyBundles, [language, fallbackLanguage]);
+    if (wanted.length === 0) return;
+    let mounted = true;
+    void Promise.all(wanted.map(loadOnce)).then(() => {
+      // Also after a failed load: the fallback language beats an empty page.
+      hasShownChildren.current = true;
+      if (mounted) rerender();
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [lazyBundles, language, fallbackLanguage]);
+
+  const loadedCount = (lazyBundles ?? [])
+    .flatMap((lazy) => Object.values(lazy.translations))
+    .filter((loader) => loadedBundles.has(loader)).length;
+  const bundles = useMemo(
+    () =>
+      lazyBundles === undefined || loadedCount === 0
+        ? fallbackBundles
+        : insertLoadedBundles(fallbackBundles, lazyBundles),
+    [fallbackBundles, lazyBundles, loadedCount],
+  );
+
   // Without memoization every re-render of the provider (e.g. because an
   // ancestor component re-renders) builds a new context-value object —
   // every consumer of useTranslation()/useLocale() then sees a new `ctx`
@@ -130,9 +235,13 @@ export function LocaleProvider({
   // Consequence: `t` in a useEffect dependency array triggers an infinite
   // loop (see admin-shell Overview screens, prod incident).
   const value = useMemo(
-    () => ({ resolver, fallbackBundles, fallbackLocale }),
-    [resolver, fallbackBundles, fallbackLocale],
+    () => ({ resolver, fallbackBundles: bundles, fallbackLocale }),
+    [resolver, bundles, fallbackLocale],
   );
+  if (pendingLoaders(lazyBundles, [language, fallbackLanguage]).length === 0) {
+    hasShownChildren.current = true;
+  }
+  if (!hasShownChildren.current) return null;
   return <LocaleContext.Provider value={value}>{children}</LocaleContext.Provider>;
 }
 

@@ -9,3 +9,5 @@ localeEs();
 
 // createKumikoApp({ clientFeatures: [localeEsClient(), ...] })
 ```
+
+Web apps can load the texts only when the language is active: use `localeEsOnDemandClient()` from `@cosmicdrift/kumiko-locale-es/on-demand` instead of `localeEsClient()`. React Native stays on `/web`.

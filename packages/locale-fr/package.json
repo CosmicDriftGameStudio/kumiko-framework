@@ -25,6 +25,10 @@
     "./web": {
       "types": "./src/web.ts",
       "default": "./src/web.ts"
+    },
+    "./on-demand": {
+      "types": "./src/on-demand.ts",
+      "default": "./src/on-demand.ts"
     }
   },
   "dependencies": {

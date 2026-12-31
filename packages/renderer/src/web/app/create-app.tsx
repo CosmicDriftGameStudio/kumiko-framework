@@ -104,7 +104,11 @@ import { UpdateChecker } from "../version/update-checker.tsx";
 import { AppSchemaFetchBoot } from "./app-schema-boot.tsx";
 import { createBrowserLocaleResolver } from "./browser-locale.ts";
 import { createClientErrorReporter } from "./client-error-reporter.ts";
-import { type ClientFeatureDefinition, stackWrappers } from "./client-plugin.tsx";
+import {
+  type ClientFeatureDefinition,
+  featureTranslationBundles,
+  stackWrappers,
+} from "./client-plugin.tsx";
 import { WebDashboardBody } from "./dashboard-body.tsx";
 import { DocumentLangSync } from "./document-lang-sync.tsx";
 import { createDocumentVisibilityStore } from "./document-visibility.ts";
@@ -278,7 +282,7 @@ function KumikoAppRoot(props: KumikoAppRootProps): ReactNode {
   const [app, setApp] = useState<AppSchema | undefined>(props.initialApp);
 
   // Precedence in fallbackBundles (array order = priority, highest first):
-  //   1. clientFeatures.translations — app overrides always win, even
+  //   1. clientFeatures.translations / lazyTranslations — app overrides always win, even
   //      against the framework's own labels.
   //   2. schemaTranslations — server-authored r.translations, projected
   //      verbatim by buildAppSchema. Without this bundle, nav/
@@ -288,22 +292,18 @@ function KumikoAppRoot(props: KumikoAppRootProps): ReactNode {
   //   3. kumikoDefaultTranslations — framework defaults, the very last
   //      fallback.
   // biome-ignore lint/correctness/useExhaustiveDependencies: props.clientFeatures is stable for the app instance's lifetime (built once in createKumikoApp)
-  const { fallbackBundles, navMaps } = useMemo(() => {
+  const { fallbackBundles, lazyBundles, navMaps } = useMemo(() => {
     const schemaTranslations = translationsByLocaleFromKeys(
       ...(app?.features ?? EMPTY_FEATURES).flatMap((f) =>
         f.translations !== undefined ? [f.translations] : [],
       ),
     );
-    const bundles = [
-      ...props.clientFeatures.flatMap((f) =>
-        f.translations !== undefined ? [f.translations] : [],
-      ),
-      schemaTranslations,
-      kumikoDefaultTranslations,
-    ];
+    const featureTexts = featureTranslationBundles(props.clientFeatures);
+    const bundles = [...featureTexts.bundles, schemaTranslations, kumikoDefaultTranslations];
     const collections = app?.features.flatMap((f) => f.contentCollections ?? []);
     return {
       fallbackBundles: bundles,
+      lazyBundles: featureTexts.lazyBundles,
       navMaps: buildNavProviderMaps(props.clientFeatures, collections ?? EMPTY_COLLECTIONS),
     };
   }, [app]);
@@ -331,7 +331,11 @@ function KumikoAppRoot(props: KumikoAppRootProps): ReactNode {
 
   return (
     <TokensBoot>
-      <LocaleProvider resolver={props.localeResolver} fallbackBundles={fallbackBundles}>
+      <LocaleProvider
+        resolver={props.localeResolver}
+        fallbackBundles={fallbackBundles}
+        lazyBundles={lazyBundles}
+      >
         <DocumentLangSync resolver={props.localeResolver} />
         <PrimitivesProvider value={props.primitives}>
           <ScreenWidthProvider width={props.options.screenWidth}>

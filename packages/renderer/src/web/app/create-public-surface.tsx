@@ -15,7 +15,11 @@ import { createLiveDispatcher } from "../../live/index.ts";
 import { defaultPrimitives } from "../primitives/index.tsx";
 import { ToastProvider } from "../primitives/toast.tsx";
 import { createBrowserLocaleResolver } from "./browser-locale.ts";
-import { type ClientFeatureDefinition, stackWrappers } from "./client-plugin.tsx";
+import {
+  type ClientFeatureDefinition,
+  featureTranslationBundles,
+  stackWrappers,
+} from "./client-plugin.tsx";
 import { DocumentLangSync } from "./document-lang-sync.tsx";
 import { createDocumentVisibilityStore } from "./document-visibility.ts";
 
@@ -60,8 +64,8 @@ export type CreatePublicSurfaceOptions = {
    *  Auth screens don't need it (fetch via auth-client), but it's there for
    *  dispatching public flows. Default: createLiveDispatcher(). */
   readonly dispatcher?: Dispatcher;
-  /** Feature client extensions — ONLY `providers` + `translations` are
-   *  stacked. `gates` are deliberately ignored: an AuthGate would lock the
+  /** Feature client extensions — ONLY `providers` + `translations` /
+   *  `lazyTranslations` are stacked. `gates` are deliberately ignored: an AuthGate would lock the
    *  public surface behind login. */
   readonly clientFeatures?: readonly ClientFeatureDefinition[];
   /** Page chrome around the matched content (apex/marketing layout). */
@@ -92,10 +96,8 @@ export function createPublicSurface(options: CreatePublicSurfaceOptions): { read
 
   const clientFeatures = options.clientFeatures ?? [];
   const providers = clientFeatures.flatMap((f) => f.providers ?? []);
-  const fallbackBundles = [
-    ...clientFeatures.flatMap((f) => (f.translations !== undefined ? [f.translations] : [])),
-    kumikoDefaultTranslations,
-  ];
+  const { bundles, lazyBundles } = featureTranslationBundles(clientFeatures);
+  const fallbackBundles = [...bundles, kumikoDefaultTranslations];
 
   const pathname = typeof window !== "undefined" ? window.location.pathname : "";
   const matched = matchRoute(options, pathname);
@@ -103,7 +105,11 @@ export function createPublicSurface(options: CreatePublicSurfaceOptions): { read
   const content = Shell !== undefined ? <Shell>{matched}</Shell> : matched;
 
   const tree = (
-    <LocaleProvider resolver={localeResolver} fallbackBundles={fallbackBundles}>
+    <LocaleProvider
+      resolver={localeResolver}
+      fallbackBundles={fallbackBundles}
+      lazyBundles={lazyBundles}
+    >
       <FormalityProvider formality={options.formality ?? "informal"}>
         <DocumentLangSync resolver={localeResolver} />
         <PrimitivesProvider value={primitives}>

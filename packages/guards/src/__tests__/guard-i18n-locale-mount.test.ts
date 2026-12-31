@@ -88,6 +88,7 @@ describe("raw LocaleProvider", () => {
   test.each([
     provider("[{ de: bundle }, defaultTranslations]"),
     provider("[localeDeClient().translations, defaultTranslations]"),
+    "const x = <LocaleProvider resolver={r} fallbackBundles={[defaultTranslations]} lazyBundles={[{ translations: localeDeOnDemandClient().lazyTranslations }]}>{y}</LocaleProvider>;",
     `${german()}\n${provider("BUNDLES")}`,
     `${german(" as const")}\n${provider("BUNDLES")}`,
     // In active use for other constants, so it must keep resolving for bundle arrays too.
@@ -120,6 +121,7 @@ describe("mount call in one file", () => {
     // No mount marker at all is a legitimate opt-out.
     "export const x = <div>static</div>;",
     "createKumikoApp({ shell: X, clientFeatures: [localeDeClient(), other()] });",
+    "createKumikoApp({ shell: X, clientFeatures: [localeDeOnDemandClient()] });",
     "createKumikoApp({ shell: X, clientFeatures: [...localeDeClient(), other()] });",
     "createKumikoApp({ shell: X, clientFeatures: [localeDeClient()] } satisfies AppOptions);",
     `${GERMAN}\ncreateKumikoApp(GERMAN);`,
