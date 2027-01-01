@@ -37,7 +37,11 @@ export function createJoinLinkQuery(secret: string) {
       const tenantId = query.user.tenantId;
       const db = ownDb(ctx, query.user);
       const link = await ownLink(db, tenantId);
-      const rows = await db.selectMany<JoinRequestRow>(joinRequestsTable, { tenantId });
+      const rows = await db.selectMany<JoinRequestRow>(
+        joinRequestsTable,
+        { tenantId },
+        { orderBy: { col: "insertedAt", direction: "asc" } },
+      );
       const requests = await Promise.all(
         rows.map(async (row) => ({
           id: row.id,
@@ -49,7 +53,7 @@ export function createJoinLinkQuery(secret: string) {
       const data: JoinLinkData = {
         link: link ? { token: joinLinkToken(link, secret), role: link.role } : null,
         roles: joinRoles(query.user.roles, ctx),
-        requests: requests.sort((a, b) => a.requestedAt.localeCompare(b.requestedAt)),
+        requests,
       };
       return data;
     },
