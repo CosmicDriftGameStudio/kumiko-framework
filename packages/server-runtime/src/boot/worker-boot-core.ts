@@ -200,6 +200,9 @@ async function bootWorkerConnections(
     ...(profile.authOptions && { authOptions: profile.authOptions }),
     ...(options.listDefaults && { listDefaults: options.listDefaults }),
     ...(options.memberRowActions && { memberRowActions: options.memberRowActions }),
+    ...(options.additionalMemberDirectoryRoles && {
+      additionalMemberDirectoryRoles: options.additionalMemberDirectoryRoles,
+    }),
   });
   const bootCrypto = resolveBootCrypto(envSource, options.masterKey);
   validateBootAndWarnTz(features, {

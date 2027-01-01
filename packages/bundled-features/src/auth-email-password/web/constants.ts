@@ -44,6 +44,12 @@ export const AuthHandlers = {
   // System-only variant (access.system) that may carry global roles — see
   // invite-create.write.ts. Dispatched in-process by runBootstrap.
   systemInviteCreate: "auth-email-password:write:system-invite-create",
+  // Open invite link (createAuthJoinLinkFeature): one anonymous request, the rest for administrators.
+  joinRequest: "auth-join-link:write:join-request",
+  joinLinkCreate: "auth-join-link:write:join-link-create",
+  joinLinkDisable: "auth-join-link:write:join-link-disable",
+  joinRequestAdmit: "auth-join-link:write:join-request-admit",
+  joinRequestDecline: "auth-join-link:write:join-request-decline",
   inviteAccept: "auth-email-password:write:invite-accept",
   inviteAcceptWithLogin: "auth-email-password:write:invite-accept-with-login",
   inviteSignupComplete: "auth-email-password:write:invite-signup-complete",
@@ -57,6 +63,11 @@ export const AuthHandlers = {
   requestLoginLink: "auth-email-password:write:request-login-link",
 } as const;
 
+export const AUTH_JOIN_LINK_FEATURE = "auth-join-link" as const;
+
+// Component name of the open-invite-link panel on the tenant member screen.
+export const JOIN_LINK_PANEL_COMPONENT = "AuthJoinLinkPanel";
+
 // Method name under which the login link is exchanged for a session at POST /api/auth/session-exchange.
 export const LOGIN_LINK_SESSION_EXCHANGE_METHOD = "login-link";
 
@@ -68,6 +79,8 @@ export const AuthQueries = {
   // Anonymous, read-only invite lookup for the invite-acceptance page —
   // see invite-info.query.ts. Does not consume the token.
   inviteInfo: "auth-email-password:query:invite-info",
+  joinInfo: "auth-join-link:query:join-info",
+  joinLink: "auth-join-link:query:join-link",
   // Anonymous, read-only description of a sign-in link for its page; does not consume the token.
   loginLinkInfo: "auth-email-password:query:login-link-info",
   signupLinkInfo: "auth-email-password:query:signup-link-info",
@@ -120,6 +133,9 @@ export const AuthErrors = {
   inviteAlreadyMember: "invite_already_member",
   // System invite (waitlist) refuses to reset an invitation the invitee already accepted.
   inviteAlreadyAccepted: "invite_already_accepted",
+  invalidJoinLink: "invalid_join_link",
+  joinLinkAdminRole: "join_link_admin_role",
+  joinRequestsFull: "join_requests_full",
   // Account-lockout: login refuses with this code when the user's streak of
   // failed attempts has crossed the configured threshold. The error detail
   // carries `retryAfterSeconds` so the UI can show a countdown. Returning a

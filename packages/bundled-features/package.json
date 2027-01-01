@@ -117,6 +117,7 @@
     "./user/testing": "./src/user/testing.ts",
     "./user-profile": "./src/user-profile/index.ts",
     "./user-profile/web": "./src/user-profile/web/index.ts",
+    "./auth-join-link": "./src/auth-join-link/index.ts",
     "./auth-email-password": "./src/auth-email-password/index.ts",
     "./auth-email-password/constants": "./src/auth-email-password/web/constants.ts",
     "./auth-email-password/return-path": "./src/auth-email-password/web/return-path.ts",
@@ -636,6 +637,10 @@
       "./user-profile/web": {
         "types": "./dist/user-profile/web/index.d.ts",
         "default": "./dist/user-profile/web/index.js"
+      },
+      "./auth-join-link": {
+        "types": "./dist/auth-join-link/index.d.ts",
+        "default": "./dist/auth-join-link/index.js"
       },
       "./auth-email-password": {
         "types": "./dist/auth-email-password/index.d.ts",

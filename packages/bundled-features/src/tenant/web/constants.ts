@@ -5,6 +5,8 @@
 export const TENANT_FEATURE = "tenant" as const;
 
 export const MEMBERS_SCREEN_ID = "members" as const;
+// The member list inside the team screen when the open invite link is on.
+export const MEMBER_LIST_SCREEN_ID = "member-list" as const;
 
 export const INVITE_CREATE_SCREEN_ID = "invite-create" as const;
 

@@ -17,6 +17,7 @@ import { type ReactNode, useState } from "react";
 import {
   AuthHandlers,
   isPasswordlessApp,
+  offersLoginCode,
   WithLoginOptions,
 } from "../../auth-email-password/web/index.ts";
 import { failureStatus, type SectionStatus, StatusBanner } from "../../shared/web/index.ts";
@@ -30,9 +31,9 @@ import { UserProfileHandlers } from "./constants.ts";
 // into a native GET navigation instead of a write dispatch (same failure
 // mode write-form-section.tsx documents and avoids the same way — a plain
 // button click, not a second <form>).
-function ChangePasswordForm(): ReactNode {
+function ChangePasswordForm({ setLaterHint }: { readonly setLaterHint: boolean }): ReactNode {
   const t = useTranslation();
-  const { Field, Input, Button } = usePrimitives();
+  const { Field, Input, Button, Text } = usePrimitives();
   const dispatcher = useDispatcher();
   const [oldPassword, setOldPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -58,6 +59,7 @@ function ChangePasswordForm(): ReactNode {
   const submitting = status.kind === "submitting";
   return (
     <div data-testid="profile-password" className="flex flex-col gap-4">
+      {setLaterHint && <Text variant="small">{t("profile.password.none")}</Text>}
       <Field id="profile-old-password" label={t("profile.password.old")} required>
         <Input
           kind="password"
@@ -112,7 +114,10 @@ export function ChangePasswordSection({
         isPasswordlessApp(options) ? (
           <EmptySection reportEmpty={reportEmpty} />
         ) : (
-          <ChangePasswordForm />
+          // Invited without a password: this form needs the old one, the reset mail does not.
+          <ChangePasswordForm
+            setLaterHint={offersLoginCode(options) && options?.passwordReset === true}
+          />
         )
       }
     </WithLoginOptions>

@@ -316,3 +316,20 @@ describe("what the server knows about the invitation", () => {
     expect(screen.getByLabelText(PASSWORD).getAttribute("type")).toBe("password");
   });
 });
+
+describe("an app that offers the code next to the password", () => {
+  test("does not ask a new person to choose a password", async () => {
+    renderWithProviders(<InviteAcceptScreen token="tok-123" />, {
+      session: signedOutSession(),
+      dispatcher: createMockDispatcher({
+        query: async () => ({ isSuccess: true, data: { loginMethods: ["password", "code"] } }),
+      }),
+    });
+
+    await screen.findByRole("button", { name: NEW_HERE });
+    clickButton(NEW_HERE);
+
+    expect(screen.queryByLabelText(NEW_PASSWORD)).toBeNull();
+    screen.getByRole("button", { name: "Accept invitation" });
+  });
+});

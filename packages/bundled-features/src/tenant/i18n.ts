@@ -6,6 +6,8 @@ export const TENANT_I18N: Readonly<Record<string, LocalizedString>> = {
   "screen:tenant-list.title": { en: "Tenants" },
   "screen:tenant-edit.title": { en: "Edit tenant" },
   "screen:members.title": { en: "Team" },
+  "screen:member-list.title": { en: "Members" },
+  "tenant.members.joinLink.webOnly": { en: "Manage the invite link in the web app." },
   "screen:invite-create.title": { en: "New invitation" },
   "screen:invite-platform-admin.title": { en: "Invite platform admin" },
   "screen:member-roles-edit.title": { en: "Edit roles" },

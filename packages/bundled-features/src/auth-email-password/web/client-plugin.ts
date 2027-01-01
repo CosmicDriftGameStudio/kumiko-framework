@@ -3,7 +3,11 @@
 // session context, AuthGate, and default UI translations (de/en). All of
 // these can be overridden: the login screen and strings per locale and key.
 
-import type { ClientActionHandler, TranslationsByLocale } from "@cosmicdrift/kumiko-renderer";
+import type {
+  ClientActionHandler,
+  ExtensionSectionComponent,
+  TranslationsByLocale,
+} from "@cosmicdrift/kumiko-renderer";
 import type { ComponentType, ReactNode } from "react";
 import { type AuthShellRenderer, makeAuthShellProvider } from "./auth-form-primitives.tsx";
 import {
@@ -13,11 +17,13 @@ import {
   makeSessionAuthGate,
 } from "./auth-gate.tsx";
 import { emailPasswordClientActions } from "./client-actions.ts";
+import { JOIN_LINK_PANEL_COMPONENT } from "./constants.ts";
 import {
   type DefaultAuthPagesOptions,
   makeDefaultAuthPagesGate,
 } from "./default-auth-pages-gate.tsx";
 import { defaultTranslations, mergeTranslations } from "./i18n.ts";
+import { makeJoinLinkPanel } from "./join-link-panel.tsx";
 import type { LoginScreenProps } from "./login-screen.tsx";
 import { WelcomeToastProvider } from "./welcome-toast.tsx";
 
@@ -68,6 +74,7 @@ export type EmailPasswordClientFeature = {
   readonly gates: readonly ComponentType<{ children: ReactNode }>[];
   readonly translations: TranslationsByLocale;
   readonly clientActions: Readonly<Record<string, ClientActionHandler>>;
+  readonly extensionSectionComponents: Readonly<Record<string, ExtensionSectionComponent>>;
 };
 
 export function emailPasswordClient(
@@ -95,5 +102,10 @@ export function emailPasswordClient(
     ],
     translations,
     clientActions: emailPasswordClientActions,
+    extensionSectionComponents: {
+      [JOIN_LINK_PANEL_COMPONENT]: makeJoinLinkPanel(
+        options.defaultAuthPages === false ? undefined : options.defaultAuthPages?.paths?.join,
+      ),
+    },
   };
 }

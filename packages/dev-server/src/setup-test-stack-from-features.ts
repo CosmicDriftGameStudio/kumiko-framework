@@ -26,6 +26,7 @@ export type SetupTestStackFromFeaturesOptions = Omit<TestStackOptions, "features
   readonly authOptions?: ComposeFeaturesOptions["authOptions"];
   readonly listDefaults?: ComposeFeaturesOptions["listDefaults"];
   readonly memberRowActions?: ComposeFeaturesOptions["memberRowActions"];
+  readonly additionalMemberDirectoryRoles?: ComposeFeaturesOptions["additionalMemberDirectoryRoles"];
   readonly presets?: readonly TestStackPreset[];
 };
 
@@ -79,6 +80,7 @@ export async function setupTestStackFromFeatures(
     authOptions,
     listDefaults,
     memberRowActions,
+    additionalMemberDirectoryRoles,
     presets = [],
     ...stackOptions
   } = options;
@@ -87,6 +89,7 @@ export async function setupTestStackFromFeatures(
     authOptions,
     ...(listDefaults && { listDefaults }),
     ...(memberRowActions && { memberRowActions }),
+    ...(additionalMemberDirectoryRoles && { additionalMemberDirectoryRoles }),
   });
   const extraContext = mergeExtraContext(stackOptions.extraContext, presets);
 

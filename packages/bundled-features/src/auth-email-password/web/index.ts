@@ -81,7 +81,7 @@ export { failureFromErrorField } from "./login-failure.ts";
 export type { LoginLinkScreenProps } from "./login-link-screen.tsx";
 export { LoginLinkScreen } from "./login-link-screen.tsx";
 export type { LoginOptions } from "./login-options.tsx";
-export { isPasswordlessApp, WithLoginOptions } from "./login-options.tsx";
+export { isPasswordlessApp, offersLoginCode, WithLoginOptions } from "./login-options.tsx";
 export type { AuthLegalLink, LoginScreenProps } from "./login-screen.tsx";
 export { LoginScreen } from "./login-screen.tsx";
 export type { PasskeyLoginCapability, PasskeyLoginResult } from "./passkey-login-capability.tsx";

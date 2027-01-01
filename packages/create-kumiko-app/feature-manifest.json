@@ -1,6 +1,6 @@
 {
   "source": "samples/apps/use-all-bundled APP_FEATURES (composeFeatures includeBundled + signup)",
-  "featureCount": 134,
+  "featureCount": 135,
   "features": [
     {
       "name": "account-security",
@@ -1467,6 +1467,35 @@
         "category": "identity",
         "recommended": false
       }
+    },
+    {
+      "name": "auth-join-link",
+      "description": "One open invite link per company: whoever opens it asks to join with a name and an email address, and an administrator lets them in, which issues an ordinary invitation. Mount it together with the `invite` option of `auth-email-password`, and for the panel on the team screen set `joinLink` on the tenant feature if the app mounts that itself.",
+      "toggleableDefault": null,
+      "requires": [
+        "auth-email-password",
+        "tenant"
+      ],
+      "optionalRequires": [],
+      "configReads": [],
+      "exposesApis": [],
+      "usesApis": [],
+      "extensionsUsed": [
+        {
+          "extensionName": "userData",
+          "entityName": "join-request"
+        }
+      ],
+      "configKeys": [],
+      "secrets": [],
+      "writeHandlers": [
+        "auth-join-link:write:join-link-create",
+        "auth-join-link:write:join-link-disable",
+        "auth-join-link:write:join-request",
+        "auth-join-link:write:join-request-admit",
+        "auth-join-link:write:join-request-decline"
+      ],
+      "screenTypes": []
     },
     {
       "name": "auth-mfa",
@@ -5838,6 +5867,7 @@
       ],
       "screenTypes": [
         "actionForm",
+        "dashboard",
         "entityEdit",
         "entityList",
         "projectionList"
@@ -5966,6 +5996,14 @@
         {
           "extensionName": "tenantData",
           "entityName": "notification-policy"
+        },
+        {
+          "extensionName": "tenantData",
+          "entityName": "join-link"
+        },
+        {
+          "extensionName": "tenantData",
+          "entityName": "join-request"
         },
         {
           "extensionName": "tenantData",

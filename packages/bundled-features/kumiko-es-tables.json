@@ -8,6 +8,14 @@
     "export": "externalIdentityTable"
   },
   {
+    "module": "auth-join-link/join-link",
+    "export": "joinLinksTable"
+  },
+  {
+    "module": "auth-join-link/join-link",
+    "export": "joinRequestsTable"
+  },
+  {
     "module": "auth-mfa/schema/user-mfa",
     "export": "userMfaTable"
   },

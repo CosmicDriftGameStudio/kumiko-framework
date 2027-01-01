@@ -8,6 +8,7 @@ import { createTenantFeature } from "../feature.ts";
 import { TENANT_I18N } from "../i18n.ts";
 import {
   INVITE_CREATE_SCREEN_ID,
+  MEMBER_LIST_SCREEN_ID,
   MEMBER_ROLES_EDIT_SCREEN_ID,
   MEMBERS_SCREEN_ID,
   OWNER_INVITE_ROLE_OPTIONS,
@@ -20,6 +21,18 @@ describe("tenant members screen + handler access alignment", () => {
 
   test("boot-validates with members screen registered (inviteScreen off by default)", () => {
     expect(() => validateBoot(features)).not.toThrow();
+  });
+
+  test("with joinLink, /members is the link panel above the same list and boot-validates", () => {
+    const joined = [createConfigFeature(), createTenantFeature({ joinLink: true })];
+    expect(() => validateBoot(joined)).not.toThrow();
+
+    const tenant = createTenantFeature({ joinLink: true });
+    const screen = tenant.screens[MEMBERS_SCREEN_ID];
+    if (screen?.type !== "dashboard") throw new Error("expected a dashboard");
+    expect(screen.panels.map((panel) => panel.kind)).toEqual(["custom", "screen"]);
+    expect(screen.access).toEqual({ roles: access.admin });
+    expect(tenant.screens[MEMBER_LIST_SCREEN_ID]?.type).toBe("projectionList");
   });
 
   // fw-2223 regression: an actionForm screen bound to an OPTIONAL

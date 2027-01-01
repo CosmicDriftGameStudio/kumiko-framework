@@ -24,7 +24,7 @@ import { createWrite } from "./handlers/create.write.ts";
 import { invitationsQuery } from "./handlers/invitations.query.ts";
 import { listQuery } from "./handlers/list.query.ts";
 import { meQuery } from "./handlers/me.query.ts";
-import { memberDirectoryQuery } from "./handlers/member-directory.query.ts";
+import { createMemberDirectoryQuery } from "./handlers/member-directory.query.ts";
 import { memberRoleAvailabilityQuery } from "./handlers/member-role-availability.query.ts";
 import { membersQuery } from "./handlers/members.query.ts";
 import { membershipsQuery } from "./handlers/memberships.query.ts";
@@ -46,9 +46,11 @@ import {
   createInvitePlatformAdminScreen,
   createMemberRolesEditScreen,
   createMembersScreen,
+  createMembersWithJoinLinkScreens,
   tenantEditScreen,
   tenantListScreen,
 } from "./screens.ts";
+import { DEFAULT_INVITE_ROLE_OPTIONS } from "./web/constants.ts";
 
 export { tenantEntity, tenantTable } from "./schema/tenant.ts";
 
@@ -61,6 +63,13 @@ export type TenantFeatureOptions = {
    *  handler lookup fails). Off by default: `tenant` cannot see whether an
    *  app configured that optional auth-email-password flow. */
   readonly inviteScreen?: boolean;
+  /** Puts the open invite link and its waiting requests above the /members list. Set it together
+   *  with createAuthJoinLinkFeature, which owns the handlers behind the panel. */
+  readonly joinLink?: boolean;
+  /** Roles besides the administrators that may resolve their own tenant's members to id and
+   *  display name, so `user:user` columns and pickers work for them. Each must be a role the app
+   *  uses elsewhere. */
+  readonly additionalMemberDirectoryRoles?: readonly string[];
   /** Extra row actions appended to the /members menu. Their handlers must exist in the
    *  app (boot rejects unknown handlers); apps that mount user-data-rights opt in
    *  with user-data-rights' DATA_RIGHTS_MEMBER_ROW_ACTIONS. */
@@ -86,6 +95,7 @@ export function collectAssignableAppRoles(
 
 export function createTenantFeature(options?: TenantFeatureOptions): FeatureDefinition {
   const protectedTenantIds = options?.protectedTenantIds ?? [];
+  const directoryRoles = options?.additionalMemberDirectoryRoles ?? [];
   return defineFeature("tenant", (r) => {
     r.describe(
       "Registers the three core multi-tenancy entities \u2014 `tenant`, `tenant-membership`, and `tenant-invitation` (DB tables `read_tenants`, `read_tenant_memberships`, and `read_tenant_invitations`) \u2014 along with write handlers for create/update/disable/enable/addMember/removeMember/updateMemberRoles and the matching queries. It also declares a set of per-tenant config keys (companyName, timezone, locale, SMTP credentials) and system-only keys (priceModel, maxUsers) via `r.config({ keys: { ... } })`. Use this feature in every multi-tenant app; membership resolution and invitation flows depend on it, and `auth-email-password` requires it.",
@@ -105,6 +115,29 @@ export function createTenantFeature(options?: TenantFeatureOptions): FeatureDefi
         if (options?.assignableAppRoles?.get(role) === assignableFrom) continue;
         throw bootRuleError(TENANT_BOOT_RULES.assignableRoleMissingFromScreens, {
           message: `[tenant] assignable app role "${role}" (assignableFrom "${assignableFrom}") is declared but missing from the tenant screens' options; pass assignableAppRoles: collectAssignableAppRoles(appFeatures) to createTenantFeature.`,
+        });
+      }
+    });
+    // The handler's own access list would make any typo a "known" role, so the others have to name it.
+    r.bootCheck(({ features }) => {
+      const used = new Set<string>([
+        ...DEFAULT_INVITE_ROLE_OPTIONS,
+        ...collectAssignableAppRoles(features).keys(),
+        ...features.flatMap((feature) =>
+          [
+            ...Object.entries(feature.writeHandlers),
+            ...Object.entries(feature.queryHandlers),
+          ].flatMap(([name, handler]) =>
+            name !== "memberDirectory" && handler.access && "roles" in handler.access
+              ? handler.access.roles
+              : [],
+          ),
+        ),
+      ]);
+      for (const role of directoryRoles) {
+        if (role !== "anonymous" && role !== "all" && used.has(role)) continue;
+        throw bootRuleError(TENANT_BOOT_RULES.unusableMemberDirectoryRole, {
+          message: `[tenant] additionalMemberDirectoryRoles names "${role}", which is anonymous or a role no handler of this app grants.`,
         });
       }
     });
@@ -192,7 +225,7 @@ export function createTenantFeature(options?: TenantFeatureOptions): FeatureDefi
       list: r.queryHandler(listQuery),
       memberships: r.queryHandler(membershipsQuery),
       members: r.queryHandler(membersQuery),
-      memberDirectory: r.queryHandler(memberDirectoryQuery),
+      memberDirectory: r.queryHandler(createMemberDirectoryQuery(directoryRoles)),
       tenantDirectory: r.queryHandler(tenantDirectoryQuery),
       activeTenantIds: r.queryHandler(activeTenantIdsQuery),
       resolveUserIds: r.queryHandler(resolveUserIdsQuery),
@@ -227,7 +260,9 @@ export function createTenantFeature(options?: TenantFeatureOptions): FeatureDefi
     // Tenant-admin team UI: one list (active members + pending invitations,
     // §2.6), invite via a drawer-hosted actionForm, role-edit via
     // actionForm. Screen access matches handler access.admin.
-    r.screen(createMembersScreen(options));
+    const members = createMembersScreen(options);
+    const memberScreens = options?.joinLink ? createMembersWithJoinLinkScreens(members) : [members];
+    for (const screen of memberScreens) r.screen(screen);
     r.screen(createMemberRolesEditScreen(options?.assignableAppRoles));
     if (options?.inviteScreen) {
       r.screen(createInviteCreateScreen(options.assignableAppRoles));

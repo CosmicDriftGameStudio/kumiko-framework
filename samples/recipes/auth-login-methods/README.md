@@ -2,6 +2,7 @@
 
 <!-- show: src/login-methods.ts#methods -->
 <!-- show: src/login-methods.ts#passkey -->
+<!-- show: src/join-link.ts#join-link -->
 
 **I want to choose how users sign in: a passwordless code by mail, a passkey, or both, and reuse the code building block for my own confirmation flow.**
 
@@ -80,6 +81,10 @@ const { url } = await dispatch.write(AuthHandlers.issueLoginLink, { userId }, sy
 - A mailed link only works for the address it went to; if the account's address changes, it is dead. Revoking the account's credentials (password reset, claim) kills every open link, issued or mailed.
 - Mail scanners that open links before the user can use the link up; the user then asks for a new one on the same page.
 
+## One invite link for a group
+
+`src/join-link.ts` mounts `createAuthJoinLinkFeature({ hmacSecret })` next to the `invite` option. Also set `createTenantFeature({ joinLink: true })` and configure `anonymousAccess`. An administrator creates the link on the team screen, people ask through it with name and email, and "let in" mails each of them an ordinary invitation. With `"code"` next to `"password"` they accept it without choosing a password.
+
 ## Your own code flow
 
 `src/feature.ts` defines the feature `sensitive-action`. `request-confirmation` issues a code for the signed-in user with `createEmailLoginCodeStore({ purpose })` and hands it to a `deliverCode` callback (your mail, SMS or push). `confirm` verifies `requestId` + `code`. The store returns the `subject` it issued the code for, so the handler checks that it is the caller. A code works once, expires after 10 minutes and is burned after 5 wrong attempts. The store keeps only a hash in Redis.
@@ -88,4 +93,5 @@ const { url } = await dispatch.write(AuthHandlers.issueLoginLink, { userId }, sy
 
 - **Code login:** request a code, read it from the in-memory mail transport, sign in and get a session cookie; a wrong code is rejected; the password route is absent.
 - **Passkey:** a passwordless account confirms adding one with a code mailed to its confirmed address, registers with a software authenticator, then signs in with the assertion.
+- **Join link:** an administrator creates the link, a person without an account asks through it, is let in and gets the invitation mail.
 - **Own flow:** the code confirms once, and not for another user.

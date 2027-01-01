@@ -1,0 +1,4 @@
+{
+  "version": 1,
+  "tables": ["read_join_links", "read_join_requests"]
+}

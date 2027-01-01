@@ -45,6 +45,7 @@ import { createAdminShellFeature } from "@cosmicdrift/kumiko-bundled-features/ad
 import { createAgentToolsFeature } from "@cosmicdrift/kumiko-bundled-features/agent-tools";
 import { createAuthExternalIdentityFeature } from "@cosmicdrift/kumiko-bundled-features/auth-external-identity";
 import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation";
+import { createAuthJoinLinkFeature } from "@cosmicdrift/kumiko-bundled-features/auth-join-link";
 import {
   createAuthMfaFeature,
   mfaVerifierFromFeature,
@@ -233,6 +234,7 @@ export function createTagsRefusedToMuted(parents: readonly string[]) {
 
 export const APP_FEATURES = [
   localeDe(),
+  createAuthJoinLinkFeature({ hmacSecret: SMOKE_HMAC_SECRET }),
   // foundations not in the auto-mounted bundled-set
   createSecretsFeature(),
   ...composeSecurityStack(),

@@ -1,4 +1,7 @@
-import { AuthHandlers } from "@cosmicdrift/kumiko-bundled-features/auth-email-password/constants";
+import {
+  AuthHandlers,
+  JOIN_LINK_PANEL_COMPONENT,
+} from "@cosmicdrift/kumiko-bundled-features/auth-email-password/constants";
 import {
   type AssignableAppRoles,
   access,
@@ -16,6 +19,7 @@ import {
   DEFAULT_INVITE_ROLE_OPTIONS,
   INVITE_CREATE_SCREEN_ID,
   INVITE_PLATFORM_ADMIN_SCREEN_ID,
+  MEMBER_LIST_SCREEN_ID,
   MEMBER_ROLES_EDIT_SCREEN_ID,
   MEMBERS_SCREEN_ID,
   TenantHandlers,
@@ -213,6 +217,31 @@ export function createMembersScreen(options?: {
     }),
     access: { roles: access.admin },
   } satisfies ScreenDefinition;
+}
+
+// With the open invite link, /members is the link panel above the same list.
+export function createMembersWithJoinLinkScreens(members: ScreenDefinition): ScreenDefinition[] {
+  return [
+    { ...members, id: MEMBER_LIST_SCREEN_ID },
+    {
+      id: MEMBERS_SCREEN_ID,
+      type: "dashboard",
+      showTitle: true,
+      showUpdatedAt: false,
+      panels: [
+        {
+          kind: "custom",
+          id: "join-link",
+          component: {
+            react: { __component: JOIN_LINK_PANEL_COMPONENT },
+            native: { hint: "tenant.members.joinLink.webOnly" },
+          },
+        },
+        { kind: "screen", id: "list", screen: MEMBER_LIST_SCREEN_ID, chromeless: true },
+      ],
+      access: { roles: access.admin },
+    },
+  ];
 }
 
 // Drawer target for membersScreen's "invite" toolbar action — kind:"drawer"

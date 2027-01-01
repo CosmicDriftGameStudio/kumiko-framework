@@ -459,6 +459,8 @@ export type AppRuntimeOptions = {
   readonly listDefaults?: ListDefaultsOptions;
   /** Extra row actions of the /members screen when tenant is auto-mounted, see ComposeFeaturesOptions.memberRowActions. */
   readonly memberRowActions?: readonly RowAction[];
+  /** See TenantFeatureOptions.additionalMemberDirectoryRoles. */
+  readonly additionalMemberDirectoryRoles?: readonly string[];
   /** Row level security mode of every connection; pass `appConfig.rowLevelSecurity`. Default "on". runDevApp applies it to the dev stack too, so tenant-isolation bugs show up in development. */
   readonly rowLevelSecurity?: RowLevelSecurityMode;
   /** Per-request head-metadata resolver (Open-Graph/title/description) for

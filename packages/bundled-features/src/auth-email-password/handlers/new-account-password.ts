@@ -7,7 +7,7 @@ export const optionalNewPasswordSchema = passwordSchema.optional();
 
 export type NewAccountPasswordMode = { readonly passwordless?: boolean };
 
-// A passwordless app ignores a supplied password so no account ever gets a hash by accident.
+// A passwordless creation ignores a supplied password so no account ever gets a hash by accident.
 export function newAccountPassword(
   mode: NewAccountPasswordMode,
   supplied: string | undefined,

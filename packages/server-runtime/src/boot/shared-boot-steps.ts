@@ -71,6 +71,7 @@ export function composeAppFeatures(
   effectiveAuth: AuthOptionsCarrier | undefined,
   listDefaults?: ListDefaultsOptions,
   memberRowActions?: readonly RowAction[],
+  additionalMemberDirectoryRoles?: readonly string[],
 ): readonly FeatureDefinition[] {
   const composeAuthOptions = buildComposeAuthOptions(effectiveAuth);
   return composeFeatures([...appFeatures, ...bootFeatures], {
@@ -78,6 +79,7 @@ export function composeAppFeatures(
     ...(composeAuthOptions && { authOptions: composeAuthOptions }),
     ...(listDefaults && { listDefaults }),
     ...(memberRowActions && { memberRowActions }),
+    ...(additionalMemberDirectoryRoles && { additionalMemberDirectoryRoles }),
   });
 }
 
