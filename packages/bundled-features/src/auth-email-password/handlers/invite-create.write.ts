@@ -18,11 +18,12 @@
 // enumeration.
 
 import { generateToken } from "@cosmicdrift/kumiko-framework/api";
-import { createEventStoreExecutor } from "@cosmicdrift/kumiko-framework/db";
+import { createEventStoreExecutor, type TenantDb } from "@cosmicdrift/kumiko-framework/db";
 import {
   access,
   assignableAppRolesOf,
   defineWriteHandler,
+  type FeatureDefinition,
   type HandlerContext,
   type Registry,
   type SessionUser,
@@ -96,6 +97,8 @@ const InviteCreateSchema = z.object({
   email: z.email(),
   role: z.string().min(1).max(50),
   globalRoles: GlobalRolesSchema,
+  // Becomes the display name of an account the invitee creates; an existing account keeps its own.
+  name: z.string().trim().min(1).max(120).optional(),
 });
 
 export type InviteCreateData = {
@@ -132,6 +135,30 @@ export type InviteCreateOptions = {
   readonly additionalAssignableRoles?: readonly string[];
 };
 
+export type InviteRolePolicy = Pick<
+  InviteCreateOptions,
+  "canAssignRole" | "additionalAssignableRoles"
+>;
+
+function isInviteRolePolicy(value: unknown): value is InviteRolePolicy {
+  if (!isPlainObject(value)) return false;
+  const { canAssignRole, additionalAssignableRoles } = value;
+  return (
+    (canAssignRole === undefined || typeof canAssignRole === "function") &&
+    (additionalAssignableRoles === undefined || Array.isArray(additionalAssignableRoles))
+  );
+}
+
+/** The role rules of the mounted `invite` option; undefined when the app has no invitations. */
+export function inviteRolePolicyOf(
+  auth: FeatureDefinition | undefined,
+): InviteRolePolicy | undefined {
+  const exports = auth?.exports;
+  if (!isPlainObject(exports)) return undefined;
+  const policy = exports["inviteRolePolicy"];
+  return isInviteRolePolicy(policy) ? policy : undefined;
+}
+
 const executor = createEventStoreExecutor(tenantInvitationsTable, tenantInvitationEntity, {
   entityName: "tenant-invitation",
 });
@@ -148,10 +175,11 @@ type InviteIssueRequest = {
   readonly role: string;
   readonly globalRoles: readonly GlobalRole[];
   readonly locale?: string | undefined;
+  readonly name?: string | undefined;
 };
 
-function checkAssignableInviteRole(
-  opts: InviteCreateOptions,
+export function checkAssignableInviteRole(
+  opts: InviteRolePolicy,
   inviterRoles: readonly string[],
   role: string,
   ctx: HandlerContext,
@@ -192,17 +220,17 @@ function globalRolesRequireSystemAdmin(): WriteFailure {
 }
 
 // 0 = the invitee has no membership in the tenant yet (or no account at all).
-async function currentMembershipVersion(
-  ctx: HandlerContext,
+export async function currentMembershipVersion(
+  db: TenantDb,
   tenantId: string,
   email: string,
 ): Promise<number> {
-  const user = await ctx.db.global(userTable).fetchOne<{ readonly id: string }>({
+  const user = await db.global(userTable).fetchOne<{ readonly id: string }>({
     email,
     isDeleted: false,
   });
   if (!user) return 0;
-  return membershipVersionOf(ctx.db, tenantId, user.id);
+  return membershipVersionOf(db, tenantId, user.id);
 }
 
 // The mail goes to an address the inviter picked and carries the operator's brand: a name like
@@ -262,7 +290,7 @@ async function issueInvitation(
   // The unique index allows one row per (tenantId, email). Whatever its
   // status, a re-invite resets it to pending with a fresh token.
   const existing = await ctx.db.fetchOne(tenantInvitationsTable, { tenantId, email });
-  const membershipVersion = await currentMembershipVersion(ctx, tenantId, email);
+  const membershipVersion = await currentMembershipVersion(ctx.db, tenantId, email);
 
   let invitationId: string;
   if (existing) {
@@ -292,6 +320,8 @@ async function issueInvitation(
           invitedBy: inviter.id,
           membershipVersion,
           expiresAt,
+          // A resend without a name keeps the one the row already carries.
+          ...(request.name !== undefined && { inviteeName: request.name }),
         },
       },
       inviter,
@@ -308,6 +338,7 @@ async function issueInvitation(
         invitedBy: inviter.id,
         membershipVersion,
         expiresAt,
+        ...(request.name !== undefined && { inviteeName: request.name }),
       },
       inviter,
       ctx.db,
@@ -401,6 +432,7 @@ export function createInviteCreateHandler(opts: InviteCreateOptions) {
           email: event.payload.email,
           role: event.payload.role,
           globalRoles: event.payload.globalRoles,
+          name: event.payload.name,
         },
         event.user,
         ctx,

@@ -122,6 +122,8 @@ export type RunWorkerAppOptions = {
   readonly listDefaults?: ListDefaultsOptions;
   /** Must match the API process, see ComposeFeaturesOptions.memberRowActions. */
   readonly memberRowActions?: readonly RowAction[];
+  /** See TenantFeatureOptions.additionalMemberDirectoryRoles. */
+  readonly additionalMemberDirectoryRoles?: readonly string[];
   /** Mount the auto-mixed config/user/tenant/auth-email-password features —
    *  MUST match the API process's `includeBundled` value, otherwise API
    *  and worker run with a diverging registry topology. Also controls

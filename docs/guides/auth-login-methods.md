@@ -92,6 +92,10 @@ export const APP_FEATURES = [
 
 [Two-step sign-in](https://docs.kumiko.rocks/en/guides/auth-mfa-setup/) shows the setup from start to finish.
 
+## Let a group join with one link
+
+Invitations go to one address each. To hand one link to a whole group, mount `createAuthJoinLinkFeature({ hmacSecret })` (from `@cosmicdrift/kumiko-bundled-features/auth-join-link`) next to auth-email-password with its `invite` option, and configure `anonymousAccess`. An app that mounts the tenant feature itself also sets `createTenantFeature({ joinLink: true })`. An administrator creates the link on the team screen. Whoever opens `/join` enters a name and an email address, and "let in" sends that person an ordinary invitation. The link never carries an administrator role, and "new link" or "switch off" ends the old one at once. Which other roles the link may hand out follows the `invite` option (`canAssignRole`, `additionalAssignableRoles`). The name from the request becomes the display name of the account the invitation creates; an existing account keeps its own.
+
 ## Details
 
 <a id="server-file"></a>

@@ -65,6 +65,12 @@
 | <a id="auth-foundation-token-verifier-invalid-plugin"></a>`auth-foundation/token-verifier-invalid-plugin` | A tokenVerifier provider registers a valid AuthProviderPlugin with a { shape, build } options shape. | Register the provider with options of shape { shape, build }. | `packages/bundled-features/src/auth-foundation/boot-rules.ts` |
 | <a id="auth-foundation-token-verifier-shape-collision"></a>`auth-foundation/token-verifier-shape-collision` | No two tokenVerifier providers claim the same token shape, so resolveTokenVerifier can route unambiguously. | Give each provider a distinct shape. | `packages/bundled-features/src/auth-foundation/boot-rules.ts` |
 
+## auth-join-link
+
+| Rule | Summary | Fix | Source |
+| --- | --- | --- | --- |
+| <a id="auth-join-link-invite-not-mounted"></a>`auth-join-link/invite-not-mounted` | The open invite link comes with the invite option of auth-email-password. | Pass invite: { appUrl } to createAuthEmailPasswordFeature: letting someone in mails an ordinary invitation. | `packages/bundled-features/src/auth-join-link/boot-rules.ts` |
+
 ## auth-passkey
 
 | Rule | Summary | Fix | Source |
@@ -1474,6 +1480,7 @@
 | Rule | Summary | Fix | Source |
 | --- | --- | --- | --- |
 | <a id="tenant-assignable-role-missing-from-screens"></a>`tenant/assignable-role-missing-from-screens` | Every assignable app role is present in the tenant screens' options. | Pass assignableAppRoles: collectAssignableAppRoles(appFeatures) to createTenantFeature. | `packages/bundled-features/src/tenant/boot-rules.ts` |
+| <a id="tenant-unusable-member-directory-role"></a>`tenant/unusable-member-directory-role` | Every additional member-directory role is a signed-in role the app uses. | Name roles that a handler or assignable role of the app declares, never anonymous or all. | `packages/bundled-features/src/tenant/boot-rules.ts` |
 
 ## tenant-lifecycle
 

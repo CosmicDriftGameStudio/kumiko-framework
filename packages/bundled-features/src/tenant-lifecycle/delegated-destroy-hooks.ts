@@ -3,6 +3,11 @@ import type {
   TenantDataDestroyPhase,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { AUDIT_FEATURE, accessLogTenantDestroyHook } from "../audit/index.ts";
+import { AUTH_JOIN_LINK_FEATURE } from "../auth-email-password/index.ts";
+import {
+  joinLinkTenantDestroyHook,
+  joinRequestTenantDestroyHook,
+} from "../auth-join-link/index.ts";
 import { BROADCASTS_FEATURE, broadcastTenantDestroyHook } from "../broadcasts/index.ts";
 import { COMPLIANCE_PROFILES_FEATURE } from "../compliance-profiles/index.ts";
 import { DATA_RETENTION_FEATURE } from "../data-retention/index.ts";
@@ -87,6 +92,12 @@ export const DELEGATED_DESTROY_HOOKS: readonly DelegatedDestroyHook[] = [
     owner: DELIVERY_FEATURE,
     destroy: notificationPolicyTenantDestroyHook,
     escapeHatchReason: DELIVERY_TENANT_DESTROY_ARCHIVE_REASON,
+  },
+  { entity: "join-link", owner: AUTH_JOIN_LINK_FEATURE, destroy: joinLinkTenantDestroyHook },
+  {
+    entity: "join-request",
+    owner: AUTH_JOIN_LINK_FEATURE,
+    destroy: joinRequestTenantDestroyHook,
   },
   { entity: "broadcast", owner: BROADCASTS_FEATURE, destroy: broadcastTenantDestroyHook },
   {

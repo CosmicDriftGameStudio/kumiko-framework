@@ -73,15 +73,18 @@ import type {
   QualifiedContentCollection,
   WorkspaceSchema,
 } from "../ui-types/app-schema.ts";
+import { hasAccess } from "./access.ts";
 import { resolveScreenTargetQn } from "./boot-validator/screens.ts";
+import { normalizeAccessEntry, type OwnershipMap, restrictsAccess } from "./ownership.ts";
 import { isValidQn, qualifyEntityName } from "./qualified-name.ts";
-import type { AccessRule } from "./types/handlers.ts";
+import { isFieldsEditSection, normalizeListColumn } from "./screen-helpers.ts";
 import { isUiAccessGranted } from "./types/handlers.ts";
 import type { NavDefinition } from "./types/nav.ts";
 import type {
   ActionFormRedirect,
   ActionFormScreenDefinition,
   DashboardPanelDefinition,
+  EditFieldSpec,
   EditLayout,
   EditRelatedListSection,
   EditSectionSpec,
@@ -89,6 +92,7 @@ import type {
   EntityListExpandableRow,
   EntityListScreenDefinition,
   ListBulkAction,
+  ListColumnSpec,
   ListPhoneRow,
   MetricNavigate,
   MetricSpec,
@@ -105,12 +109,14 @@ import type {
 } from "./types/screen.ts";
 import type { TreeAction } from "./types/tree-node.ts";
 
+type Registry = Pick<import("./types/index.ts").Registry, "getEntity" | "getWriteHandler">;
+
 type ScreenLocation = { readonly featureName: string; readonly screen: ScreenDefinition };
 
 type IndexedSchema = {
   readonly screensByShortId: ReadonlyMap<string, ScreenLocation>;
   readonly detailForScreens: ReadonlyMap<string, ScreenLocation>;
-  readonly screenAccessByQn: ReadonlyMap<string, AccessRule | undefined>;
+  readonly screensByQn: ReadonlyMap<string, ScreenDefinition>;
 };
 
 type NavContext = {
@@ -125,6 +131,7 @@ type RoleView = {
   readonly indices: IndexedSchema;
   readonly keptScreenQns: ReadonlySet<string>;
   readonly keptNavQns: ReadonlySet<string>;
+  readonly registry: Registry | undefined;
 };
 
 type FeatureView = RoleView & { readonly featureName: string };
@@ -181,11 +188,17 @@ function keepIf<T>(value: T | undefined, isKept: (value: T) => boolean): T | und
   return value !== undefined && isKept(value) ? value : undefined;
 }
 
-export function projectAppSchemaForRoles(schema: AppSchema, roles: readonly string[]): AppSchema {
+// With `registry`, create entry points and form fields also follow the write handlers and field
+// access, which the client schema does not carry.
+export function projectAppSchemaForRoles(
+  schema: AppSchema,
+  roles: readonly string[],
+  registry?: Registry,
+): AppSchema {
   const indices = buildScreenIndices(schema);
   const keptScreenQns = buildKeptScreenQns(schema, roles);
-  const keptNavQns = buildKeptNavQns(schema, { roles, indices, keptScreenQns });
-  const view: RoleView = { roles, indices, keptScreenQns, keptNavQns };
+  const keptNavQns = buildKeptNavQns(schema, { roles, indices, keptScreenQns, registry });
+  const view: RoleView = { roles, indices, keptScreenQns, keptNavQns, registry };
 
   return patched(schema, {
     features: projectEach(schema.features, (feature) =>
@@ -220,10 +233,10 @@ function buildKeptScreenQns(schema: AppSchema, roles: readonly string[]): Readon
 function buildScreenIndices(schema: AppSchema): IndexedSchema {
   const screensByShortId = new Map<string, ScreenLocation>();
   const detailForScreens = new Map<string, ScreenLocation>();
-  const screenAccessByQn = new Map<string, AccessRule | undefined>();
+  const screensByQn = new Map<string, ScreenDefinition>();
   for (const { featureName, screens } of schema.features) {
     for (const screen of screens) {
-      screenAccessByQn.set(screenQnOf(featureName, screen.id), screen.access);
+      screensByQn.set(screenQnOf(featureName, screen.id), screen);
       if (!screensByShortId.has(screen.id)) {
         screensByShortId.set(screen.id, { featureName, screen });
       }
@@ -232,7 +245,7 @@ function buildScreenIndices(schema: AppSchema): IndexedSchema {
       }
     }
   }
-  return { screensByShortId, detailForScreens, screenAccessByQn };
+  return { screensByShortId, detailForScreens, screensByQn };
 }
 
 // Settings-hub-generated navs share the short-id-relative-to-owning-feature
@@ -281,7 +294,7 @@ function isNavDeniedOrDead(
   // A nav made from a content collection already carries that collection's access.
   if (screenQn === undefined) return !isUiAccessGranted(nav.access, roles);
   if (!keptScreenQns.has(screenQn)) return true;
-  return !isUiAccessGranted(nav.access ?? indices.screenAccessByQn.get(screenQn), roles);
+  return !isUiAccessGranted(nav.access ?? indices.screensByQn.get(screenQn)?.access, roles);
 }
 
 export function isPureGroupingNav(
@@ -501,11 +514,54 @@ function dropUnreachableCreateScreen(
   view: FeatureView,
 ): EntityListScreenDefinition | ProjectionListScreenDefinition {
   if (screen.type !== "entityList" || screen.createScreen === undefined) return screen;
-  if (isScreenTargetKept(screen.createScreen, view)) return screen;
+  const target = view.indices.screensByQn.get(
+    resolveScreenTargetQn(view.featureName, screen.createScreen),
+  );
+  const denied = target !== undefined && isCreateDenied(target, view);
+  if (isScreenTargetKept(screen.createScreen, view) && !denied) return screen;
   const { createScreen: _unreachable, ...rest } = screen;
   // Marker, not a bare delete: the renderer treats a missing createScreen as
   // "not set" and would fall back to the entity's edit form.
   return { ...rest, createUnavailable: true };
+}
+
+// Whether the write behind a create screen is refused to the role. No registered handler: unknown,
+// so the screen stays as declared.
+function isCreateDenied(screen: ScreenDefinition, view: FeatureView): boolean {
+  const qn =
+    screen.type === "entityEdit"
+      ? `${qualifyEntityName(view.featureName, "write", screen.entity)}:create`
+      : screen.type === "actionForm"
+        ? screen.handler
+        : undefined;
+  if (qn === undefined) return false;
+  const handler = view.registry?.getWriteHandler(qn);
+  return handler !== undefined && !hasAccess({ roles: view.roles }, handler.access);
+}
+
+// Role gate only: an ownership rule depends on the row, so a role the map names keeps the field.
+function isRoleLeftOut(map: OwnershipMap | undefined, view: FeatureView): boolean {
+  return restrictsAccess(map) && !view.roles.some((role) => map[role] !== undefined);
+}
+
+// Fields of the entity that no row shows to these roles.
+function unreadableFields(entity: string, view: FeatureView): ReadonlySet<string> {
+  const fields = Object.entries(view.registry?.getEntity(entity)?.fields ?? {});
+  return new Set(
+    fields
+      .filter(([, field]) => isRoleLeftOut(normalizeAccessEntry(field.access?.read), view))
+      .map(([name]) => name),
+  );
+}
+
+function projectListColumns(
+  screen: EntityListScreenDefinition,
+  view: FeatureView,
+): readonly ListColumnSpec[] {
+  const hidden = unreadableFields(screen.entity, view);
+  return projectEach(screen.columns, (column) =>
+    hidden.has(normalizeListColumn(column).field) ? undefined : column,
+  );
 }
 
 function projectListScreen(
@@ -517,7 +573,10 @@ function projectListScreen(
     rowActions: projectActionArray(screen.rowActions, view),
     toolbarActions: projectActionArray(screen.toolbarActions, view),
     bulkActions: projectBulkActions(screen.bulkActions, view),
-    ...(screen.type === "entityList" && { phoneRow: projectPhoneRow(screen.phoneRow, view) }),
+    ...(screen.type === "entityList" && {
+      phoneRow: projectPhoneRow(screen.phoneRow, view),
+      columns: projectListColumns(screen, view),
+    }),
   });
   if (projected.type !== "entityList" || projected.expandableRow === undefined) return projected;
   return patched(projected, {
@@ -545,11 +604,58 @@ function projectEntityEditScreen(
   screen: EntityEditScreenDefinition,
   view: FeatureView,
 ): ScreenDefinition {
-  return patched(screen, {
+  const projected = patched(screen, {
     redirect: projectRedirect(screen.redirect, view),
     actions: projectActionArray(screen.actions, view),
     layout: projectEditLayout(screen.layout, view),
     listScreenId: projectListScreenId(screen.listScreenId, view),
+    ...(isCreateDenied(screen, view) && { allowCreate: false }),
+  });
+  return projectFieldAccess(projected, view);
+}
+
+// A field the role may not write leaves the create form and turns read-only on update (both through
+// writeExcludedFields, which also keeps it out of the payload); one it may not read either is gone.
+function projectFieldAccess(
+  screen: EntityEditScreenDefinition,
+  view: FeatureView,
+): EntityEditScreenDefinition {
+  const fields = Object.entries(view.registry?.getEntity(screen.entity)?.fields ?? {});
+  const unwritable = fields.filter(([, field]) =>
+    isRoleLeftOut(normalizeAccessEntry(field.access?.write), view),
+  );
+  if (unwritable.length === 0) return screen;
+  const excluded = unwritable.map(([name]) => name);
+  const unreadable = unreadableFields(screen.entity, view);
+  const hidden = new Set(excluded.filter((name) => unreadable.has(name)));
+  const isShown = (spec: EditFieldSpec) =>
+    !hidden.has(typeof spec === "string" ? spec : spec.field);
+  const withExcluded = (declared: readonly string[] | undefined) => [
+    ...new Set([...(declared ?? []), ...excluded]),
+  ];
+  return patched(screen, {
+    writeExcludedFields: {
+      create: withExcluded(screen.writeExcludedFields?.create),
+      update: withExcluded(screen.writeExcludedFields?.update),
+    },
+    layout: patched(screen.layout, {
+      sections: projectEach(screen.layout.sections, (section) => {
+        if (!isFieldsEditSection(section)) return section;
+        // A section this projection emptied goes with its title, unless it still offers buttons.
+        const emptied = (before: number, after: number) =>
+          before > 0 && after === 0 && !section.actions?.length;
+        if ("groups" in section) {
+          const groups = projectEach(section.groups, (group) => {
+            const fields = group.fields.filter(isShown);
+            if (fields.length === group.fields.length) return group;
+            return fields.length === 0 ? undefined : { ...group, fields };
+          });
+          return emptied(section.groups.length, groups.length) ? undefined : { ...section, groups };
+        }
+        const fields = section.fields.filter(isShown);
+        return emptied(section.fields.length, fields.length) ? undefined : { ...section, fields };
+      }),
+    }),
   });
 }
 

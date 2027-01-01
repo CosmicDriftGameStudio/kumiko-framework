@@ -56,6 +56,8 @@ One entry per feature a package ships: purpose, import of its factory, required 
   `import { createAuthExternalIdentityFeature } from "@cosmicdrift/kumiko-bundled-features/auth-external-identity"`; requires `user`, `tenant`, `auth-email-password`
 - `auth-foundation`: Declares auth-middleware extension points: `tokenVerifier` (Bearer), `sessionStore` (revocable JWT sid), optional `tenantResolver` + `tenantExistence` for anonymous multi-tenant.
   `import { createAuthFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/auth-foundation"`
+- `auth-join-link`: One open invite link per company: whoever opens it asks to join with a name and an email address, and an administrator lets them in, which issues an ordinary invitation.
+  `import { createAuthJoinLinkFeature } from "@cosmicdrift/kumiko-bundled-features/auth-join-link"`; requires `auth-email-password`, `tenant`
 - `auth-mfa`: TOTP-based two-factor authentication: enable/disable flow with QR-code setup, 8 single-use recovery codes, and (once wired into a login flow) a second login step after password verification.
   `import { createAuthMfaFeature } from "@cosmicdrift/kumiko-bundled-features/auth-mfa"`; requires `user`, `config`, `tenant`, `delivery`
 - `auth-passkey`: Passkey sign-in (WebAuthn): users register discoverable credentials and sign in with one tap.

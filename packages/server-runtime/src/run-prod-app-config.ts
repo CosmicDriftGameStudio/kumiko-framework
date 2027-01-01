@@ -182,6 +182,7 @@ export function composeProdFeatures(
     effectiveAuth,
     options.listDefaults,
     options.memberRowActions,
+    options.additionalMemberDirectoryRoles,
   );
 
   const bootCrypto = resolveBootCrypto(envSource, options.masterKey);

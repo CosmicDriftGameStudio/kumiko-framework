@@ -6,6 +6,9 @@ import {
   validateBoot,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { identityFeatures } from "../../__tests__/feature-bundles.ts";
+import { createConfigFeature } from "../../config/index.ts";
+import { createUserFeature } from "../../user/index.ts";
+import { createTenantFeature } from "../index.ts";
 
 describe("tenant boot rules", () => {
   test("an assignable role missing from the screens violates assignable-role-missing-from-screens", () => {
@@ -27,4 +30,16 @@ describe("tenant boot rules", () => {
     ]);
     expect(error.message).toContain('assignable app role "PropertyManager"');
   });
+
+  test.each(["anonymous", "all", "Typo"])(
+    "member-directory role %s violates unusable-member-directory-role",
+    (role) => {
+      const features = [
+        createConfigFeature(),
+        createUserFeature(),
+        createTenantFeature({ additionalMemberDirectoryRoles: [role] }),
+      ];
+      expect(() => validateBoot(features)).toThrow(`names "${role}"`);
+    },
+  );
 });

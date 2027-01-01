@@ -13,6 +13,7 @@ export type AuthPaths = {
   readonly inviteAccept: AuthPath;
   readonly unlockAccount: AuthPath;
   readonly loginLink: AuthPath;
+  readonly join: AuthPath;
 };
 
 /** Shared by every Kumiko app; apps override only the exceptions via `makeAuthPaths({ ... })`. */
@@ -23,6 +24,7 @@ export const DEFAULT_AUTH_PATHS = {
   inviteAccept: "/invite/accept",
   unlockAccount: "/unlock-account",
   loginLink: "/login/link",
+  join: "/join",
 } as const satisfies AuthPaths;
 
 /** Client page that requests a reset mail; no mail links to it, so it is not part of AuthPaths. */

@@ -63,7 +63,7 @@ import {
 const InviteAcceptWithLoginSchema = z.object({
   token: z.string().min(1),
   email: z.email(),
-  // Password apps send `password`; passwordless apps send the `requestId` + `code` of request-login-code.
+  // Apps with the code login take the `requestId` + `code` of request-login-code, the others `password`.
   password: passwordSchema.optional(),
   requestId: z.string().min(1).optional(),
   code: z.string().min(1).optional(),
@@ -90,8 +90,10 @@ export type InviteAcceptWithLoginOptions = {
   readonly mfaStatusChecker?: LoginHandlerOptions["mfaStatusChecker"];
   readonly accountLockout?: LoginHandlerOptions["accountLockout"];
   readonly strictEmailVerification?: boolean;
-  /** The existing account proves itself with a mailed login code instead of a password. */
-  readonly passwordless?: boolean;
+  /** The app offers the code login: the existing account may prove itself with a mailed code. */
+  readonly codeLogin?: boolean;
+  /** With both methods on, a supplied password is checked as a password. */
+  readonly passwordLogin?: boolean;
 };
 
 type UserAuthRow = {
@@ -104,7 +106,11 @@ type UserAuthRow = {
   readonly status?: string | null;
 };
 
-// The existing account proves itself with the mailed login code (passwordless apps) or its password,
+function provesByCode(opts: InviteAcceptWithLoginOptions, password: string | undefined): boolean {
+  return opts.codeLogin === true && (password === undefined || opts.passwordLogin !== true);
+}
+
+// The existing account proves itself with the mailed login code or its password,
 // through the same lockout and password gates as login.write.ts. Returns the failure, or undefined on success.
 async function proveInviteeIdentity(
   ctx: HandlerContext,
@@ -112,7 +118,7 @@ async function proveInviteeIdentity(
   payload: z.infer<typeof InviteAcceptWithLoginSchema>,
   userRow: UserAuthRow,
 ) {
-  if (opts.passwordless === true) {
+  if (provesByCode(opts, payload.password)) {
     const { requestId, code } = payload;
     if (requestId === undefined) return missingFieldFailure("requestId");
     if (code === undefined) return missingFieldFailure("code");
@@ -146,7 +152,6 @@ async function proveInviteeIdentity(
 
 export function createInviteAcceptWithLoginHandler(opts: InviteAcceptWithLoginOptions = {}) {
   const strictVerification = opts.strictEmailVerification === true;
-  const signInMethod = opts.passwordless === true ? "code" : "password";
 
   return defineWriteHandler<
     "invite-accept-with-login",
@@ -179,6 +184,7 @@ export function createInviteAcceptWithLoginHandler(opts: InviteAcceptWithLoginOp
         },
         async (invitation, dbConn) => {
           let loginStartedAtMs = Date.now();
+          const byCode = provesByCode(opts, event.payload.password);
           // Email match from user input (not from session — user is anon)
           if (event.payload.email.toLowerCase() !== invitation.email) {
             return inviteEmailMismatch();
@@ -200,7 +206,7 @@ export function createInviteAcceptWithLoginHandler(opts: InviteAcceptWithLoginOp
           if (proofFailure !== undefined) return proofFailure;
 
           // A code proves the mailbox itself; the claim below confirms the address.
-          if (opts.passwordless !== true) {
+          if (!byCode) {
             const emailGate = gateEnforceEmailVerified(
               { id: userRow.id, emailVerified: userRow.emailVerified },
               strictVerification,
@@ -214,7 +220,7 @@ export function createInviteAcceptWithLoginHandler(opts: InviteAcceptWithLoginOp
           });
           if (!statusGate.ok) return statusGate.result;
 
-          if (opts.passwordless === true) {
+          if (byCode) {
             const claimFailure = await claimAccountForProvenMailbox(ctx, userRow);
             if (claimFailure !== undefined) return claimFailure;
             // The claim stamps the credentials epoch; this login starts after it.
@@ -258,7 +264,7 @@ export function createInviteAcceptWithLoginHandler(opts: InviteAcceptWithLoginOp
             userId,
             invitation.tenantId,
             mergedRoles,
-            signInMethod,
+            byCode ? "code" : "password",
             "sign-in",
           );
           if (mfaGate !== undefined) {

@@ -71,6 +71,8 @@ export const tenantInvitationEntity = createEntity({
     // The invited email is normalized case-insensitively on insert.
     // It remains PII until acceptance; afterward, the user owns the email in users.
     email: createTextField({ required: true, maxLength: 320, personal: "self", find: "exact" }),
+    // Display name for an account created by accepting, when the inviter knows it.
+    inviteeName: createTextField({ maxLength: 120, personal: "self", find: "none" }),
     // The membership role granted to the user on acceptance. The handler defaults
     // to "Admin" (a co-admin pattern for small teams).
     role: createTextField({

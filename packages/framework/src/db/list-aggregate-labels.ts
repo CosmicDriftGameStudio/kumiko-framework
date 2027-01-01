@@ -33,9 +33,15 @@ export async function labelListAggregateGroups(
   const def = deps.entity.fields[groupByField];
   if (def?.type !== "reference" || def.multiple === true) return result;
 
+  // The aggregate's SQL already left out the rows whose key the viewer may not read; a bare key
+  // carries none of the columns a row rule would need to decide that again.
+  const keyOnlyEntity = {
+    ...deps.entity,
+    fields: { [groupByField]: { ...def, access: undefined } },
+  };
   const enriched = await enrichWithReferences(
     result.groups.map((g) => ({ [groupByField]: g.key })),
-    deps.entity,
+    keyOnlyEntity,
     deps.resolveEntity,
     db,
     deps.viewer,

@@ -35,7 +35,14 @@ import { updateUserViaEventStore } from "../../user/testing.ts";
 import { AUTH_EMAIL_ADDRESS_HOURLY_MAX_REQUESTS } from "../email-rate-limits.ts";
 import { LOGIN_CODE_ATTACK_FAILURES, loginCodeStore } from "../login-code-store.ts";
 import { AuthErrors, AuthQueries } from "../web/constants.ts";
-import { answerOf, answersInTurn, authStackForSuite, SIGNUP, unusedEmail } from "./auth-stage.ts";
+import {
+  answerOf,
+  answersInTurn,
+  authStackForSuite,
+  INVITE,
+  SIGNUP,
+  unusedEmail,
+} from "./auth-stage.ts";
 
 const PLATFORM_TITLE = "Plattform Status";
 const LOGIN_CODE = { appUrl: "https://app.example.com/login" };
@@ -47,7 +54,7 @@ const mfaFeature = createAuthMfaFeature(MFA_OPTIONS);
 const mfaStatusChecker = mfaStatusCheckerFromFeature(mfaFeature);
 if (!mfaStatusChecker) throw new Error("auth-mfa feature exposes no status checker");
 
-const { stack, post, postFrom, login, sentMails, mailedCode, accountInNewTenant } =
+const { stack, post, postFrom, login, sentMails, mailedCode, inviteToken, accountInNewTenant } =
   authStackForSuite({
     mails: true,
     platformBrand: { title: PLATFORM_TITLE },
@@ -57,7 +64,12 @@ const { stack, post, postFrom, login, sentMails, mailedCode, accountInNewTenant 
       mfaFeature,
       createAuthPasskeyFeature({ rpId: RP_ID, rpName: "Kumiko Test", origins: [ORIGIN] }),
     ],
-    auth: { loginMethods: ["password", "code"], loginCode: LOGIN_CODE, mfaStatusChecker },
+    auth: {
+      loginMethods: ["password", "code"],
+      loginCode: LOGIN_CODE,
+      mfaStatusChecker,
+      invite: INVITE,
+    },
     authConfig: {
       mfaPreauthEnableStartHandler: AuthMfaHandlers.enableStartPreauth,
       mfaPreauthConfirmHandler: AuthMfaHandlers.enableConfirmPreauth,
@@ -123,6 +135,62 @@ describe("a login code", () => {
   test("is one of two offered login methods", async () => {
     const options = await stack.http.queryOk(AuthQueries.loginOptions, {}, TestUsers.systemAdmin);
     expect(options).toMatchObject({ loginMethods: ["password", "code"] });
+  });
+});
+
+describe("an invitation next to the password login", () => {
+  const invite = async (email: string) =>
+    inviteToken(await accountInNewTenant({ roles: ["Admin"] }), email, "User");
+
+  test("creates the account without asking for a password", async () => {
+    const email = unusedEmail();
+
+    const accepted = await post("invite-signup-complete", { token: await invite(email) });
+
+    expect(accepted.status).toBe(200);
+    const [user] = await selectMany<{ passwordHash: string | null }>(stack.db, userTable, {
+      email,
+    });
+    expect(user?.passwordHash ?? null).toBeNull();
+  });
+
+  test("stores a password that is sent along, and it signs in", async () => {
+    const email = unusedEmail();
+    const password = "invitee-password-1234";
+
+    const accepted = await post("invite-signup-complete", {
+      token: await invite(email),
+      password,
+    });
+
+    expect(accepted.status).toBe(200);
+    expect((await login(email, password)).status).toBe(200);
+  });
+
+  test("refuses a password that is too short", async () => {
+    const email = unusedEmail();
+
+    const refused = await post("invite-signup-complete", {
+      token: await invite(email),
+      password: "short",
+    });
+
+    expect(refused.status).toBe(400);
+    expect(await selectMany(stack.db, userTable, { email })).toHaveLength(0);
+  });
+
+  test("lets an existing account prove itself with a code instead of its password", async () => {
+    const invitee = await accountInNewTenant();
+    const token = await invite(invitee.email);
+
+    const proof = await mailedLoginCode(invitee);
+    const accepted = await post("invite-accept-with-login", {
+      token,
+      email: invitee.email,
+      ...proof,
+    });
+
+    expect(accepted.status).toBe(200);
   });
 });
 

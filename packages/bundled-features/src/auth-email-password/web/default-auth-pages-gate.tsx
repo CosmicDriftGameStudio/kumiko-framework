@@ -16,6 +16,7 @@ import {
 import { ConfirmAccountUnlockScreen } from "./confirm-account-unlock-screen.tsx";
 import { ForgotPasswordScreen } from "./forgot-password-screen.tsx";
 import { InviteAcceptScreen } from "./invite-accept-screen.tsx";
+import { JoinScreen } from "./join-screen.tsx";
 import { LoginLinkScreen } from "./login-link-screen.tsx";
 import { RequestAccountUnlockScreen } from "./request-account-unlock-screen.tsx";
 import { ResetPasswordScreen } from "./reset-password-screen.tsx";
@@ -75,6 +76,8 @@ function pickDefaultAuthPage(
     );
   }
   if (path === resolvedPaths.inviteAccept) return <InviteAcceptScreen loginHref={loginHref} />;
+  // Says itself when the link is missing or switched off; it scrubs ?token like the pages above.
+  if (path === resolvedPaths.join) return <JoinScreen loginHref={loginHref} />;
   // Shows a sign-in button that redeems the token on click, or the request form when the link is missing or spent.
   if (path === resolvedPaths.loginLink) return <LoginLinkScreen loginHref={loginHref} />;
   if (path === DEFAULT_SIGNUP_PATH) {
@@ -100,6 +103,7 @@ function DefaultAuthPagesGateView({
     inviteAccept: resolveAuthPath(paths.inviteAccept, locale),
     unlockAccount: resolveAuthPath(paths.unlockAccount, locale),
     loginLink: resolveAuthPath(paths.loginLink, locale),
+    join: resolveAuthPath(paths.join, locale),
   };
   const loginHref = prependBasePath(DEFAULT_LOGIN_PATH, basePath);
   return (

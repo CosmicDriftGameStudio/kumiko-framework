@@ -25,6 +25,7 @@ export type {
 // accepted at the type layer during migration: features that pass an
 // array are auto-normalized to { [role]: "all" } at registry build.
 // Long-term: string[] disappears.
+import type { EntityIndexDef } from "./entity-index.ts";
 import type { ParentRefDef, ReadGateDef } from "./entity-row-visibility.ts";
 import type { DerivedFieldsMap } from "./fields-derived.ts";
 import type { EventUpcastCtx } from "./handlers.ts";
@@ -1018,39 +1019,6 @@ export function isDeclaredEntityVerb(
   return entity?.verbs !== undefined && Object.hasOwn(entity.verbs, verb);
 }
 
-/** Composite index on an entity. Columns are referenced by field name
- *  (camelCase). `buildEntityTable` maps them to snake_case column names and
- *  names the index by convention:
- *
- *    <table>_<col1>_<col2>_idx          (non-unique)
- *    <table>_<col1>_<col2>_unique       (unique)
- *
- *  A `name` override is allowed to avoid migration churn when refactoring
- *  existing code.
- *
- *  Single-column indexes over `tenantId` are redundant because
- *  `buildEntityTable` creates them automatically; boot validation warns about
- *  them unless `{ unique: true }`, which expresses a semantic 1:1 constraint
- *  rather than a performance hint. */
-export type EntityIndexDef = {
-  readonly columns: readonly [string, ...string[]];
-  readonly unique?: boolean;
-  readonly name?: string;
-  /**
-   * Optional SQL fragment for a partial index — `CREATE [UNIQUE] INDEX
-   * ... WHERE <condition>`. This is PostgreSQL's pattern for indexing only
-   * rows that meet specified conditions; a typical example is export-job
-   * idempotency: `UNIQUE(userId) WHERE status IN ('pending', 'running')`.
-   *
-   * Callers build the fragment with the drizzle-orm `sql\`...\`` tagged
-   * template. table-builder.ts emits `.where(def.where)` on the Drizzle
-   * IndexBuilder. It applies to both unique and non-unique indexes; a
-   * non-unique partial index can target a status subset instead of the full
-   * table.
-   */
-  readonly where?: unknown;
-};
-
 // An entity text field needs exactly one personal-data stance, and the
 // createTextField / createLongTextField factories always resolve one. Screen
 // form fields reuse TextFieldDef without a stance, so only entity fields narrow.
@@ -1072,6 +1040,7 @@ export type EntityFieldDefinition =
 
 export type FieldsMap = Readonly<Record<string, EntityFieldDefinition>>;
 
+export type { EntityIndexDef } from "./entity-index.ts";
 export type { ParentRefDef, ReadGateDef } from "./entity-row-visibility.ts";
 
 export type EntityEventMigration = {
@@ -1204,6 +1173,10 @@ export type EntityDefinition<
   readonly namedFilters?: Readonly<Record<string, NamedListFilterDef>>;
   /** Optional free-text semantics for the AI agent manifest — see TextFieldDef.description. */
   readonly description?: string;
+  /** Fields a row shows to the rows referencing it: their `_refs` carry `id`, these and the
+   *  reference's own `labelField`. Unset: every field the viewer may read. Set it where a row
+   *  holds more than those who list the referencing rows should learn. */
+  readonly fieldsShownInRefs?: readonly string[];
   /** Opts the rows into `tenant-handover`, a grant-legitimated move from an anonymous tenant to the
    *  signed-up account's tenant. An entity reachable from a transfer's root (the root, or one whose
    *  `parentRef` names the root's type) without `transferable: true` fails the whole transfer with

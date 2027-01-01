@@ -26,6 +26,8 @@ export const defaultTranslations: TranslationsByLocale = {
     "profile.password.nativeHint": "You change your password under Account or on the web.",
     "profile.password.old": "Current password",
     "profile.password.new": "New password",
+    "profile.password.none":
+      "No password yet? Sign out and choose “Forgot password” on the sign-in page.",
     "profile.password.submit": "Change password",
     "profile.email.rule": "We send a link to the new address. It applies as soon as you open it.",
     "profile.password.rule": "At least 8 characters.",

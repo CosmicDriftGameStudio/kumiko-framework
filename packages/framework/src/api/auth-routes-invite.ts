@@ -26,6 +26,7 @@ const InviteAcceptWithLoginBody = z.object({
 const InviteSignupCompleteBody = z.object({
   token: z.string().min(1),
   password: z.string().min(8).max(200).optional(),
+  name: z.string().trim().min(1).max(120).optional(),
 });
 
 const InviteInfoBody = z.object({

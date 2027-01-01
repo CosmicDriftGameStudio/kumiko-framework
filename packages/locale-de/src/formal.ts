@@ -201,6 +201,15 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Konto nach Art. 18 DSGVO eingeschränkt. Heben Sie die Einschränkung auf, um sich wieder anzumelden.",
   "auth.errors.invalidInviteToken":
     "Diese Einladung ist abgelaufen, wurde zurückgezogen oder schon benutzt. Bitten Sie die Person, die Sie eingeladen hat, um eine neue.",
+  "auth.join.intro": "Fragen Sie an, um bei {company} dabei zu sein.",
+  "auth.join.done":
+    "Danke. Sobald {company} Sie hereinlässt, bekommen Sie eine E-Mail mit Ihrem Zugang.",
+  "auth.joinLink.hint": "Wer ihn öffnet, fragt an. Sie entscheiden, wer hereinkommt.",
+  "auth.joinLink.shareText": "Tragen Sie sich hier ein, dann lasse ich Sie herein: {url}",
+  "auth.errors.invalidJoinLink":
+    "Dieser Link funktioniert nicht mehr. Bitte fragen Sie nach einem neuen.",
+  "auth.mail.joinRequest.action": "Öffnen Sie die Team-Seite, um die Person hereinzulassen.",
+  "tenant.members.joinLink.webOnly": "Den Einladungslink verwalten Sie in der Web-App.",
   "auth.errors.invalidResetToken":
     "Der Link zum Festlegen Ihres Passworts ist abgelaufen oder wurde schon benutzt.",
   "auth.errors.invalidUnlockToken":
@@ -745,6 +754,8 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
     "Die verfügbaren Profile vergleichen Sie im Web.",
   "helpdesk:detail.section.notes.nativeHint": "Notizen schreiben Sie im Web.",
   "profile.email.nativeHint": "Ihre E-Mail-Adresse ändern Sie im Web.",
+  "profile.password.none":
+    "Noch kein Passwort? Melden Sie sich ab und wählen Sie auf der Anmeldeseite „Passwort vergessen“.",
   "profile.password.nativeHint": "Ihr Passwort ändern Sie unter „Konto“ oder im Web.",
   "userDataRights.privacyCenter.export.nativeHint":
     "Den Datenexport beantragen und laden Sie im Web herunter.",

@@ -25,6 +25,8 @@ export const RELEASABLE_FIELDS: Readonly<Record<string, string>> = {
   "auth-external-identity/external-identity":
     "id userId provider appleClientId linkedWithoutFreshSignIn",
   "auth-external-identity/external-identity-apple-revocation": "id clientId",
+  "auth-join-link/join-link": "id role",
+  "auth-join-link/join-request": "id announces",
   "auth-mfa/user-mfa": "id userId enabledAt lastUsedAt",
   "auth-mfa/user-mfa-email": "id userId enabledAt lastUsedAt",
   "auth-passkey/user-passkey":

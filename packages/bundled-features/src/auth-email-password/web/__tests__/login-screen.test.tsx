@@ -314,6 +314,8 @@ describe("links the server offers through login-options", () => {
       dispatcher: optionsDispatcher(false),
     });
 
+    // The order of the ways is the server's answer, so the form waits for it.
+    await screen.findByLabelText(/^Password/);
     submitLogin();
 
     await waitFor(() => expect(alertText()).toContain("temporarily locked"));
@@ -325,6 +327,7 @@ describe("links the server offers through login-options", () => {
     renderWithProviders(<LoginScreen forgotPasswordHref="/pw" unlockAccountHref={null} />, {
       dispatcher: optionsDispatcher(true),
     });
+    await screen.findByRole("link", { name: FORGOT });
     expect(hrefOfLink(FORGOT)).toBe("/pw");
     renderWithProviders(<LoginScreen forgotPasswordHref={null} />, {
       dispatcher: optionsDispatcher(true),
@@ -349,6 +352,17 @@ describe("loginMethods", () => {
     expect(screen.queryByText("Forgot password?")).toBeNull();
     expect(screen.queryByRole("button", { name: "Sign in with password instead" })).toBeNull();
     screen.getByRole("button", { name: "Send code" });
+  });
+
+  test("an app that lists the code first opens on the code way", async () => {
+    renderWithProviders(<LoginScreen />, {
+      dispatcher: createMockDispatcher({
+        query: async () => ({ isSuccess: true, data: { loginMethods: ["code", "password"] } }),
+      }),
+    });
+
+    await screen.findByRole("button", { name: "Send code" });
+    expect(screen.queryByLabelText(/^Password/)).toBeNull();
   });
 
   test('["password", "code"] offers the code way next to the password form', () => {

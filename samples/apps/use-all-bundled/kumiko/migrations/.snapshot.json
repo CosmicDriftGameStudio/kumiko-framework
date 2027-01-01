@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-28T16:42:59.483Z",
+  "generatedAt": "2027-01-01T16:22:36.752Z",
   "tables": [
     {
       "tableName": "ai_agent_attachments",
@@ -5048,6 +5048,157 @@
       "source": "managed"
     },
     {
+      "tableName": "read_join_links",
+      "columns": [
+        {
+          "name": "id",
+          "pgType": "uuid",
+          "notNull": true,
+          "defaultSql": "gen_random_uuid()",
+          "primaryKey": true
+        },
+        {
+          "name": "tenant_id",
+          "pgType": "uuid",
+          "notNull": true
+        },
+        {
+          "name": "version",
+          "pgType": "integer",
+          "notNull": true,
+          "defaultSql": "1"
+        },
+        {
+          "name": "inserted_at",
+          "pgType": "timestamptz",
+          "notNull": true,
+          "defaultSql": "now()"
+        },
+        {
+          "name": "modified_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "inserted_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "modified_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "role",
+          "pgType": "text",
+          "notNull": true
+        }
+      ],
+      "indexes": [
+        {
+          "name": "read_join_links_tenant_id_idx",
+          "columns": ["tenant_id"]
+        },
+        {
+          "name": "read_join_links_tenant_unique",
+          "columns": ["tenant_id"],
+          "unique": true
+        }
+      ],
+      "source": "managed",
+      "entityEventVersion": 1
+    },
+    {
+      "tableName": "read_join_requests",
+      "columns": [
+        {
+          "name": "id",
+          "pgType": "uuid",
+          "notNull": true,
+          "defaultSql": "gen_random_uuid()",
+          "primaryKey": true
+        },
+        {
+          "name": "tenant_id",
+          "pgType": "uuid",
+          "notNull": true
+        },
+        {
+          "name": "version",
+          "pgType": "integer",
+          "notNull": true,
+          "defaultSql": "1"
+        },
+        {
+          "name": "inserted_at",
+          "pgType": "timestamptz",
+          "notNull": true,
+          "defaultSql": "now()"
+        },
+        {
+          "name": "modified_at",
+          "pgType": "timestamptz",
+          "notNull": false
+        },
+        {
+          "name": "inserted_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "modified_by_id",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "name",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "email",
+          "pgType": "text",
+          "notNull": true
+        },
+        {
+          "name": "email_bidx",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
+          "name": "announces",
+          "pgType": "boolean",
+          "notNull": true,
+          "defaultSql": "false"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "read_join_requests_tenant_id_idx",
+          "columns": ["tenant_id"]
+        },
+        {
+          "name": "read_join_requests_email_bidx_idx",
+          "columns": ["email_bidx"]
+        },
+        {
+          "name": "read_join_requests_tenant_email_unique",
+          "columns": ["tenant_id", "email"],
+          "unique": true
+        },
+        {
+          "name": "read_join_requests_tenant_email_unique_bidx",
+          "columns": ["tenant_id", "email_bidx"],
+          "unique": true,
+          "whereSql": "\"email_bidx\" IS NOT NULL"
+        }
+      ],
+      "source": "managed",
+      "piiSubjectFields": ["name", "email"],
+      "entityEventVersion": 1
+    },
+    {
       "tableName": "read_ledger_accounts",
       "columns": [
         {
@@ -7383,6 +7534,11 @@
           "notNull": false
         },
         {
+          "name": "invitee_name",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
           "name": "role",
           "pgType": "text",
           "notNull": true
@@ -7446,7 +7602,7 @@
         }
       ],
       "source": "managed",
-      "piiSubjectFields": ["email", "invitedBy"],
+      "piiSubjectFields": ["email", "inviteeName", "invitedBy"],
       "entityEventVersion": 1
     },
     {
@@ -11645,6 +11801,30 @@
       ]
     },
     "read_inbound_messages": {
+      "policies": [
+        {
+          "name": "kumiko_tenant_isolation",
+          "command": "ALL",
+          "kind": "PERMISSIVE",
+          "rolesSql": "PUBLIC",
+          "using": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'",
+          "withCheck": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'"
+        }
+      ]
+    },
+    "read_join_links": {
+      "policies": [
+        {
+          "name": "kumiko_tenant_isolation",
+          "command": "ALL",
+          "kind": "PERMISSIVE",
+          "rolesSql": "PUBLIC",
+          "using": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'",
+          "withCheck": "\"tenant_id\" = NULLIF(current_setting('kumiko.tenant_id', true), '')::uuid OR current_setting('kumiko.scope', true) = 'system'"
+        }
+      ]
+    },
+    "read_join_requests": {
       "policies": [
         {
           "name": "kumiko_tenant_isolation",

@@ -14,7 +14,7 @@ import { createInviteSignupCompleteHandler } from "./handlers/invite-signup-comp
 import { createIssueLoginLinkHandler } from "./handlers/issue-login-link.write.ts";
 import { createLoginHandler } from "./handlers/login.write.ts";
 import { createLoginLinkInfoQuery } from "./handlers/login-link-info.query.ts";
-import { loginOptionsQuery } from "./handlers/login-options.query.ts";
+import { createLoginOptionsQuery } from "./handlers/login-options.query.ts";
 import { createLoginWithCodeHandler } from "./handlers/login-with-code.write.ts";
 import { createLoginWithLinkHandler } from "./handlers/login-with-link.write.ts";
 import { logoutWrite } from "./handlers/logout.write.ts";
@@ -39,7 +39,7 @@ import {
   loginLinkRequestedSchema,
 } from "./login-link-requested-event.ts";
 import { SIGNUP_CONSENT_EVENT_SHORT, signupConsentEventSchema } from "./signup-consent.ts";
-import { AUTH_LOCKOUT_DEFAULT_DURATION_MINUTES } from "./web/constants.ts";
+import { AUTH_LOCKOUT_DEFAULT_DURATION_MINUTES, DEFAULT_LOGIN_METHODS } from "./web/constants.ts";
 
 type AuthRegistrar = FeatureRegistrar<"auth-email-password">;
 
@@ -124,7 +124,9 @@ export function registerAccountUnlockHandlers(
 
 export function registerQueries(r: AuthRegistrar, opts: AuthEmailPasswordOptions) {
   return {
-    loginOptions: r.queryHandler(loginOptionsQuery),
+    loginOptions: r.queryHandler(
+      createLoginOptionsQuery(opts.loginMethods ?? DEFAULT_LOGIN_METHODS),
+    ),
     ...(opts.signup && {
       signupRegistrationStatus: r.queryHandler(
         createSelfRegistrationStatusQuery(opts.signupConsent),
@@ -175,13 +177,15 @@ export function registerInviteHandlers(
       mfaStatusChecker: opts.mfaStatusChecker,
       accountLockout: opts.accountLockout,
       strictEmailVerification: flags.strictVerification,
-      passwordless: flags.passwordless,
+      codeLogin: flags.codeLogin,
+      passwordLogin: flags.passwordLogin,
     }),
   );
   r.writeHandler(
     createInviteSignupCompleteHandler({
       mfaStatusChecker: opts.mfaStatusChecker,
       passwordless: flags.passwordless,
+      passwordOptional: flags.codeLogin,
     }),
   );
 }

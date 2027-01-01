@@ -47,6 +47,13 @@ export type {
 } from "./feature.ts";
 export { authEmailPasswordEnvSchema, createAuthEmailPasswordFeature } from "./feature.ts";
 export {
+  checkAssignableInviteRole,
+  currentMembershipVersion,
+  type InviteRolePolicy,
+  inviteRolePolicyOf,
+  nameWithoutAutolinks,
+} from "./handlers/invite-create.write.ts";
+export {
   gateEnforceLockout,
   gateResolveAuthUser,
   gateVerifyPassword,
@@ -76,6 +83,7 @@ export {
   SIGNUP_TOKEN_KEY_PREFIXES,
   storeSignupToken,
 } from "./signup-token-store.ts";
+export { assertSignedTokenSecretsLongEnough } from "./validate-options.ts";
 export {
   type AuthPath,
   type AuthPaths,
@@ -85,6 +93,7 @@ export {
 } from "./web/auth-paths.ts";
 export {
   AUTH_EMAIL_PASSWORD_FEATURE,
+  AUTH_JOIN_LINK_FEATURE,
   AUTH_LOCKOUT_DEFAULT_DURATION_MINUTES,
   AUTH_LOCKOUT_DEFAULT_MAX_FAILED_ATTEMPTS,
   AuthErrors,

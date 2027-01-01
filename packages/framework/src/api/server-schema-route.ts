@@ -60,6 +60,7 @@ export function mountSchemaRoute(
         projectAppSchemaForRoles(
           stripDisabledFeaturesFromAppSchema(fullSchema, options.registry, disabledFeatureNames),
           roles,
+          options.registry,
         ),
         roles,
         (queryQn) => options.registry.getQueryHandler(queryQn)?.access,

@@ -89,8 +89,12 @@ export const tenantInvitationExportHook: UserDataExportHook = async (ctx) => {
         typeof rawEmail === "string"
           ? await decryptStoredPii(rawEmail, "email", "user-data-rights:invitation-hook")
           : rawEmail;
+      const rawName = r["inviteeName"];
       return {
         email: decryptedEmail,
+        ...(typeof rawName === "string" && {
+          name: await decryptStoredPii(rawName, "inviteeName", "user-data-rights:invitation-hook"),
+        }),
         role: r["role"],
         status: r["status"],
         expiresAt: String(r["expiresAt"] ?? ""),
@@ -137,7 +141,7 @@ export const tenantInvitationDeleteHook: UserDataDeleteHook = async (ctx, strate
         );
       } else {
         const pseudonymized = await crud.update(
-          { id, changes: { email: forgottenInvitationEmail(id) } },
+          { id, changes: { email: forgottenInvitationEmail(id), inviteeName: null } },
           systemUser,
           ctx.db,
           { skipOptimisticLock: true, writePurpose: WritePurposes.erasure },

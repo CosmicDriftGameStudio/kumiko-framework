@@ -34,7 +34,7 @@ import { AuthCard, AuthNotice, useUrlToken } from "./auth-form-primitives.tsx";
 import { AuthErrors, AuthQueries } from "./constants.ts";
 import { LinkUnusable } from "./link-unusable.tsx";
 import { failureFromErrorField, isRecord, type LoginFailure } from "./login-failure.ts";
-import { isPasswordlessApp, WithLoginOptions } from "./login-options.tsx";
+import { offersLoginCode, WithLoginOptions } from "./login-options.tsx";
 import { reasonToKey } from "./login-screen.tsx";
 import { SessionContext, UNAUTHENTICATED } from "./session.tsx";
 import type { InviteInfo } from "./static-account.ts";
@@ -128,7 +128,7 @@ export function InviteAcceptScreen({
   return (
     <WithLoginOptions>
       {(options) => {
-        const passwordless = isPasswordlessApp(options);
+        const passwordless = offersLoginCode(options);
         return dispatcher === undefined ? (
           <InviteAcceptBody
             {...rest}
@@ -146,7 +146,7 @@ export function InviteAcceptScreen({
 
 type InviteAcceptBodyProps = Omit<InviteAcceptScreenProps, "token"> & {
   readonly token: string;
-  /** The app has no password login: new accounts get none, existing ones confirm with a mailed code. */
+  /** The app offers the code login: new accounts get no password, existing ones confirm with a mailed code. */
   readonly passwordless: boolean;
 };
 

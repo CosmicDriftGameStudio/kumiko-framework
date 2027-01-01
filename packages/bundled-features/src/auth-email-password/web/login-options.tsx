@@ -15,6 +15,11 @@ export function isPasswordlessApp(options: LoginOptions | null): boolean {
   return options?.loginMethods !== undefined && !options.loginMethods.includes("password");
 }
 
+// Invited people of such an app set no password: the mail link already proved the address.
+export function offersLoginCode(options: LoginOptions | null): boolean {
+  return options?.loginMethods?.includes("code") === true;
+}
+
 type LoginOptionsChildren = (options: LoginOptions | null) => ReactNode;
 
 function QueriedLoginOptions({ children }: { readonly children: LoginOptionsChildren }): ReactNode {

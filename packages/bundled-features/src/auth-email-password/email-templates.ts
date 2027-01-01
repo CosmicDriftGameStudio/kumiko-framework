@@ -70,6 +70,9 @@ export const AUTH_MAIL_EN: Readonly<Record<string, string>> = {
     "You agreed to receive tips and offers by email. You can unsubscribe in any of these emails.",
   "auth.mail.activation.ignore":
     "If you didn't sign up, you can ignore this email — no account is created until you open the link.",
+  "auth.mail.joinRequest.subject": "New request to join",
+  "auth.mail.joinRequest.intro": "{name} would like to join.",
+  "auth.mail.joinRequest.action": "Open the team page to let them in.",
   "auth.mail.invite.subject": "Workspace invitation",
   "auth.mail.invite.greeting": "Hi,",
   "auth.mail.invite.intro": "You have been invited to a workspace.",

@@ -317,9 +317,9 @@ function LoginScreenBody({
   const offersPassword = methods.includes("password");
   const offersCode = methods.includes("code");
   // A mail link with a code always opens the code way, even if the password form is the default.
-  const [codeChosen, setCodeChosen] = useState(wasOpenedByCodeLink);
+  const [codeChosen, setCodeChosen] = useState(() => (wasOpenedByCodeLink() ? true : null));
   const [sendCodeOnOpen, setSendCodeOnOpen] = useState(false);
-  const showCodeForm = offersCode && (!offersPassword || codeChosen);
+  const showCodeForm = offersCode && (!offersPassword || (codeChosen ?? methods[0] === "code"));
 
   const passkeyButton = offersPasskey ? (
     <HintedAction hint={t("auth.login.passkeyHint")}>
@@ -438,7 +438,7 @@ function LoginScreenWithQueriedOptions(props: LoginScreenProps): ReactNode {
     },
   );
   // Which ways exist is only known with the answer; asking early would flash the password first.
-  if (props.confirmFor !== undefined && loading) return null;
+  if (loading && (props.confirmFor !== undefined || props.loginMethods === undefined)) return null;
   return <LoginScreenContent {...props} loginOptions={data} />;
 }
 

@@ -169,6 +169,7 @@ export async function resolveDevBootConfig(
     effectiveAuth,
     options.listDefaults,
     options.memberRowActions,
+    options.additionalMemberDirectoryRoles,
   );
   return { stackSeeds, wiring, envSource, effectiveAuth, unsubscribeLinks, extraRoutes, features };
 }

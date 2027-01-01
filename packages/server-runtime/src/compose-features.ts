@@ -14,6 +14,7 @@
 // ones (e.g. authClaims hooks on user/tenant).
 
 import {
+  AUTH_JOIN_LINK_FEATURE,
   AUTH_SELF_REGISTRATION_FEATURE,
   type AuthEmailPasswordOptions,
   createAuthEmailPasswordFeature,
@@ -64,6 +65,8 @@ export type ComposeFeaturesOptions = {
   readonly listDefaults?: ListDefaultsOptions;
   /** Extra row actions of the /members screen; only applies with includeBundled, where tenant is built here. Apps that mount tenant themselves pass them to createTenantFeature. */
   readonly memberRowActions?: readonly RowAction[];
+  /** See TenantFeatureOptions.additionalMemberDirectoryRoles. */
+  readonly additionalMemberDirectoryRoles?: readonly string[];
 };
 
 // Output of a first composeFeatures pass comes back as app features when a caller composes twice (the app
@@ -107,7 +110,12 @@ export function composeFeatures(
     createTenantFeature({
       inviteScreen: Boolean(authOptions?.invite),
       assignableAppRoles: collectAssignableAppRoles(dedupedAppFeatures),
+      // Mounting the link feature is the one switch: its panel sits on the tenant screen built here.
+      joinLink: dedupedAppFeatures.some((f) => f.name === AUTH_JOIN_LINK_FEATURE),
       ...(options.memberRowActions && { memberRowActions: options.memberRowActions }),
+      ...(options.additionalMemberDirectoryRoles && {
+        additionalMemberDirectoryRoles: options.additionalMemberDirectoryRoles,
+      }),
     }),
     createAuthEmailPasswordFeature(authOptions ?? {}),
     // signup-request/signup-confirm are registered whenever authOptions.signup

@@ -3,6 +3,7 @@
 
 import { beforeAll, describe, expect, test } from "bun:test";
 import { seedRow, setupTestStackForSuite } from "@cosmicdrift/kumiko-testing/helpers";
+import type { ListAggregateResult } from "@cosmicdrift/kumiko-types/list-aggregate-types";
 import type { OwnershipRule } from "@cosmicdrift/kumiko-types/ownership";
 import * as z from "zod";
 import { entityOverHttp } from "../../__tests__/framework-stage.ts";
@@ -17,6 +18,7 @@ import {
   createReferenceField,
   createTextField,
   defineFeature,
+  from,
 } from "../index.ts";
 import type { SessionUser } from "../types/index.ts";
 import { stubQuery } from "./boot-fixtures.ts";
@@ -41,11 +43,26 @@ const propertyEntity = createEntity({
   access: { read: { Admin: "all", Member: ownTeam }, write: { Admin: "all" } },
 });
 const propertyReference = { ...testFixture, entity: "property" };
+const personEntity = createEntity({
+  name: "person",
+  fields: { displayName: requiredText, email: requiredText, status: requiredText },
+  fieldsShownInRefs: ["displayName"],
+});
+const personReference = { ...testFixture, entity: "person" };
 const leaseEntity = createEntity({
   name: "lease",
   fields: {
     propertyId: createReferenceField(propertyReference),
     extraIds: createReferenceField({ ...propertyReference, multiple: true }),
+    ownerId: createTextField(testFixture),
+    // Only the owner of a lease may read which property it is billed to.
+    billedId: createReferenceField({
+      ...propertyReference,
+      labelField: "name",
+      access: { read: { Admin: "all", Member: from("user:id", "ownerId") } },
+    }),
+    personId: createReferenceField(personReference),
+    contactId: createReferenceField({ ...personReference, labelField: "email" }),
   },
 });
 
@@ -66,6 +83,7 @@ const write = { access: { roles: ["Admin"] } };
 const read = { access: { openToAll: { reason: "the entity rules decide who sees a row" } } };
 const refsFeature = defineFeature("refs", (r) => {
   r.crud(propertyEntity, { write, read });
+  r.crud(personEntity, { write, read });
   r.crud(leaseEntity, { write, read });
 });
 const ownersFeature = defineFeature("owners", (r) => {
@@ -149,6 +167,56 @@ describe("the targets of a reference", () => {
     const { rows } = await leases.list(viewer);
     expect(shown(rows.find((row) => row["id"] === id))).toEqual(expected);
     expect(shown(await leases.detail(id, viewer))).toEqual(expected);
+  });
+});
+
+describe("a reference field the viewer may not read", () => {
+  const leases = entityOverHttp(stack, "refs", "lease");
+  const member = createTestUser({ id: 64, roles: ["Member"], claims: { team: "team-c" } });
+  let own = "";
+  let foreign = "";
+  let billed = "";
+
+  beforeAll(async () => {
+    const properties = entityOverHttp(stack, "refs", "property");
+    billed = (await properties.create({ name: "Gamma", teamId: "team-c" })).id;
+    own = (await leases.create({ ownerId: member.id, billedId: billed })).id;
+    foreign = (await leases.create({ ownerId: admin.id, billedId: billed })).id;
+  });
+
+  test("is neither loaded nor named, row by row", async () => {
+    const { rows } = await leases.list(member);
+    const refsOf = (id: string) => rows.find((row) => row["id"] === id)?.["_refs"];
+    expect(refsOf(own)).toHaveProperty("billedId.name", "Gamma");
+    expect(refsOf(foreign)).not.toHaveProperty("billedId");
+    expect(await leases.detail(foreign, member)).not.toHaveProperty("_refs.billedId");
+  });
+
+  test("still labels the groups the viewer may count", async () => {
+    const { groups } = await stack.http.queryOk<ListAggregateResult>(
+      "refs:query:lease:list",
+      { aggregate: { groupBy: "billedId", measures: [] } },
+      member,
+    );
+    expect(groups).toContainEqual({ key: billed, count: 1, measures: [], label: "Gamma" });
+  });
+});
+
+describe("an entity that names the fields its references show", () => {
+  const leases = entityOverHttp(stack, "refs", "lease");
+
+  test("shows id, those fields and the labelField of the reference", async () => {
+    const people = entityOverHttp(stack, "refs", "person");
+    const person = { displayName: "Paul", email: "paul@example.test", status: "active" };
+    const { id } = await people.create(person);
+    const lease = await leases.create({ personId: id, contactId: id });
+    const refs = (await leases.detail(lease.id))?.["_refs"];
+    expect(refs).toMatchObject({
+      personId: { id, displayName: "Paul" },
+      contactId: { id, displayName: "Paul", email: "paul@example.test" },
+    });
+    expect(Object.keys(Reflect.get(Object(refs), "personId"))).toEqual(["id", "displayName"]);
+    expect(refs).not.toHaveProperty("contactId.status");
   });
 });
 

@@ -35,6 +35,7 @@ export {
   type TenantStreamBackfillResult,
 } from "./stream-tenant-backfill.ts";
 export {
+  DEFAULT_INVITE_ROLE_OPTIONS,
   MEMBERS_SCREEN_ID,
   OWNER_INVITE_ROLE_OPTIONS,
   TENANT_FEATURE,

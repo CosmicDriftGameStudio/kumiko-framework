@@ -73,4 +73,5 @@ export const TokenPurpose = {
   passwordReset: "reset",
   emailVerification: "verify",
   accountUnlock: "unlock",
+  joinLink: "join",
 } as const;

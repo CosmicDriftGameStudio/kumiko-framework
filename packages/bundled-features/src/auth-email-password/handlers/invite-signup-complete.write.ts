@@ -57,6 +57,7 @@ import {
 const InviteSignupCompleteSchema = z.object({
   token: z.string().min(1),
   password: optionalNewPasswordSchema,
+  name: z.string().trim().min(1).max(120).optional(),
 });
 
 export type InviteSignupCompleteData =
@@ -100,7 +101,10 @@ export function createInviteSignupCompleteHandler(opts: InviteSignupCompleteOpti
           piiReason: "auth:invite-signup-complete",
         },
         (invitation, dbConn) =>
-          acceptInvitationAndCreateUser(ctx, opts, invitation, dbConn, newPassword.password),
+          acceptInvitationAndCreateUser(ctx, opts, invitation, dbConn, {
+            password: newPassword.password,
+            name: event.payload.name,
+          }),
       );
     },
   });
@@ -111,7 +115,7 @@ async function acceptInvitationAndCreateUser(
   opts: InviteSignupCompleteOptions,
   invitation: PendingInvitation,
   dbRunner: DbRunner,
-  password: string | undefined,
+  chosen: { readonly password: string | undefined; readonly name: string | undefined },
 ): Promise<WriteResult<InviteSignupCompleteData>> {
   const invitationTenantId = invitation.tenantId;
   const invitationEmail = invitation.email;
@@ -134,8 +138,9 @@ async function acceptInvitationAndCreateUser(
   const registrationLocale = registrationLocaleFromRequest();
   const { id: userId } = await seedUserWithOptionalPassword(dbRunner, {
     email: invitationEmail,
-    ...(password !== undefined && { password }),
-    displayName: invitationEmail.split("@")[0] ?? invitationEmail,
+    ...(chosen.password !== undefined && { password: chosen.password }),
+    displayName:
+      chosen.name ?? invitation.inviteeName ?? invitationEmail.split("@")[0] ?? invitationEmail,
     emailVerified: true,
     ...registrationLocale,
     ...(invitationGlobalRoles.length > 0 && { roles: invitationGlobalRoles }),

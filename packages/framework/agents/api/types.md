@@ -12,6 +12,7 @@ type SetupTestStackFromFeaturesOptions = Omit<TestStackOptions, "features"> & {
   authOptions?: ComposeFeaturesOptions["authOptions"];
   listDefaults?: ComposeFeaturesOptions["listDefaults"];
   memberRowActions?: ComposeFeaturesOptions["memberRowActions"];
+  additionalMemberDirectoryRoles?: ComposeFeaturesOptions["additionalMemberDirectoryRoles"];
   presets?: TestStackPreset[];
 };
 type TestStackPreset = "config" | "template-resolver";
@@ -1192,6 +1193,12 @@ type PagedListRequest<TSortField extends string> = {
   totalCount?: boolean | undefined;
 };
 type PagedListRowValue = string | number | boolean | null;
+```
+
+## packages/framework/src/engine/project-app-schema-for-roles.ts
+
+```ts
+type Registry = Pick<Registry, "getEntity" | "getWriteHandler">;
 ```
 
 ## packages/framework/src/engine/projection-helpers.ts
@@ -4029,6 +4036,17 @@ type RegisterEntityCrudOptions = {
 };
 ```
 
+## packages/types/src/entity-index.ts
+
+```ts
+type EntityIndexDef = { // Composite index on an entity.
+  columns: [ string, ...string[] ];
+  unique?: boolean;
+  name?: string;
+  where?: unknown; // Optional SQL fragment for a partial index — `CREATE [UNIQUE] INDEX ...
+};
+```
+
 ## packages/types/src/entity-row-visibility.ts
 
 ```ts
@@ -4508,12 +4526,6 @@ type EntityEventMigration = {
   transform: (fields: Readonly<Record<string, unknown>>, ctx: EventUpcastCtx) => Record<string, unknown> | Promise<Record<string, unknown>>;
 };
 type EntityFieldDefinition = Exclude<FieldDefinition, TextFieldDef | LongTextFieldDef> | EntityTextFieldDef | EntityLongTextFieldDef;
-type EntityIndexDef = { // Composite index on an entity.
-  columns: [ string, ...string[] ];
-  unique?: boolean;
-  name?: string;
-  where?: unknown; // Optional SQL fragment for a partial index — `CREATE [UNIQUE] INDEX ...
-};
 type EntityLongTextFieldDef = LongTextFieldDef & ResolvedPiiStance;
 type EntityTextFieldDef = TextFieldDef & ResolvedPiiStance;
 type EntityVerbDef = { // A named update event of an entity: `executor.update(..., { verb })` appends `<entity>.<verb>` with the `updated` payload.
