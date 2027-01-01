@@ -23,4 +23,10 @@ describe("byNewestFirst", () => {
     const b = draft("bbbb", "2026-01-01T00:00:00.000Z");
     expect([a, b].sort(byNewestFirst)).toEqual([b, a].sort(byNewestFirst));
   });
+
+  test("orders by time when one of two times has fewer digits", () => {
+    const older = { id: "b", draftKey: "b", stepIndex: 0, savedAt: "2026-01-01T00:00:00.5Z" };
+    const newer = { id: "a", draftKey: "a", stepIndex: 0, savedAt: "2026-01-01T00:00:00.512Z" };
+    expect([older, newer].sort(byNewestFirst)).toEqual([newer, older]);
+  });
 });

@@ -20,6 +20,8 @@ const SESSION_UNKNOWN_DEVICE_KEY = "sessions.device.unknown";
 // The phone list shows this i18n key as the row's second mark; null on every other row.
 const SESSION_MINE_THIS_DEVICE_KEY = "sessions.mine.current.thisDevice";
 
+const epochOf = (lastSeenAt: Temporal.Instant | null): number => lastSeenAt?.epochMilliseconds ?? 0;
+
 // "My live sessions" — the backing data for a devices/sessions UI. Returns
 // ONLY the current user's own, currently-live sessions, ordered by most-
 // recently-used first. Revoked and expired rows excluded. Paged
@@ -62,7 +64,7 @@ export const mineQuery = definePagedQueryHandler({
       id: string;
       createdAt: unknown;
       expiresAt: unknown;
-      lastSeenAt: unknown;
+      lastSeenAt: Temporal.Instant | null;
       ip: string | null;
       userAgent: string | null;
     }>(
@@ -105,7 +107,7 @@ export const mineQuery = definePagedQueryHandler({
     for (const { deviceKey, ...row } of decryptedRows) {
       const shown = byDevice.get(deviceKey ?? row.id);
       const latest =
-        shown === undefined || String(row.lastSeenAt) > String(shown.lastSeenAt) ? row : shown;
+        shown === undefined || epochOf(row.lastSeenAt) > epochOf(shown.lastSeenAt) ? row : shown;
       byDevice.set(deviceKey ?? row.id, {
         ...latest,
         sessionCount: (shown?.sessionCount ?? 0) + 1,

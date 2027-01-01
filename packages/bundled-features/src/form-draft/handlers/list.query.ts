@@ -1,4 +1,5 @@
 import { defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { listDraftsByScreen } from "../lookup.ts";
 import { listDraftsPayloadSchema } from "../schemas.ts";
 import { FORM_DRAFT_ACCESS } from "../web/constants.ts";
@@ -16,9 +17,10 @@ type DraftListItem = ListDraftsResult["drafts"][number];
 
 // Two saves landing in the same millisecond tie on savedAt — there's no
 // knowable "true" order between them, so `id` only buys a deterministic,
-// repeatable result, not chronological accuracy.
+// repeatable result, not chronological accuracy. Compared as instants: as text "12.5Z" sorts
+// after "12.512Z", because an instant drops its trailing zeros.
 export function byNewestFirst(a: DraftListItem, b: DraftListItem): number {
-  return b.savedAt.localeCompare(a.savedAt) || b.id.localeCompare(a.id);
+  return Temporal.Instant.compare(b.savedAt, a.savedAt) || b.id.localeCompare(a.id);
 }
 
 // list — the fallback path for resuming a draft whose draftId the client

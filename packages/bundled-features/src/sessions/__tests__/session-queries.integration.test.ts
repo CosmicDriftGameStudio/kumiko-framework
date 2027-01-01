@@ -174,6 +174,20 @@ describe("mine", () => {
     expect(rows.find(({ id }) => id === latest.sid)).toMatchObject({ sessionCount: 2 });
   });
 
+  test("shows the latest of equal sign-ins when its time has more digits", async () => {
+    const member = await signUp();
+    const earlier = "33333333-3333-3333-3333-000000000000";
+    const latest = "33333333-3333-3333-3333-000000000001";
+    const device = { userId: member.userId, ip: "203.0.113.7", userAgent: "Laptop/1.0" };
+    await app.seedSessions([
+      { ...device, id: earlier, lastSeenAt: Temporal.Instant.from("2026-01-01T00:00:00.5Z") },
+      { ...device, id: latest, lastSeenAt: Temporal.Instant.from("2026-01-01T00:00:00.512Z") },
+    ]);
+
+    const { rows } = await mine(member);
+    expect(rows.map(({ id }) => id).sort()).toEqual([member.sid, latest].sort());
+  });
+
   test("hides an expired session that nobody revoked", async () => {
     const member = await signUp();
     const expiresAt = Temporal.Now.instant().subtract({ hours: 1 });
