@@ -63,6 +63,12 @@ describe("sumEmbeddedListColumn", () => {
     expect(sumEmbeddedListColumn(rows, "amount")).toBe(150);
   });
 
+  test("cuts off float noise, within one column and across several", () => {
+    const rows = [{ net: 1.1, tax: 0.1 }, { net: 2.2, tax: 0.2 }];
+    expect(sumEmbeddedListColumn(rows, "net")).toBe(3.3);
+    expect(sumEmbeddedListColumn(rows, "net", "tax")).toBe(3.6);
+  });
+
   test("returns 0 for an empty rows array", () => {
     expect(sumEmbeddedListColumn([], "amount")).toBe(0);
   });
