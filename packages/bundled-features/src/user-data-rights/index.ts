@@ -1,5 +1,6 @@
 export { deletionTokenSecretEnvSchema } from "./env.ts";
 export { createUserDataRightsFeature } from "./feature.ts";
+export { resolveForgetRunArgs } from "./handlers/run-forget-cleanup.write.ts";
 export {
   denyIfTargetBeyondAdminReach,
   resolveAdminReachOverUser,
@@ -24,7 +25,15 @@ export type { SendDeletionExecutedEmailFn } from "./run-forget-cleanup.ts";
 // independently consult a DIFFERENT entity's retention (for example,
 // the host-entity check in notes-history's user-data-hooks.ts) reuse this instead of
 // re-deriving the anonymize/delete split.
-export { policyToStrategy, runForgetCleanup } from "./run-forget-cleanup.ts";
+export {
+  createUserErasureRun,
+  createUserForgetProgress,
+  eraseExportJobsOfUser,
+  policyToStrategy,
+  readUserToErase,
+  runForgetCleanup,
+  runUserDeleteHooks,
+} from "./run-forget-cleanup.ts";
 export type { UserExportBundle } from "./run-user-export.ts";
 export { runUserExport } from "./run-user-export.ts";
 export { downloadAttemptEntity, downloadAttemptsTable } from "./schema/download-attempt.ts";

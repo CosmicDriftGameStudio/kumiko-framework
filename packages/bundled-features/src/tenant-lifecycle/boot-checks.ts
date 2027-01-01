@@ -94,6 +94,35 @@ export function validateTenantDestroyHookShapes(features: readonly FeatureDefini
   }
 }
 
+// validateTenantDataHookCoverage only sees `tenantOwned` fields; every other tenant-bound entity
+// without a destroy hook would outlive its tenant silently.
+export function warnIfEntitiesSurviveTenantDestroy(features: readonly FeatureDefinition[]): void {
+  const usages = features.flatMap((feature) =>
+    feature.extensionUsages.filter((usage) => usage.extensionName === EXT_TENANT_DATA),
+  );
+  const hooked = new Set(usages.map((usage) => usage.entityName));
+  const surviving = features.flatMap((feature) =>
+    [...entitiesOf(feature)]
+      .filter(([entityName, entity]) => {
+        // Not bound to one tenant, or purged by the stages through tenantRef.
+        // systemStream is the global entities: the boot validator only allows the two together.
+        if (entity.systemStream === true) return false;
+        if (entity.tenantRef !== undefined) return false;
+        // Forgotten by the tenant-row stage itself (forgetMemberships).
+        if (entityName === "tenant-membership" && feature.name === "tenant") return false;
+        const delegatedOwner = DELEGATED_DESTROY_HOOK_OWNERS.get(entityName);
+        if (delegatedOwner !== undefined) return delegatedOwner !== feature.name;
+        return !hooked.has(entityName);
+      })
+      .map(([entityName]) => `"${entityName}" (feature "${feature.name}")`),
+  );
+  // skip: every tenant-bound entity is covered.
+  if (surviving.length === 0) return;
+  log.warn(
+    `tenant destroy will leave the rows of these entities behind: ${surviving.join(", ")}. Register r.applyExtension({ name: EXT_TENANT_DATA, entity, destroy }) for each, or a documented no-op destroy if its rows may outlive the tenant.`,
+  );
+}
+
 // `files-tenant-data` is opt-in (files stays usable without tenant-lifecycle),
 // so a tenant-lifecycle app that mounts `files` but forgets it destroys the
 // tenant's fileRef rows and storage binaries never — only a warning, since

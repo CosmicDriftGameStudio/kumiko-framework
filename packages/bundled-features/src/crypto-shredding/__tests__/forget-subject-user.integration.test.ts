@@ -1,17 +1,26 @@
 // forget-subject for a user of an app with accounts: erasing only the key would leave the
 // forgotten user's credentials live, so the forget also closes the login door.
 
-import { describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import {
   computeBlindIndex,
   configureBlindIndexKey,
+  configuredPiiSubjectKms,
   configurePiiSubjectKms,
   InMemoryKmsAdapter,
 } from "@cosmicdrift/kumiko-framework/crypto";
 import { fetchOne, selectMany, tableExists } from "@cosmicdrift/kumiko-framework/db";
-import { SYSTEM_TENANT_ID, type TenantId } from "@cosmicdrift/kumiko-framework/engine";
+import {
+  defineFeature,
+  EXT_USER_DATA,
+  SYSTEM_TENANT_ID,
+  type TenantId,
+  type UserDataDeleteHook,
+} from "@cosmicdrift/kumiko-framework/engine";
 import { eventsTable } from "@cosmicdrift/kumiko-framework/event-store";
+import { createInMemoryFileProvider } from "@cosmicdrift/kumiko-framework/files";
+import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { rebuildProjection } from "@cosmicdrift/kumiko-framework/pipeline";
 import { reindexEntity } from "@cosmicdrift/kumiko-framework/search";
 import { createMeilisearchAdapter } from "@cosmicdrift/kumiko-framework/search/meilisearch";
@@ -22,6 +31,7 @@ import {
   seedRow,
   seedRowViaEventStore,
   storedEvents,
+  subjectKeysForEachTest,
 } from "@cosmicdrift/kumiko-testing/helpers";
 import { type TestStackOptions, unsafePushTables } from "@cosmicdrift/kumiko-testing/stack";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
@@ -35,6 +45,15 @@ import { createTenantFeature } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { USER_STATUS, userEntity, userTable } from "../../user/index.ts";
 import { principalStatusPlugin } from "../../user/principal-status.ts";
+import {
+  dataRightsSuite,
+  newTenantId,
+} from "../../user-data-rights/__tests__/data-rights-stage.ts";
+import { ownedRows } from "../../user-data-rights/__tests__/owned-rows.ts";
+import { updateUserLifecycle } from "../../user-data-rights/index.ts";
+import { EXPORT_JOB_STATUS } from "../../user-data-rights/schema/export-job.ts";
+import { FORGET_SUBJECT_QUALIFIED_NAME, SUBJECT_FORGOTTEN_EVENT_NAME } from "../constants.ts";
+import { createCryptoShreddingFeature } from "../feature.ts";
 import {
   denied,
   dpo,
@@ -298,5 +317,127 @@ describe.each([
     const refused = await refusal(userSubject(crypto.randomUUID()));
 
     expect(refused).toBe("403 target_user_not_in_admin_tenant");
+  });
+});
+
+describe("forget-subject in an app with user-data-rights", () => {
+  const diaries = ownedRows("diary");
+  let hookBehaviour: "erase" | "throw" | "incomplete" = "erase";
+  const erase: UserDataDeleteHook = async (ctx, strategy) => {
+    if (hookBehaviour === "throw") throw new Error("diary store down");
+    await diaries.erase(ctx, strategy);
+    return hookBehaviour === "incomplete"
+      ? { status: "incomplete", reason: "provider copy remains" }
+      : undefined;
+  };
+  const probe = defineFeature("forget-account-probe", (r) => {
+    r.entity(diaries.entity);
+    r.applyExtension({
+      name: EXT_USER_DATA,
+      entity: diaries.name,
+      export: async () => null,
+      delete: erase,
+    });
+  });
+
+  const files = createInMemoryFileProvider();
+  const { stack, member, rowOf, requestExport, runExports, jobOf } = dataRightsSuite({
+    fileStore: files,
+    features: [createCryptoShreddingFeature(), probe],
+  });
+  subjectKeysForEachTest();
+  beforeEach(() => {
+    hookBehaviour = "erase";
+    files.clear();
+  });
+
+  async function userWithData() {
+    const user = await member({ tenants: [newTenantId()] });
+    const tenantDb = createTenantDb({
+      db: stack.db,
+      tenantId: user.tenantId,
+      mode: "system",
+      reason: "test stores a row of the user",
+    });
+    const stored = await diaries.executor.create({ text: "private" }, user, tenantDb);
+    if (!stored.isSuccess) throw new Error(`diary not stored: ${stored.error.code}`);
+    const jobId = await requestExport(user);
+    await runExports();
+    expect(files.keys().filter((key) => key.includes("exports/"))).toHaveLength(1);
+    return { user, jobId };
+  }
+
+  const forgetAccount = (userId: string) =>
+    stack.http.writeOk<{ incomplete: readonly Record<string, unknown>[] }>(
+      FORGET_SUBJECT_QUALIFIED_NAME,
+      { subject: userSubject(userId), reason: "authority request #42 (Art. 17)" },
+      systemAdmin,
+    );
+
+  const diaryRows = () => selectMany(stack.db, diaries.table);
+  const zips = () => files.keys().filter((key) => key.includes("exports/"));
+
+  async function expectErased(userId: string, jobId: string) {
+    expect(await diaryRows()).toEqual([]);
+    expect(zips()).toEqual([]);
+    expect(await jobOf(jobId)).toMatchObject({
+      status: EXPORT_JOB_STATUS.Done,
+      downloadStorageKey: null,
+    });
+    expect(await rowOf({ id: userId })).toMatchObject({
+      status: USER_STATUS.Deleted,
+      passwordHash: null,
+    });
+  }
+
+  test("one command runs the delete hooks and removes the export bundle", async () => {
+    const { user, jobId } = await userWithData();
+
+    expect((await forgetAccount(user.id)).incomplete).toEqual([]);
+
+    await expectErased(user.id, jobId);
+  });
+
+  test("a second call heals an account that is Deleted while its data is still there", async () => {
+    const { user, jobId } = await userWithData();
+    await updateUserLifecycle(stack.db, user.id, { status: USER_STATUS.Deleted });
+    expect(await diaryRows()).toHaveLength(1);
+
+    await forgetAccount(user.id);
+
+    await expectErased(user.id, jobId);
+  });
+
+  test("a throwing hook rolls everything back", async () => {
+    const { user } = await userWithData();
+    hookBehaviour = "throw";
+
+    const response = await stack.http.write(
+      FORGET_SUBJECT_QUALIFIED_NAME,
+      { subject: userSubject(user.id), reason: "authority request #42 (Art. 17)" },
+      systemAdmin,
+    );
+
+    expect(response.status).toBe(500);
+    expect(await diaryRows()).toHaveLength(1);
+    expect(zips()).toHaveLength(1);
+    expect((await rowOf(user)).status).toBe(USER_STATUS.Active);
+    expect(await storedEvents(stack.db, { type: SUBJECT_FORGOTTEN_EVENT_NAME })).toEqual([]);
+    const key = await configuredPiiSubjectKms()?.getKey(userSubject(user.id), {
+      requestId: "test",
+    });
+    expect(key).toBeDefined();
+  });
+
+  test("an incomplete hook is named in the answer and the erasure goes on", async () => {
+    const { user, jobId } = await userWithData();
+    hookBehaviour = "incomplete";
+
+    const { incomplete } = await forgetAccount(user.id);
+
+    expect(incomplete).toEqual([
+      { tenantId: user.tenantId, entityName: "diary", reason: "provider copy remains" },
+    ]);
+    await expectErased(user.id, jobId);
   });
 });

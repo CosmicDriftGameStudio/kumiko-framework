@@ -180,6 +180,17 @@ describe("detail and list", () => {
     expect((await users.list()).map((row) => row["id"]).sort()).toEqual([id, other].sort());
   });
 
+  test("never hand the password hash to a SystemAdmin, neither by me, detail nor list", async () => {
+    const id = await users.create("hash@example.com", { passwordHash: "secret-hash" });
+    const answers = [
+      await users.me(id, { roles: ["SystemAdmin"] }),
+      await users.detail(id),
+      await users.list(),
+    ];
+    expect(JSON.stringify(answers)).not.toContain("secret-hash");
+    expect(JSON.stringify(answers)).not.toContain("passwordHash");
+  });
+
   test.each(["Admin", "TenantAdmin", "User"])("are denied to the role %s", async (role) => {
     const id = await users.create("target@example.com");
     const caller = strangerWith(role);

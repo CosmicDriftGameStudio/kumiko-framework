@@ -13,6 +13,7 @@ import { EXT_TENANT_DESTRUCTION_HOLD } from "../shared/index.ts";
 import {
   validateTenantDataHookCoverage,
   validateTenantDestroyHookShapes,
+  warnIfEntitiesSurviveTenantDestroy,
   warnIfFilesMountedWithoutTenantData,
 } from "./boot-checks.ts";
 import {
@@ -137,6 +138,7 @@ export function createTenantLifecycleFeature(): FeatureDefinition {
     r.bootCheck(({ features }) => validateTenantDataHookCoverage(features));
     r.bootCheck(({ features }) => validateTenantDestroyHookShapes(features));
     r.bootCheck(({ features }) => warnIfFilesMountedWithoutTenantData(features));
+    r.bootCheck(({ features }) => warnIfEntitiesSurviveTenantDestroy(features));
 
     r.defineEvent(DESTRUCTION_REQUESTED_EVENT_SHORT, destructionRequestedSchema, {
       piiFields: "none",

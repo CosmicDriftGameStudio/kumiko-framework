@@ -84,21 +84,21 @@ export const userEntity = createEntity({
       access: { write: access.privileged },
     }),
 
-    // Password material: only SYSTEM/SystemAdmin can read or write it.
+    // Password material: readable by the system role only, writable by SYSTEM/SystemAdmin.
     // auth-email-password reads it during login, writes it during registration
     // and password changes. Stripped from ordinary responses via read-access.
     // Kept Klasse 1 deliberately: find-for-auth.query.ts reads this row via a
     // raw fetchOne (bypassing the executor's decrypt on purpose, so a
-    // SystemAdmin session's ordinary query path never sees it) — a subject
+    // ordinary query path never sees it) — a subject
     // annotation would make the executor encrypt it on write while this
     // login-critical read stays raw, so verifyPassword would compare a
     // plaintext password against ciphertext and every login would fail once
     // a KMS is active. Already an irreversible one-way hash, access-gated to
-    // privileged read/write. Needs a blind-index lookup before this can be
+    // read and privileged write. Needs a blind-index lookup before this can be
     // subject-encrypted.
     passwordHash: createTextField({
       maxLength: 255,
-      access: { read: access.privileged, write: access.privileged },
+      access: { read: access.system, write: access.privileged },
       personal: false,
       reason: "credential_hash_read_without_decrypt",
     }),

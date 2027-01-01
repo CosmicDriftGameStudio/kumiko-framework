@@ -31,6 +31,7 @@ import {
   appendDomainEventCore,
   assertIrreversibleOperationAllowed,
 } from "@cosmicdrift/kumiko-framework/pipeline";
+import { getTemporal } from "@cosmicdrift/kumiko-framework/time";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import * as z from "zod";
 import { resolveRetentionPolicyForTenant, retentionKeepsRows } from "../../data-retention/index.ts";
@@ -41,7 +42,17 @@ import {
 import { revokeAllPatTokensForUser } from "../../personal-access-tokens/index.ts";
 import { eraseSubjectData, requireForTenant } from "../../shared/index.ts";
 import { USER_STATUS, userTable } from "../../user/index.ts";
-import { updateUserLifecycle } from "../../user-data-rights/index.ts";
+import {
+  createUserErasureRun,
+  createUserForgetProgress,
+  eraseExportJobsOfUser,
+  exportJobEntity,
+  readUserToErase,
+  resolveForgetRunArgs,
+  runUserDeleteHooks,
+  USER_DATA_RIGHTS_FEATURE,
+  updateUserLifecycle,
+} from "../../user-data-rights/index.ts";
 import {
   CRYPTO_SHREDDING_AGGREGATE_TYPE,
   CRYPTO_SHREDDING_FEATURE_NAME,
@@ -83,10 +94,10 @@ async function closeUserLoginDoor(
   ctx: HandlerContext,
   userId: string,
   runner: DbRunner,
-): Promise<void> {
+): Promise<{ readonly hasAccount: boolean }> {
   const userRow = await fetchOne(runner, userTable, { id: userId });
   // skip: no user row for this subject key (e.g. email subscribers); there is no door to close.
-  if (!userRow) return;
+  if (!userRow) return { hasAccount: false };
 
   await updateUserLifecycle(
     runner,
@@ -100,6 +111,61 @@ async function closeUserLoginDoor(
   if (ctx.registry.features.has("personal-access-tokens")) {
     await revokeAllPatTokensForUser(ctx.registry, runner, userId);
   }
+  return { hasAccount: true };
+}
+
+export type ForgetSubjectIncomplete = {
+  readonly tenantId: TenantId;
+  readonly entityName: string;
+  readonly reason: string;
+};
+
+const ACCOUNT_ERASURE_SCOPE_REASON = "forget-subject erases a user's data across all tenants";
+
+// The rest of the account's Art.-17 erasure, and it has to happen here: the forget-cleanup run
+// never picks up a Deleted account, and the hooks need the e-mail while the subject key lives.
+// Runs for an already Deleted account too, which heals one an earlier forget left behind.
+async function prepareAccountErasure(ctx: HandlerContext, userId: string, runner: DbRunner) {
+  const args = await resolveForgetRunArgs(ctx, runner, "crypto-shredding:forget-subject");
+  const run = createUserErasureRun({
+    ...args,
+    escapeHatchAuditSink: ctx.services._escapeHatchAuditSink,
+    escapeHatchAuditLog: ctx.obs.log,
+    actor: ctx.user.id,
+  });
+  const user = await readUserToErase(runner, userId);
+  const progress = createUserForgetProgress();
+  const skippedBundles: ForgetSubjectIncomplete[] = [];
+  return {
+    runDeleteHooks: () =>
+      runInSystemRowLevelSecurityScope(ACCOUNT_ERASURE_SCOPE_REASON, () =>
+        runUserDeleteHooks(run, runner, userId, user, progress),
+      ),
+    eraseExportJobs: () =>
+      runInSystemRowLevelSecurityScope(ACCOUNT_ERASURE_SCOPE_REASON, () =>
+        eraseExportJobsOfUser({
+          tx: runner,
+          userId,
+          now: getTemporal().Now.instant(),
+          buildStorageProvider: run.buildStorageProvider,
+          warnMissingStorage: (tenantId) =>
+            skippedBundles.push({
+              tenantId,
+              entityName: exportJobEntity.name,
+              reason: "missing_file_storage",
+            }),
+          onBundleTenant: () => {},
+        }),
+      ),
+    incomplete: (): readonly ForgetSubjectIncomplete[] => [
+      ...progress.incomplete.map(({ tenantId, entityName, reason }) => ({
+        tenantId,
+        entityName,
+        reason,
+      })),
+      ...skippedBundles,
+    ],
+  };
 }
 
 // The tenant that owns a record subject's row; the file purge is scoped to it.
@@ -187,7 +253,7 @@ export function createForgetSubjectWrite(opts: ForgetSubjectOptions = {}) {
     schema: forgetSubjectSchema,
     access: { roles: [ROLES.DataProtectionOfficer, ROLES.SystemAdmin] },
     description:
-      "Irreversibly crypto-shreds one user, tenant or record subject: forgets the rows of entities that declare forgetWithSubject, and, when the app opts in with eraseOwnedRecordKeys, erases the record keys of rows the user owns, purges its search documents, files and blind indexes, closes the user's login and has its encryption key erased right after commit, for supervisory-authority requests and operator recovery outside the automated Art. 17 cleanup pipeline.",
+      "Irreversibly crypto-shreds one user, tenant or record subject: forgets the rows of entities that declare forgetWithSubject, and, when the app opts in with eraseOwnedRecordKeys, erases the record keys of rows the user owns, purges its search documents, files and blind indexes, closes the user's login and has its encryption key erased right after commit. For a user with an account in an app with user-data-rights it also runs the full Art. 17 erasure in the same transaction (every EXT_USER_DATA delete hook in all current and former tenants, plus the user's export bundles), also on an account that is already Deleted; `incomplete` in the response lists what a hook could not erase. For supervisory-authority requests and operator recovery without a grace period.",
     // Erasing the subject key is irreversible: there is no undo, so an agent must
     // not be able to reach it at all.
     agent: { expose: false, risk: "high" },
@@ -198,6 +264,7 @@ export function createForgetSubjectWrite(opts: ForgetSubjectOptions = {}) {
         "the tenant-scope and retention checks and the row-owner lookups run against the subject's tenant, not necessarily the caller's; " +
         "the blind-index sweep, search purge and file purge address the subject across tenants; " +
         "the subject-forgotten events of owned record subjects land in each row's own tenant; " +
+        "the account's delete hooks and export bundles are erased in every tenant the user is or was in; " +
         "the user lifecycle update and PAT revoke run on the SYSTEM user stream.",
     },
     handler: async (event, ctx) => {
@@ -233,11 +300,14 @@ export function createForgetSubjectWrite(opts: ForgetSubjectOptions = {}) {
       if (retentionDenial) return refuseWithAudit(ctx, event, retentionDenial);
 
       const subject = subjectOfInput(raw);
-      await forgetInHandlerTransaction(ctx, event, {
+      const incomplete = await forgetInHandlerTransaction(ctx, event, {
         subject,
         eraseOwnedRecordKeys: opts.eraseOwnedRecordKeys === true,
       });
-      return { isSuccess: true as const, data: { subjectKey: subjectIdToKey(subject) } };
+      return {
+        isSuccess: true as const,
+        data: { subjectKey: subjectIdToKey(subject), incomplete },
+      };
     },
   });
 }
@@ -248,14 +318,18 @@ async function forgetInHandlerTransaction(
   ctx: HandlerContext,
   event: WriteEvent<z.infer<typeof forgetSubjectSchema>>,
   forget: { readonly subject: SubjectId; readonly eraseOwnedRecordKeys: boolean },
-): Promise<void> {
+): Promise<readonly ForgetSubjectIncomplete[]> {
   const { subject, eraseOwnedRecordKeys } = forget;
   const requestId = requestContext.get()?.requestId ?? "crypto-shredding:forget-subject";
   const crossTenantRunner = ctx.db.unsafeRawAllTenants();
   // DEK erase makes passwordHash unreadable, but status and PATs are separate credentials: the PAT
   // resolver only checks revokedAt/expiresAt. Sessions re-check the user row on every request.
+  let accountErasure: Awaited<ReturnType<typeof prepareAccountErasure>> | undefined;
   if (subject.kind === "user" && ctx.registry.features.has("user")) {
-    await closeUserLoginDoor(ctx, subject.userId, crossTenantRunner);
+    const { hasAccount } = await closeUserLoginDoor(ctx, subject.userId, crossTenantRunner);
+    if (hasAccount && ctx.registry.features.has(USER_DATA_RIGHTS_FEATURE)) {
+      accountErasure = await prepareAccountErasure(ctx, subject.userId, crossTenantRunner);
+    }
   }
   const recordTenantId = await owningTenantOfRecordSubject(
     crossTenantRunner,
@@ -272,6 +346,8 @@ async function forgetInHandlerTransaction(
     resolveDeleteBytes: resolveFileBytesDeleter(ctx),
     missingStorage: { mode: "fail" },
     eraseRows: async () => {
+      // Hooks first: they find their rows and the user's e-mail still intact.
+      await accountErasure?.runDeleteHooks();
       await forgetSubjectRows(ctx, subject);
       // Note bodies are keyed per note, so the subject's own key never reaches them.
       if (ctx.registry.features.has(NOTES_HISTORY_FEATURE_NAME)) {
@@ -284,6 +360,7 @@ async function forgetInHandlerTransaction(
       }
     },
   });
+  await accountErasure?.eraseExportJobs();
   // Fresh stream: the subject's own id may be an entity stream this forget just closed.
   await ctx.events.unsafeAppend({
     aggregateId: generateId(),
@@ -325,6 +402,7 @@ async function forgetInHandlerTransaction(
         ),
     );
   }
+  return accountErasure?.incomplete() ?? [];
 }
 
 export const forgetSubjectWrite = createForgetSubjectWrite();

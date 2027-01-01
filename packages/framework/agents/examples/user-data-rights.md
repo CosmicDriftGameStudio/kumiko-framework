@@ -18,30 +18,25 @@ A minimal notes domain with GDPR Art. 15+17+20 integrated without hand-written
 forget logic:
 
 ```ts illustration
-defineFeature("notes", (r) => {
-  r.requires({ features: ["user-data-rights"] });
-  r.entity({ name: "note", ...noteEntity });
-
-  r.applyExtension({
-    name: EXT_USER_DATA,
-    entity: "note",
-    export: async (ctx) => ({
-      entity: "note",
-      rows: await ctx.db
-        .select()
-        .from(notesTable)
-        .where(and(eq(notesTable.tenantId, ctx.tenantId), eq(notesTable.authorId, ctx.userId))),
-    }),
-    delete: async (ctx, strategy) => {
-      const where = and(eq(notesTable.tenantId, ctx.tenantId), eq(notesTable.authorId, ctx.userId));
-      if (strategy === "anonymize") {
-        await ctx.db.update(notesTable).set({ authorId: null }).where(where);
-      } else {
-        await ctx.db.delete(notesTable).where(where);
-      }
-    },
+const exportNotes: UserDataExportHook = async (ctx) => {
+  const rows = await selectMany<NoteRow>(ctx.db, notesTable, {
+    tenantId: ctx.tenantId,
+    authorId: ctx.userId,
   });
-});
+  if (rows.length === 0) return null;
+  return {
+    entity: "note",
+    rows: rows.map((row) => ({ id: row.id, title: row.title, body: row.body ?? "" })),
+  };
+};
+
+const deleteNotes: UserDataDeleteHook = async (ctx, strategy) => {
+  const where = { tenantId: ctx.tenantId, authorId: ctx.userId };
+  if (strategy === "anonymize") await updateMany(ctx.db, notesTable, { authorId: null }, where);
+  else await deleteMany(ctx.db, notesTable, where);
+};
+
+r.applyExtension({ name: EXT_USER_DATA, entity: "note", export: exportNotes, delete: deleteNotes });
 ```
 
 ## What runs automatically
@@ -80,7 +75,7 @@ included, under both strategies. The recipe's `mute` entity uses `userId` and `m
 1. User creates notes → rows stored with `authorId`.
 2. `request-export` queues job → `runUserExport` bundles user + note rows.
 3. `request-deletion` → grace period from compliance profile.
-4. `runForgetCleanup` calls your `delete` hook with resolved strategy.
+4. `runForgetCleanup` calls your `delete` hook with resolved strategy. `crypto-shredding:write:forget-subject` calls the same hooks at once, without a grace period.
 
 ## Tests
 

@@ -66,7 +66,7 @@ function registerExtensionEntityHooks(
     const existing = state.entityPreDeleteHooks.get(usage.entityName) ?? [];
     existing.push({
       fn: wrapped,
-      phase: HookPhases.afterCommit,
+      phase: HookPhases.inTransaction,
       featureName: EXTENSION_HOOK_OWNER,
     });
     state.entityPreDeleteHooks.set(usage.entityName, existing);
