@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { isPiiCiphertext } from "@cosmicdrift/kumiko-framework/crypto";
 import { asRawClient, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { localeDe } from "@cosmicdrift/kumiko-locale-de";
+import { userOfNewTenant } from "@cosmicdrift/kumiko-testing/helpers";
 import { type Account, postAnonymously } from "../../__tests__/account-stage.ts";
 import { deliveryAttemptsTable } from "../../delivery/tables.ts";
 import { USER_STATUS } from "../../user/index.ts";
@@ -182,11 +183,20 @@ describe("cancelling with the mailed token", () => {
     expect((await confirm(await requestedToken(as))).status).toBe(200);
   };
 
+  // Ends the member's sessions, so the mailed link is their way back.
+  const requestByAdmin = (as: Account) =>
+    stack.http.writeOk(
+      UserDataRightsHandlers.requestDeletionForUser,
+      { userId: as.id },
+      { ...userOfNewTenant(["Admin"]), tenantId: as.tenantId },
+    );
+
   test.each([
     ["in the session", requestInSession],
     ["by email", confirmByMail],
+    ["by an admin", requestByAdmin],
   ])("a deletion requested %s is undone once", async (_case, request) => {
-    const alice = await member();
+    const alice = await member({ tenants: [newTenantId()] });
     await request(alice);
     expect(await statusOf(alice)).toBe(DeletionRequested);
 

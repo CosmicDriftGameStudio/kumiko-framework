@@ -391,7 +391,9 @@ async function readUserBeforeDelete(db: DbRunner, userId: string): Promise<UserB
 }
 
 export interface UserToErase extends UserBeforeDelete {
-  /** Current and former tenants; a pseudo tenant for a user who never had one. */
+  /** Current and former tenants. */
+  readonly memberTenantIds: readonly TenantId[];
+  /** `memberTenantIds`, or a pseudo tenant for a user who never had one. */
   readonly hookTenantIds: readonly TenantId[];
 }
 
@@ -411,6 +413,7 @@ export async function readUserToErase(db: DbRunner, userId: string): Promise<Use
   // while the original PII stays — compliant-looking, but not compliant.
   return {
     ...before,
+    memberTenantIds: tenantIds,
     hookTenantIds: tenantIds.length > 0 ? tenantIds : [SYSTEM_TENANT_ID_FOR_ORPHANS],
   };
 }

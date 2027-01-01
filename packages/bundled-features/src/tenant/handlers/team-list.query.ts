@@ -24,6 +24,7 @@ type TeamStatus = "active" | "pending";
 
 type TeamRow = {
   readonly id: string;
+  readonly tenantId: string;
   readonly userId: string | null;
   readonly email: string | null;
   readonly displayName: string | null;
@@ -176,6 +177,7 @@ async function readMemberRows(
     const createdAt = row["insertedAt"];
     return {
       id: String(row["id"]),
+      tenantId,
       userId,
       email: null,
       displayName: null,
@@ -211,6 +213,7 @@ function invitationRowOf(row: Record<string, unknown>): TeamRow {
   const expiresAt = row["expiresAt"];
   return {
     id: String(row["id"]),
+    tenantId: String(row["tenantId"]),
     userId: null,
     email: null,
     displayName: null,

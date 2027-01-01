@@ -43,6 +43,7 @@ import { createPersonalAccessTokensFeature } from "../../personal-access-tokens/
 import { apiTokenTable } from "../../personal-access-tokens/schema/api-token.ts";
 import { createTenantFeature } from "../../tenant/index.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
+import { TenantHandlers } from "../../tenant/web/constants.ts";
 import { USER_STATUS, userEntity, userTable } from "../../user/index.ts";
 import { principalStatusPlugin } from "../../user/principal-status.ts";
 import {
@@ -401,11 +402,59 @@ describe("forget-subject in an app with user-data-rights", () => {
   test("a second call heals an account that is Deleted while its data is still there", async () => {
     const { user, jobId } = await userWithData();
     await updateUserLifecycle(stack.db, user.id, { status: USER_STATUS.Deleted });
+    await configuredPiiSubjectKms()?.eraseKey(userSubject(user.id), { requestId: "test" });
     expect(await diaryRows()).toHaveLength(1);
 
-    await forgetAccount(user.id);
+    const { incomplete } = await forgetAccount(user.id);
 
+    expect(incomplete).toEqual([
+      { tenantId: user.tenantId, entityName: "user", reason: "email_already_erased" },
+    ]);
     await expectErased(user.id, jobId);
+  });
+
+  test("a DPO may not forget a former member of another tenant, a SystemAdmin may", async () => {
+    const there = newTenantId();
+    const user = await member({ tenants: [dpo.tenantId, there] });
+    for (const tenantId of [dpo.tenantId, there]) {
+      const tenantDb = createTenantDb({
+        db: stack.db,
+        tenantId,
+        mode: "system",
+        reason: "test stores a row of the user",
+      });
+      const stored = await diaries.executor.create(
+        { text: "private" },
+        { ...user, tenantId },
+        tenantDb,
+      );
+      if (!stored.isSuccess) throw new Error(`diary not stored: ${stored.error.code}`);
+    }
+    await stack.http.writeOk(
+      TenantHandlers.removeMember,
+      { userId: user.id, tenantId: there },
+      systemAdmin,
+    );
+
+    const refused = await stack.http.writeErr(
+      FORGET_SUBJECT_QUALIFIED_NAME,
+      { subject: userSubject(user.id), reason: "authority request #42 (Art. 17)" },
+      dpo,
+    );
+
+    expect(refused).toMatchObject({
+      httpStatus: 403,
+      details: { reason: "target_user_in_other_tenants" },
+    });
+    expect(await diaryRows()).toHaveLength(2);
+    expect((await rowOf(user)).status).toBe(USER_STATUS.Active);
+    const key = await configuredPiiSubjectKms()?.getKey(userSubject(user.id), {
+      requestId: "test",
+    });
+    expect(key).toBeDefined();
+
+    expect((await forgetAccount(user.id)).incomplete).toEqual([]);
+    expect(await diaryRows()).toEqual([]);
   });
 
   test("a throwing hook rolls everything back", async () => {

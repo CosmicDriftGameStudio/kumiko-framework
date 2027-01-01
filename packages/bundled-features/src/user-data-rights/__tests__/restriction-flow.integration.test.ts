@@ -173,6 +173,30 @@ describe("from which status", () => {
   });
 });
 
+describe("a deletion an admin asks for", () => {
+  test("signs the member out at once and leaves the account cancellable", async () => {
+    const alice = await account();
+    const session = await signedIn(alice);
+
+    await write(
+      UserDataRightsHandlers.requestDeletionForUser,
+      { userId: alice.id },
+      tenantAdmin(alice),
+    );
+
+    expect((await sessionsOf(alice)).map(({ revoked }) => revoked)).toEqual([true]);
+    const rejected = await stack.http.write(UserDataRightsHandlers.cancelDeletion, {}, session);
+    expect(rejected.status).toBe(401);
+    expect(await statusOf(alice)).toBe(DeletionRequested);
+  });
+
+  test("unlike the member's own request, which they cancel signed in", async () => {
+    const alice = await account();
+    await write(UserDataRightsHandlers.requestDeletion, {}, alice);
+    expect((await sessionsOf(alice)).map(({ revoked }) => revoked)).toEqual([false]);
+  });
+});
+
 describe("signing in", () => {
   test("works when active", async () => {
     expect((await login(await account())).status).toBe(200);

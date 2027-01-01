@@ -115,6 +115,15 @@ describe("tenant members screen + handler access alignment", () => {
     expect(rowAction.visible).toEqual({ field: "status", eq: "pending" });
   });
 
+  test("remove-member sends the row's tenant, which a SystemAdmin has to name", () => {
+    const screen = createTenantFeature().screens[MEMBERS_SCREEN_ID];
+    if (screen?.type !== "projectionList")
+      throw new Error("expected members screen to be projectionList");
+    const rowAction = screen.rowActions?.find((a) => a.id === "remove-member");
+    if (rowAction?.kind !== "writeHandler") throw new Error("expected a writeHandler row action");
+    expect(rowAction.payload).toEqual({ map: { userId: "userId", tenantId: "tenantId" } });
+  });
+
   test("edit-roles row action is only visible on active rows and opens member-roles-edit titled with the person", () => {
     const tenant = createTenantFeature();
     const screen = tenant.screens[MEMBERS_SCREEN_ID];

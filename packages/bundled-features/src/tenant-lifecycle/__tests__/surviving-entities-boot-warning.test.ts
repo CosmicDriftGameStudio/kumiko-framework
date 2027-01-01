@@ -51,7 +51,20 @@ function survivorWarnings(): string[] {
     .filter((message: string) => message.includes("leave the rows of these entities behind"));
 }
 
+// Shares its name with an entity whose destroy hook a bundled feature delegates to another one.
+const namesakeApp = defineFeature("survivor-namesake", (r) => {
+  r.requires({ features: ["tenant-lifecycle"] });
+  r.entity(createEntity({ name: "account", fields: { title: title() } }));
+  r.applyExtension({ name: EXT_TENANT_DATA, entity: "account", destroy: noop });
+});
+
 describe("tenant-lifecycle boot warning for entities without a destroy hook", () => {
+  test("does not name an app entity with its own hook that shares a delegated name", () => {
+    validateBoot([...tenantLifecycleFeatures(), namesakeApp]);
+
+    expect(survivorWarnings().join("\n")).not.toContain('"account"');
+  });
+
   test("names every entity that outlives its tenant in one warning", () => {
     validateBoot([...tenantLifecycleFeatures(), app, catalogApp]);
 

@@ -59,10 +59,9 @@ const crud = createEventStoreExecutor(fileRefsTable, fileRefEntity, { entityName
 //
 // **Two error classes are handled differently:**
 //   1. Resolution fails (no provider configured / configResolver missing) →
-//      NOT fail-closed: warn per invocation and perform a row-only delete. A
-//      misconfigured store must not permanently block the Art. 17 deletion;
-//      the boot guard exposes the misconfiguration, and binaries are removed
-//      once a provider exists.
+//      NOT fail-closed: the rows and binaries stay and the hook reports
+//      "incomplete" (missing_file_storage). A misconfigured store must not
+//      block the Art. 17 deletion of everything else.
 //   2. Binary DELETE fails even though a provider exists → FAIL-CLOSED: the
 //      hook throws after the loop, the per-user sub-transaction rolls back,
 //      the user remains DeletionRequested, and the next run retries (delete is
@@ -123,7 +122,7 @@ export const fileRefExportHook: UserDataExportHook = async (ctx) => {
 
 // Resolve the per-tenant provider the forget orchestrator injected. A
 // resolution failure (no provider configured / configResolver absent) collapses
-// to `undefined` so the hook degrades to a row-only delete instead of throwing —
+// to `undefined` so the hook reports "incomplete" instead of throwing —
 // see error-class 1 in the header. A working-provider binary-delete failure is
 // handled separately (fail-closed) below.
 async function resolveProvider(ctx: UserDataHookCtx): Promise<UserDataStorageProvider | undefined> {
@@ -131,8 +130,7 @@ async function resolveProvider(ctx: UserDataHookCtx): Promise<UserDataStoragePro
   try {
     return await ctx.buildStorageProvider(ctx.tenantId);
   } catch {
-    // skip: provider unresolvable (not configured) → fall through to row-only
-    // delete; the warn below gives operator visibility, boot guard catches it.
+    // skip: provider unresolvable (not configured) → the caller reports it
     return undefined;
   }
 }
@@ -261,23 +259,13 @@ export const fileRefDeleteHook: UserDataDeleteHook = async (ctx, strategy) => {
   if (personalRows.length === 0) return;
 
   const storageProvider = await resolveProvider(ctx);
-  if (storageProvider) {
-    const failedKeys = await deleteBinaries(personalRows, storageProvider);
-    if (failedKeys.length > 0) {
-      throw new InternalError({
-        message: `[user-data-rights-defaults:fileRef] ${failedKeys.length} binary delete(s) failed — aborting forget so the rows are retried next run (keys: ${failedKeys.join(", ")})`,
-      });
-    }
-  } else {
-    // No warn-once guard: a forget-cleanup cron runs rarely enough (not a hot
-    // path) that logging every occurrence is fine, and an operator who fixes the
-    // provider config mid-process sees the warning stop on the very next run —
-    // a module-level "warned once" flag would silence it for the rest of the
-    // process even after the misconfiguration is corrected.
-    // biome-ignore lint/suspicious/noConsole: misconfiguration visibility — disk-leak in forget-flow
-    console.warn(
-      "[user-data-rights-defaults:fileRef] no file provider resolvable from ctx.buildStorageProvider — file binaries are NOT deleted on forget (row-only delete). Mount file-foundation + a file-provider-* feature and set the provider config so erasure can reach the binaries.",
-    );
+  // The row holds the only storageKey: purging it without the binary would orphan the file.
+  if (!storageProvider) return { status: "incomplete", reason: "missing_file_storage" };
+  const failedKeys = await deleteBinaries(personalRows, storageProvider);
+  if (failedKeys.length > 0) {
+    throw new InternalError({
+      message: `[user-data-rights-defaults:fileRef] ${failedKeys.length} binary delete(s) failed — aborting forget so the rows are retried next run (keys: ${failedKeys.join(", ")})`,
+    });
   }
   // Hard-purge each row via the executor forget-verb: emits fileRef.forgotten,
   // which hard-deletes the row even though fileRef is softDelete — and, being an

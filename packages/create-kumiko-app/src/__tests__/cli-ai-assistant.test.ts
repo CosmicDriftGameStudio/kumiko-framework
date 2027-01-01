@@ -45,7 +45,7 @@ describe("create-kumiko-app and the AI assistant", () => {
     expect(client).toContain('from "@cosmicdrift/kumiko-ai-agent/web";');
     expect(client).toContain("<AgentTrigger />\n          <UserMenu />");
     expect(client).toContain("<AgentLayer />");
-    expect(client).toContain("aiAgentClient()]");
+    expect(client).toMatch(/aiAgentClient\(\),?\s*\]/);
     expect(read("src/styles.css")).toContain(
       '@import "@cosmicdrift/kumiko-ai-agent/web/styles.css";',
     );

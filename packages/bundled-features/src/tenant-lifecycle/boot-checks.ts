@@ -35,7 +35,10 @@ function hasTenantOwned(field: unknown): field is ResolvedPiiFlags {
   );
 }
 
-export function validateTenantDataHookCoverage(features: readonly FeatureDefinition[]): void {
+// Whether an EXT_TENANT_DATA destroy hook covers the entity `featureName` declares.
+function tenantDataCoverage(
+  features: readonly FeatureDefinition[],
+): (entityName: string, featureName: string) => boolean {
   const usages = features.flatMap((feature) =>
     feature.extensionUsages
       .filter((usage) => usage.extensionName === EXT_TENANT_DATA)
@@ -47,10 +50,14 @@ export function validateTenantDataHookCoverage(features: readonly FeatureDefinit
   const hookedEntities = new Set(usages.filter((u) => !isDelegated(u)).map((u) => u.entityName));
   const delegatedEntityNames = new Set(usages.filter(isDelegated).map((u) => u.entityName));
   // A delegated hook covers only the entity of the feature it was delegated for.
-  const isCovered = (entityName: string, featureName: string): boolean =>
+  return (entityName, featureName) =>
     hookedEntities.has(entityName) ||
     (delegatedEntityNames.has(entityName) &&
       DELEGATED_DESTROY_HOOK_OWNERS.get(entityName) === featureName);
+}
+
+export function validateTenantDataHookCoverage(features: readonly FeatureDefinition[]): void {
+  const isCovered = tenantDataCoverage(features);
 
   for (const feature of features) {
     for (const [entityName, entity] of entitiesOf(feature)) {
@@ -97,10 +104,7 @@ export function validateTenantDestroyHookShapes(features: readonly FeatureDefini
 // validateTenantDataHookCoverage only sees `tenantOwned` fields; every other tenant-bound entity
 // without a destroy hook would outlive its tenant silently.
 export function warnIfEntitiesSurviveTenantDestroy(features: readonly FeatureDefinition[]): void {
-  const usages = features.flatMap((feature) =>
-    feature.extensionUsages.filter((usage) => usage.extensionName === EXT_TENANT_DATA),
-  );
-  const hooked = new Set(usages.map((usage) => usage.entityName));
+  const isCovered = tenantDataCoverage(features);
   const surviving = features.flatMap((feature) =>
     [...entitiesOf(feature)]
       .filter(([entityName, entity]) => {
@@ -110,9 +114,7 @@ export function warnIfEntitiesSurviveTenantDestroy(features: readonly FeatureDef
         if (entity.tenantRef !== undefined) return false;
         // Forgotten by the tenant-row stage itself (forgetMemberships).
         if (entityName === "tenant-membership" && feature.name === "tenant") return false;
-        const delegatedOwner = DELEGATED_DESTROY_HOOK_OWNERS.get(entityName);
-        if (delegatedOwner !== undefined) return delegatedOwner !== feature.name;
-        return !hooked.has(entityName);
+        return !isCovered(entityName, feature.name);
       })
       .map(([entityName]) => `"${entityName}" (feature "${feature.name}")`),
   );

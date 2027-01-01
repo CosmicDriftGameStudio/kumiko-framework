@@ -30,7 +30,13 @@ import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import type { CrossTenantReads } from "@cosmicdrift/kumiko-types/tenant-db-types";
 import type * as z from "zod";
 import { resolveRetentionPolicyForTenant, retentionKeepsRows } from "../data-retention/index.ts";
-import { isSystemAdminActor, resolveAdminReachOverUser } from "../user-data-rights/index.ts";
+import {
+  isSystemAdminActor,
+  readUserToErase,
+  resolveAdminReachOverUser,
+  TARGET_USER_IN_OTHER_TENANTS,
+  USER_DATA_RIGHTS_FEATURE,
+} from "../user-data-rights/index.ts";
 import {
   CRYPTO_SHREDDING_AGGREGATE_TYPE,
   CRYPTO_SHREDDING_FEATURE_NAME,
@@ -122,6 +128,24 @@ export async function resolveTenantScopeDenial(
   if (!reach.hasNoMembership) return reach.denial;
   const ownedInTenant = await subjectRowExistsInTenant(db, features, raw.userId, user.tenantId);
   return ownedInTenant ? undefined : reach.denial;
+}
+
+// The account erasure reaches former tenants too, which the reach check above does not see: across
+// tenants only a SystemAdmin erases. Refused as a whole, since a partial run would erase the key
+// and with it the e-mail that finds the rest.
+export async function resolveFormerTenantDenial(
+  getRunner: () => DbRunner,
+  features: ReadonlyMap<string, FeatureDefinition>,
+  user: SessionUser,
+  raw: SubjectIdInput,
+): Promise<WriteFailure | undefined> {
+  if (isSystemAdminActor(user) || raw.kind !== "user") return undefined;
+  if (!["user", "tenant", USER_DATA_RIGHTS_FEATURE].every((name) => features.has(name))) {
+    return undefined;
+  }
+  const { memberTenantIds } = await readUserToErase(getRunner(), raw.userId);
+  if (memberTenantIds.every((tenantId) => tenantId === user.tenantId)) return undefined;
+  return writeFailure(new AccessDeniedError({ details: { reason: TARGET_USER_IN_OTHER_TENANTS } }));
 }
 
 // blockDelete (legally mandated physical retention, e.g.

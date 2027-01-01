@@ -60,6 +60,7 @@ import {
 } from "../constants.ts";
 import {
   refuseWithAudit,
+  resolveFormerTenantDenial,
   resolveRetentionDenial,
   resolveTenantScopeDenial,
   subjectOfInput,
@@ -120,8 +121,6 @@ export type ForgetSubjectIncomplete = {
   readonly reason: string;
 };
 
-const ACCOUNT_ERASURE_SCOPE_REASON = "forget-subject erases a user's data across all tenants";
-
 // The rest of the account's Art.-17 erasure, and it has to happen here: the forget-cleanup run
 // never picks up a Deleted account, and the hooks need the e-mail while the subject key lives.
 // Runs for an already Deleted account too, which heals one an earlier forget left behind.
@@ -136,26 +135,39 @@ async function prepareAccountErasure(ctx: HandlerContext, userId: string, runner
   const user = await readUserToErase(runner, userId);
   const progress = createUserForgetProgress();
   const skippedBundles: ForgetSubjectIncomplete[] = [];
+  // A key erased by an earlier forget leaves no address, so rows that are found only through it
+  // (e.g. invitations sent to the user) cannot be located any more.
+  const unlocatable: ForgetSubjectIncomplete[] =
+    user.userEmailBeforeDelete === null
+      ? user.hookTenantIds.map((tenantId) => ({
+          tenantId,
+          entityName: "user",
+          reason: "email_already_erased",
+        }))
+      : [];
   return {
     runDeleteHooks: () =>
-      runInSystemRowLevelSecurityScope(ACCOUNT_ERASURE_SCOPE_REASON, () =>
-        runUserDeleteHooks(run, runner, userId, user, progress),
+      runInSystemRowLevelSecurityScope(
+        "forget-subject erases a user's data across all tenants",
+        () => runUserDeleteHooks(run, runner, userId, user, progress),
       ),
     eraseExportJobs: () =>
-      runInSystemRowLevelSecurityScope(ACCOUNT_ERASURE_SCOPE_REASON, () =>
-        eraseExportJobsOfUser({
-          tx: runner,
-          userId,
-          now: getTemporal().Now.instant(),
-          buildStorageProvider: run.buildStorageProvider,
-          warnMissingStorage: (tenantId) =>
-            skippedBundles.push({
-              tenantId,
-              entityName: exportJobEntity.name,
-              reason: "missing_file_storage",
-            }),
-          onBundleTenant: () => {},
-        }),
+      runInSystemRowLevelSecurityScope(
+        "forget-subject erases a user's data across all tenants",
+        () =>
+          eraseExportJobsOfUser({
+            tx: runner,
+            userId,
+            now: getTemporal().Now.instant(),
+            buildStorageProvider: run.buildStorageProvider,
+            warnMissingStorage: (tenantId) =>
+              skippedBundles.push({
+                tenantId,
+                entityName: exportJobEntity.name,
+                reason: "missing_file_storage",
+              }),
+            onBundleTenant: () => {},
+          }),
       ),
     incomplete: (): readonly ForgetSubjectIncomplete[] => [
       ...progress.incomplete.map(({ tenantId, entityName, reason }) => ({
@@ -164,6 +176,7 @@ async function prepareAccountErasure(ctx: HandlerContext, userId: string, runner
         reason,
       })),
       ...skippedBundles,
+      ...unlocatable,
     ],
   };
 }
@@ -253,7 +266,7 @@ export function createForgetSubjectWrite(opts: ForgetSubjectOptions = {}) {
     schema: forgetSubjectSchema,
     access: { roles: [ROLES.DataProtectionOfficer, ROLES.SystemAdmin] },
     description:
-      "Irreversibly crypto-shreds one user, tenant or record subject: forgets the rows of entities that declare forgetWithSubject, and, when the app opts in with eraseOwnedRecordKeys, erases the record keys of rows the user owns, purges its search documents, files and blind indexes, closes the user's login and has its encryption key erased right after commit. For a user with an account in an app with user-data-rights it also runs the full Art. 17 erasure in the same transaction (every EXT_USER_DATA delete hook in all current and former tenants, plus the user's export bundles), also on an account that is already Deleted; `incomplete` in the response lists what a hook could not erase. For supervisory-authority requests and operator recovery without a grace period.",
+      "Irreversibly crypto-shreds one user, tenant or record subject: forgets the rows of entities that declare forgetWithSubject, and, when the app opts in with eraseOwnedRecordKeys, erases the record keys of rows the user owns, purges its search documents, files and blind indexes, closes the user's login and has its encryption key erased right after commit. For a user with an account in an app with user-data-rights it also runs the full Art. 17 erasure in the same transaction (every EXT_USER_DATA delete hook in all current and former tenants, plus the user's export bundles), also on an account that is already Deleted; only a SystemAdmin may do so for a user who is or was in another tenant than the caller's. `incomplete` in the response lists what could not be erased (email_already_erased: an earlier forget destroyed the key, so rows found only through the e-mail address cannot be located). For supervisory-authority requests and operator recovery without a grace period.",
     // Erasing the subject key is irreversible: there is no undo, so an agent must
     // not be able to reach it at all.
     agent: { expose: false, risk: "high" },
@@ -264,7 +277,7 @@ export function createForgetSubjectWrite(opts: ForgetSubjectOptions = {}) {
         "the tenant-scope and retention checks and the row-owner lookups run against the subject's tenant, not necessarily the caller's; " +
         "the blind-index sweep, search purge and file purge address the subject across tenants; " +
         "the subject-forgotten events of owned record subjects land in each row's own tenant; " +
-        "the account's delete hooks and export bundles are erased in every tenant the user is or was in; " +
+        "the account's delete hooks and export bundles are erased in every tenant the user is or was in, which across tenants only a SystemAdmin may do; " +
         "the user lifecycle update and PAT revoke run on the SYSTEM user stream.",
     },
     handler: async (event, ctx) => {
@@ -290,6 +303,14 @@ export function createForgetSubjectWrite(opts: ForgetSubjectOptions = {}) {
         raw,
       );
       if (tenantScopeDenial) return refuseWithAudit(ctx, event, tenantScopeDenial);
+
+      const formerTenantDenial = await resolveFormerTenantDenial(
+        () => ctx.db.unsafeRawAllTenants(),
+        ctx.registry.features,
+        event.user,
+        raw,
+      );
+      if (formerTenantDenial) return refuseWithAudit(ctx, event, formerTenantDenial);
 
       // Runs after the tenant gate but before any key is touched: a retention
       // check ahead of the tenant gate would leak a foreign entity's retention
