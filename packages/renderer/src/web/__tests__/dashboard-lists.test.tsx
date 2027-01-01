@@ -686,4 +686,27 @@ describe("panels that must not hide their state", () => {
     within(row).getByText("Jo");
     expect(within(row).queryByText("Jo Doe, Sales")).toBeNull();
   });
+
+  test.each([
+    ["is a column of its own", "contactShort", "Jo"],
+    ["is empty in the row", undefined, ""],
+  ])(
+    "on a phone the contact line keeps the detail field when the narrow one %s",
+    async (_case, column, contactShort) => {
+      const hint = {
+        detailField: "contact",
+        narrowDetailField: "contactShort",
+        plainSentence: true,
+      } as const;
+      showList(
+        [{ field: "company", hint }, "step", ...(column === undefined ? [] : [column])],
+        [{ id: "c1", company: "Acme", contact: "Jo Doe, Sales", contactShort, step: "Call" }],
+        { showHeader: false },
+        { width: 390 },
+      );
+      const row = (await screen.findByText("Acme")).closest("li") as HTMLElement;
+      within(row).getByText("Jo Doe, Sales");
+      if (contactShort !== "") expect(within(row).getAllByText(contactShort)).toHaveLength(1);
+    },
+  );
 });

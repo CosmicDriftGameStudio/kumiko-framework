@@ -107,10 +107,10 @@ function buildLegendItems(m: StackedAreaModel) {
       swatch: line.dashed ? ("dashed-line" as const) : ("line" as const),
     })),
     ...(markerLegend === "legend"
-      ? markerLegendItems(markers ?? []).map((item) => ({
+      ? markerLegendItems(markers ?? []).map(({ namesMoreThanItsMarkers, ...item }) => ({
           ...item,
-          // Narrow containers already name each marker in the numbered list.
-          ...(markerLabels && { className: "hidden @2xl:flex" }),
+          // The numbered list of narrow containers shows marker labels only.
+          ...(markerLabels && !namesMoreThanItsMarkers && { className: "hidden @2xl:flex" }),
         }))
       : []),
   ];

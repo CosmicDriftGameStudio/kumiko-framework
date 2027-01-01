@@ -106,14 +106,26 @@ type MarkerLegendEntry = {
   readonly swatch: ChartSwatchKind;
 };
 
-export function markerLegendItems(markers: readonly ChartMarker[]): readonly MarkerLegendEntry[] {
-  const items = new Map<string, MarkerLegendEntry>();
+type GroupedMarkerEntry = MarkerLegendEntry & { readonly namesMoreThanItsMarkers: boolean };
+
+export function markerLegendItems(markers: readonly ChartMarker[]): readonly GroupedMarkerEntry[] {
+  const items = new Map<string, GroupedMarkerEntry>();
   for (const marker of markers) {
     const label = marker.legendLabel ?? marker.label;
     const color = marker.color ?? "var(--color-foreground)";
     const key = `marker-${label}-${color}`;
     const swatch = marker.solid === true ? "line" : "dashed-line";
-    if (!items.has(key)) items.set(key, { key, label, color, swatch });
+    const entry = items.get(key) ?? {
+      key,
+      label,
+      color,
+      swatch,
+      namesMoreThanItsMarkers: false,
+    };
+    items.set(key, {
+      ...entry,
+      namesMoreThanItsMarkers: entry.namesMoreThanItsMarkers || marker.label !== label,
+    });
   }
   return [...items.values()];
 }

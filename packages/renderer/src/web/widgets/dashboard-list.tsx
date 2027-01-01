@@ -741,10 +741,13 @@ function DashboardListPhoneRow({
   let contact: string | undefined;
   if (title.hint !== undefined) {
     const { detailField, narrowDetailField, ...hint } = title.hint;
-    const contactField = narrowDetailField ?? detailField;
-    const raw = contactField === undefined ? undefined : row[contactField];
+    const candidates = columns.some((column) => column.field === narrowDetailField)
+      ? [detailField]
+      : [narrowDetailField, detailField];
     titleColumn = { ...title, hint };
-    contact = typeof raw === "string" && raw !== "" ? raw : undefined;
+    contact = candidates
+      .map((field) => (field === undefined ? undefined : row[field]))
+      .find((value): value is string => typeof value === "string" && value !== "");
   }
   const contactLine = [contact, number].filter((part) => part !== undefined).join(", ");
   return (
