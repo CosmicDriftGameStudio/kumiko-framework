@@ -16,6 +16,7 @@ preload = [
   "@cosmicdrift/kumiko-testing/preload/temporal",
   "@cosmicdrift/kumiko-testing/preload/scrub-env",
   "@cosmicdrift/kumiko-testing/preload/dom",
+  "./packages/renderer/src/native/test-setup/react-native-web-alias.ts",
 ]
 # No `timeout` or `concurrency` key here: bun's bunfig parser has neither
 # key in its [test] section and ignores both silently (#3078, same as #2796
@@ -44,4 +45,6 @@ pathIgnorePatterns = [
   "**/*.spec.ts",
   "**/*.spec.tsx",
   "**/dist/**",
+  "packages/samples/packages/**",
+  "packages/samples/samples/**",
 ]

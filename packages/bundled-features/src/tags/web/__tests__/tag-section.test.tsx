@@ -11,7 +11,6 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { TagsHandlers, TagsQueries } from "../constants.ts";
 import { defaultTranslations } from "../i18n.ts";
-import { TagSection, tagSelectionDelta } from "../tag-section.tsx";
 
 type TagRow = { id: string; name: string; color?: string };
 type AssignmentRow = { tagId: string; entityType: string; entityId: string };
@@ -88,6 +87,7 @@ mockModuleForFile(
   await import("../tag-picker.tsx"),
   { TagPicker: StubPicker },
 );
+const { TagSection, tagSelectionDelta } = await import("../tag-section.tsx");
 
 function Wrapper({ children }: { readonly children: ReactNode }): ReactNode {
   return (
