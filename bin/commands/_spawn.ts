@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { constants } from "node:os";
 
 /** Shared docker-compose probe budget — cold Docker Desktop often exceeds this. */
@@ -47,6 +47,12 @@ function pipeDrainGuard(onExpired: () => void): {
       if (drainTimer) clearTimeout(drainTimer);
     },
   };
+}
+
+// Bun on macOS emits "exit" and "close" inside spawn() when the child dies at once
+// (oven-sh/bun#45483). Nobody listens yet, so the drain grace settles from the child itself.
+function exitedBeforeListening(child: ChildProcess): boolean {
+  return child.exitCode !== null || child.signalCode !== null;
 }
 
 export interface RunResult {
@@ -129,6 +135,7 @@ export function run(
     // "exit" can fire before the stdio pipes are drained; settling there drops trailing
     // output, which `status` once read as a clean tree. "close" waits for the pipes.
     child.on("close", (code, signal) => settle(exitStatusFromChild(code, signal)));
+    if (exitedBeforeListening(child)) schedulePipeDrain();
     if (opts?.timeoutMs) {
       timer = setTimeout(() => {
         if (child.exitCode === null && child.signalCode === null) {
@@ -178,19 +185,21 @@ export function runStreaming(
       cancelPipeDrain();
       resolve(status);
     };
+    const finish = (code: number | null, signal: NodeJS.Signals | null): void => {
+      if (signal && !settled) out.log(`killed by ${signal}`);
+      settle(exitStatusFromChild(code, signal));
+    };
     const { schedulePipeDrain, cancelPipeDrain } = pipeDrainGuard(() => {
       child.stdout?.destroy();
       child.stderr?.destroy();
-      settle(exitStatusFromChild(child.exitCode, child.signalCode));
+      finish(child.exitCode, child.signalCode);
     });
     child.stdout?.on("data", onData);
     child.stderr?.on("data", onData);
     child.on("error", () => settle(-1));
     child.on("exit", schedulePipeDrain);
     // "close", not "exit": the last lines may still sit in the pipes when the child exits.
-    child.on("close", (code, signal) => {
-      if (signal && !settled) out.log(`killed by ${signal}`);
-      settle(exitStatusFromChild(code, signal));
-    });
+    child.on("close", finish);
+    if (exitedBeforeListening(child)) schedulePipeDrain();
   });
 }
