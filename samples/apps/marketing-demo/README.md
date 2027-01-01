@@ -79,7 +79,7 @@ options are exported as `as const` constants (`ASSET_STATUSES`,
 `TICKET_SEVERITIES`, …) — the seed derives its template types from
 them, no drift when options change.
 
-## Screenshots
+## Regenerate the screenshots
 
 ```bash
 bun run screenshots                         # Playwright E2E on 4179

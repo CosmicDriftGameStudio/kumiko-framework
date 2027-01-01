@@ -273,7 +273,7 @@ export function createInboundProviderInMemoryFeature() {
     FEATURE_NAME,
     (r) => {
       r.describe(
-        'Registers a scriptable in-process `"inmemory"` provider for `inbound-mail-foundation`. Seed messages with `seedInboundMessage(accountId, msg)` — an active watch pushes them immediately (IDLE simulation) and the cursor-based `fetch` re-delivers them on the reconciliation path, exercising the foundation dedup guarantee. Error injection via `failNextFetchWith`/`failNextVerifyWith`/`emitWatchError`; reset state with `resetInboundInMemory()`. For tests, demos and sample apps — not for production.',
+        'Registers a scriptable in-process `"inmemory"` provider for `inbound-mail-foundation` for tests, demos and sample apps, not for production. Seed messages with `seedInboundMessage(accountId, msg)` — an active watch pushes them immediately (IDLE simulation) and the cursor-based `fetch` re-delivers them on the reconciliation path, exercising the foundation dedup guarantee. Error injection via `failNextFetchWith`/`failNextVerifyWith`/`emitWatchError`; reset state with `resetInboundInMemory()`.',
       );
       r.uiHints({
         displayLabel: "Inbound Mail · In-Memory Provider",
