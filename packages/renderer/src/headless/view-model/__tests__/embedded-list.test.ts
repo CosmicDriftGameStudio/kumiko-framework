@@ -64,7 +64,10 @@ describe("sumEmbeddedListColumn", () => {
   });
 
   test("cuts off float noise, within one column and across several", () => {
-    const rows = [{ net: 1.1, tax: 0.1 }, { net: 2.2, tax: 0.2 }];
+    const rows = [
+      { net: 1.1, tax: 0.1 },
+      { net: 2.2, tax: 0.2 },
+    ];
     expect(sumEmbeddedListColumn(rows, "net")).toBe(3.3);
     expect(sumEmbeddedListColumn(rows, "net", "tax")).toBe(3.6);
     expect(sumEmbeddedListColumn([{ n: 0.3 }, { n: -0.1 }, { n: -0.2 }], "n")).toBe(0);
