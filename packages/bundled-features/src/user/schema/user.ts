@@ -88,13 +88,13 @@ export const userEntity = createEntity({
     // auth-email-password reads it during login, writes it during registration
     // and password changes. Stripped from ordinary responses via read-access.
     // Kept Klasse 1 deliberately: find-for-auth.query.ts reads this row via a
-    // raw fetchOne (bypassing the executor's decrypt on purpose, so a
+    // raw fetchOne (bypassing the executor's decrypt on purpose, so an
     // ordinary query path never sees it) — a subject
     // annotation would make the executor encrypt it on write while this
     // login-critical read stays raw, so verifyPassword would compare a
     // plaintext password against ciphertext and every login would fail once
     // a KMS is active. Already an irreversible one-way hash, access-gated to
-    // read and privileged write. Needs a blind-index lookup before this can be
+    // system-only read and privileged write. Needs a blind-index lookup before this can be
     // subject-encrypted.
     passwordHash: createTextField({
       maxLength: 255,
@@ -157,7 +157,8 @@ export const userEntity = createEntity({
     //   - "deletionRequested": delete-account was called and gracePeriodEnd set;
     //                          login is blocked. Existing sessions remain LIVE
     //                          (reversible), so the user can return to "active"
-    //                          via cancel-deletion.
+    //                          via cancel-deletion. An admin's request ends them
+    //                          once the cancel mail went out; its link is the way back.
     //   - "deleted":           Forget was executed after the grace period; the row
     //                          was anonymized via softDelete. Login is blocked and
     //                          the session is "blocked".
