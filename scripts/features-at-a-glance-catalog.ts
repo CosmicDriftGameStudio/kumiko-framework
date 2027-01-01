@@ -794,6 +794,7 @@ export const NOT_SHOWN: Readonly<Record<string, NotShownReason>> = {
   "ai-provider-openai-compat": "variant or provider of a listed row",
   "ai-provider-openai-compat-tenant-data": "GDPR companion of a listed feature",
   "auth-foundation": "internal foundation",
+  "auth-join-link": "variant or provider of a listed row",
   "auth-self-registration": "variant or provider of a listed row",
   "cap-overview-labels": "labels of the sample app",
   "channel-discord": "variant or provider of a listed row",

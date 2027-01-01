@@ -10,6 +10,7 @@ Passwordless login by mailed code plus passkeys, and createEmailLoginCodeStore f
 
 <!-- show: src/login-methods.ts#methods -->
 <!-- show: src/login-methods.ts#passkey -->
+<!-- show: src/join-link.ts#join-link -->
 
 **I want to choose how users sign in: a passwordless code by mail, a passkey, or both, and reuse the code building block for my own confirmation flow.**
 
@@ -88,6 +89,10 @@ const { url } = await dispatch.write(AuthHandlers.issueLoginLink, { userId }, sy
 - A mailed link only works for the address it went to; if the account's address changes, it is dead. Revoking the account's credentials (password reset, claim) kills every open link, issued or mailed.
 - Mail scanners that open links before the user can use the link up; the user then asks for a new one on the same page.
 
+## One invite link for a group
+
+`src/join-link.ts` mounts `createAuthJoinLinkFeature({ hmacSecret })` next to the `invite` option. Also set `createTenantFeature({ joinLink: true })` and configure `anonymousAccess`. An administrator creates the link on the team screen, people ask through it with name and email, and "let in" mails each of them an ordinary invitation. With `"code"` next to `"password"` they accept it without choosing a password.
+
 ## Your own code flow
 
 `src/feature.ts` defines the feature `sensitive-action`. `request-confirmation` issues a code for the signed-in user with `createEmailLoginCodeStore({ purpose })` and hands it to a `deliverCode` callback (your mail, SMS or push). `confirm` verifies `requestId` + `code`. The store returns the `subject` it issued the code for, so the handler checks that it is the caller. A code works once, expires after 10 minutes and is burned after 5 wrong attempts. The store keeps only a hash in Redis.
@@ -96,6 +101,7 @@ const { url } = await dispatch.write(AuthHandlers.issueLoginLink, { userId }, sy
 
 - **Code login:** request a code, read it from the in-memory mail transport, sign in and get a session cookie; a wrong code is rejected; the password route is absent.
 - **Passkey:** a passwordless account confirms adding one with a code mailed to its confirmed address, registers with a software authenticator, then signs in with the assertion.
+- **Join link:** an administrator creates the link, a person without an account asks through it, is let in and gets the invitation mail.
 - **Own flow:** the code confirms once, and not for another user.
 
 ## Source files
@@ -448,6 +454,121 @@ describe("app-owned confirmation flow", () => {
 });
 ```
 
+### src/__tests__/join-link.integration.test.ts
+
+```ts
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import {
+  AuthHandlers,
+  AuthQueries,
+} from "@cosmicdrift/kumiko-bundled-features/auth-email-password";
+import type { JoinLinkData } from "@cosmicdrift/kumiko-bundled-features/auth-join-link";
+import {
+  createChannelEmailFeature,
+  createInMemoryTransport,
+} from "@cosmicdrift/kumiko-bundled-features/channel-email";
+import {
+  configValuesTable,
+  createConfigFeature,
+} from "@cosmicdrift/kumiko-bundled-features/config";
+import {
+  createDeliveryFeature,
+  createDeliveryTestContext,
+  notificationPreferencesTable,
+} from "@cosmicdrift/kumiko-bundled-features/delivery";
+import { createRendererFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/renderer-foundation";
+import { createRendererMailHtmlFeature } from "@cosmicdrift/kumiko-bundled-features/renderer-mail-html";
+import { createTemplateResolverFeature } from "@cosmicdrift/kumiko-bundled-features/template-resolver";
+import { seedNotificationTemplates } from "@cosmicdrift/kumiko-bundled-features/template-resolver/seeding";
+import {
+  createTenantFeature,
+  tenantMembershipsTable,
+} from "@cosmicdrift/kumiko-bundled-features/tenant";
+import {
+  seedTenant,
+  seedTenantMembership,
+} from "@cosmicdrift/kumiko-bundled-features/tenant/seeding";
+import { createUserFeature } from "@cosmicdrift/kumiko-bundled-features/user";
+import { seedUser } from "@cosmicdrift/kumiko-bundled-features/user/seeding";
+import { configureBlindIndexKey } from "@cosmicdrift/kumiko-framework/crypto";
+import { configureEntityFieldEncryption } from "@cosmicdrift/kumiko-framework/db";
+import { testTenantId } from "@cosmicdrift/kumiko-framework/seeding";
+import {
+  createTestEnvelopeCipher,
+  resetBlindIndexKeyForTests,
+} from "@cosmicdrift/kumiko-testing/helpers";
+import {
+  setupTestStack,
+  type TestStack,
+  unsafePushTables,
+} from "@cosmicdrift/kumiko-testing/stack";
+import { joinLinkFeatures } from "../join-link.ts";
+
+const TENANT = testTenantId(1);
+const emailTransport = createInMemoryTransport();
+let stack: TestStack;
+
+beforeAll(async () => {
+  configureEntityFieldEncryption(createTestEnvelopeCipher());
+  configureBlindIndexKey(Buffer.alloc(32, 7).toString("base64"));
+  stack = await setupTestStack({
+    features: [
+      createConfigFeature(),
+      createUserFeature(),
+      createTenantFeature({ joinLink: true }),
+      createTemplateResolverFeature(),
+      createRendererFoundationFeature(),
+      createRendererMailHtmlFeature(),
+      createDeliveryFeature(),
+      createChannelEmailFeature({
+        transport: emailTransport,
+        resolveEmail: async () => "unused@test.local",
+      }),
+      ...joinLinkFeatures("recipe-join-link-secret-0123456789abcdef"),
+    ],
+    extraContext: (deps) => createDeliveryTestContext(deps),
+    anonymousAccess: { defaultTenantId: TENANT },
+    authConfig: { membershipQuery: "tenant:query:memberships" },
+  });
+  await unsafePushTables(stack.db, {
+    configValuesTable,
+    tenantMembershipsTable,
+    notificationPreferencesTable,
+  });
+  await seedNotificationTemplates(stack.db, stack.registry);
+});
+
+afterAll(async () => {
+  await stack.cleanup();
+  configureEntityFieldEncryption(undefined);
+  resetBlindIndexKeyForTests();
+});
+
+test("a person asks through the link and gets an invitation once let in", async () => {
+  await seedTenant(stack.db, { id: TENANT, key: "club", name: "Club" });
+  const { id } = await seedUser(stack.db, {
+    email: "coach@example.com",
+    displayName: "Coach",
+    emailVerified: true,
+  });
+  await seedTenantMembership(stack.db, { userId: id, tenantId: TENANT, roles: ["Admin"] });
+  const coach = { id, tenantId: TENANT, roles: ["Admin"] };
+
+  await stack.http.writeOk(AuthHandlers.joinLinkCreate, {}, coach);
+  const { link } = await stack.http.queryOk<JoinLinkData>(AuthQueries.joinLink, {}, coach);
+  const asked = await stack.http.raw("POST", "/api/write", {
+    type: AuthHandlers.joinRequest,
+    payload: { token: link?.token, name: "Anna", email: "anna@example.com" },
+  });
+  expect(asked.status).toBe(200);
+
+  const { requests } = await stack.http.queryOk<JoinLinkData>(AuthQueries.joinLink, {}, coach);
+  await stack.http.writeOk(AuthHandlers.joinRequestAdmit, { id: requests[0]?.id }, coach);
+
+  expect(emailTransport.sent.filter((mail) => mail.to === "anna@example.com")).toHaveLength(1);
+});
+```
+
 ### src/__tests__/login-methods.integration.test.ts
 
 ```ts
@@ -668,6 +789,32 @@ export function createSensitiveActionFeature(opts: SensitiveActionOptions) {
       }),
     );
   });
+}
+```
+
+### src/join-link.ts
+
+```ts
+// One invite link for a whole group: whoever opens it asks with name and email, an
+// administrator lets them in, and the invitation mail leads to an ordinary membership.
+//
+// Mount it next to `createTenantFeature({ joinLink: true })` and configure `anonymousAccess`,
+// because the person asking has no account yet.
+
+import { createAuthEmailPasswordFeature } from "@cosmicdrift/kumiko-bundled-features/auth-email-password";
+import { createAuthJoinLinkFeature } from "@cosmicdrift/kumiko-bundled-features/auth-join-link";
+
+export function joinLinkFeatures(hmacSecret: string) {
+  return [
+    // #region join-link
+    createAuthEmailPasswordFeature({
+      // With "code" next to "password" an invitation is accepted without choosing a password.
+      loginMethods: ["code", "password"],
+      invite: { tokenTtlMinutes: 7 * 24 * 60, appUrl: "https://app.example.eu/invite" },
+    }),
+    createAuthJoinLinkFeature({ hmacSecret }),
+    // #endregion join-link
+  ];
 }
 ```
 

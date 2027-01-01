@@ -5,6 +5,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { type FeatureDefinition, qn, toKebab } from "@cosmicdrift/kumiko-framework/engine";
 import { createFilesFeature } from "@cosmicdrift/kumiko-framework/files";
+import { createAuthJoinLinkFeature } from "../../auth-join-link/index.ts";
 import { createBillingFoundationFeature } from "../../billing-foundation/index.ts";
 import { createFieldApprovalFeature } from "../../field-approval/index.ts";
 import { createFoldersFeature } from "../../folders/index.ts";
@@ -38,6 +39,7 @@ const FACTORIES_NEEDING_OPTIONS: ReadonlySet<string> = new Set([
   "document-draft/createDocumentDraftFeature",
   "host-routing/createHostRoutingFeature",
   "auth-external-identity/createAuthExternalIdentityFeature",
+  "auth-join-link/createAuthJoinLinkFeature",
   "auth-mfa/createAuthMfaFeature",
   "auth-passkey/createAuthPasskeyFeature",
   "seo/createSeoFeature",
@@ -90,6 +92,7 @@ const featuresWithOptions: readonly FeatureDefinition[] = [
     },
   }),
   createPersonalAccessTokensFeature({ scopes: {} }),
+  createAuthJoinLinkFeature({ hmacSecret: "test-secret-at-least-32-bytes-long!!" }),
   createHelpdeskFeature({ appName: "Acme" }),
   createLifecycleMailsFeature({ steps: [], startDate: "2026-01-01" }),
   createFieldApprovalFeature({ parents: ["note"] }),

@@ -234,6 +234,12 @@ Declares auth-middleware extension points: `tokenVerifier` (Bearer), `sessionSto
 
 Category: identity
 
+## auth-join-link
+
+One open invite link per company: whoever opens it asks to join with a name and an email address, and an administrator lets them in, which issues an ordinary invitation. Mount it together with the `invite` option of `auth-email-password`, and for the panel on the team screen set `joinLink` on the tenant feature if the app mounts that itself.
+
+Requires: `auth-email-password`, `tenant`
+
 ## auth-mfa
 
 TOTP-based two-factor authentication: enable/disable flow with QR-code setup, 8 single-use recovery codes, and (once wired into a login flow) a second login step after password verification. Secrets are envelope-encrypted at rest via the same MasterKeyProvider as `secrets`/`config`.
