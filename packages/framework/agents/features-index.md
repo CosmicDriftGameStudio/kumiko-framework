@@ -98,7 +98,7 @@ One entry per feature a package ships: purpose, import of its factory, required 
   `import { createConnectorsFeature } from "@cosmicdrift/kumiko-bundled-features/connectors"`; requires `files`, `tenant`, `tenant-lifecycle`
 - `crypto-shredding`: Operator-level crypto-shredding trigger.
   `import { createCryptoShreddingFeature } from "@cosmicdrift/kumiko-bundled-features/crypto-shredding"`
-- `custom-fields`: Tenant- and system-scoped custom field definitions with generic value storage on any host entity.
+- `custom-fields`: Tenant- and system-scoped custom field definitions with generic value storage on any host entity; values are stored unencrypted in the event log and the JSONB column, so do not enter personal data in custom fields.
   `import { createCustomFieldsFeature } from "@cosmicdrift/kumiko-bundled-features/custom-fields"`
 - `data-retention`: Resolves the effective retention policy for any entity using a 3-layer stack: entity-level default → tenant preset (`dsgvo-basic`, `dsgvo-hgb`, `swiss-dsg`) → per-tenant override stored in `tenantRetentionOverride`.
   `import { createDataRetentionFeature } from "@cosmicdrift/kumiko-bundled-features/data-retention"`
@@ -118,7 +118,7 @@ One entry per feature a package ships: purpose, import of its factory, required 
   `import { createFeatureTogglesFeature } from "@cosmicdrift/kumiko-bundled-features/feature-toggles"`
 - `field-approval`: Four-eyes approval for payment-relevant fields.
   `import { createFieldApprovalFeature } from "@cosmicdrift/kumiko-bundled-features/field-approval"`
-- `file-derivatives`: Declares the `derivativeRenderer` extension point.
+- `file-derivatives`: Derives variants of uploaded files (resized, converted, blurred) on first use and reuses the stored result.
   `import { createFileDerivativesFeature } from "@cosmicdrift/kumiko-bundled-features/file-derivatives"`; requires `file-foundation`, `files`
 - `file-foundation`: Defines the `fileProvider` extension point and a per-tenant `provider` config key that selects which registered storage plugin to use at runtime.
   `import { createFileFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/file-foundation"`; requires `config`
@@ -160,11 +160,11 @@ One entry per feature a package ships: purpose, import of its factory, required 
   `import { createInboundMailFoundationFeature } from "@cosmicdrift/kumiko-bundled-features/inbound-mail-foundation"`; requires `tenant-lifecycle`
 - `inbound-provider-imap`: Registers the `"imap"` provider for `inbound-mail-foundation` using imapflow — password/app-password auth covers classic IMAP hosts without any OAuth (plus an XOAUTH2 fallback consuming an access token from the secret slot).
   `import { createInboundProviderImapFeature } from "@cosmicdrift/kumiko-bundled-features/inbound-provider-imap"`; requires `inbound-mail-foundation`, `secrets`, `user`
-- `inbound-provider-inmemory`: Registers a scriptable in-process `"inmemory"` provider for `inbound-mail-foundation`.
+- `inbound-provider-inmemory`: Registers a scriptable in-process `"inmemory"` provider for `inbound-mail-foundation` for tests, demos and sample apps, not for production.
   `import { createInboundProviderInMemoryFeature } from "@cosmicdrift/kumiko-bundled-features/inbound-provider-inmemory"`; requires `inbound-mail-foundation`
 - `jobs`: Persistence and operator tooling for background jobs registered via `r.job(...)`.
   `import { createJobsFeature } from "@cosmicdrift/kumiko-bundled-features/jobs"`
-- `ledger`: Double-entry bookkeeping primitive.
+- `ledger`: Double-entry bookkeeping primitive; the narration of a booking and of a schedule is plaintext business data kept for the statutory retention period, so do not enter personal data there.
   `import { createLedgerFeature } from "@cosmicdrift/kumiko-bundled-features/ledger"`
 - `legal-pages`: Opt-in wrapper around `template-resolver` text-blocks that registers public HTML routes (default: `/legal/impressum`, `/legal/datenschutz`, `/legal/imprint`, `/legal/privacy`) with Markdown-to-HTML rendering and a boot-time job that hard-fails in production when the required blocks (default: `imprint/de`, `privacy/de`) are not seeded in `SYSTEM_TENANT`.
   `import { createLegalPagesFeature } from "@cosmicdrift/kumiko-bundled-features/legal-pages"`; requires `template-resolver`

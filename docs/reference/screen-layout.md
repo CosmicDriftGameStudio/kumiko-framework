@@ -958,21 +958,9 @@ The slot holds one `overflowItems` list per page; the last `PageHeader` that set
 
 ## Gates, fallbacks and parent values
 
-Show a button or screen only when a query allows it.
+A toolbar button shows only when a query allows it; screen gates are below.
 
-```ts illustration {1}
-visibleWhen: { query: "apps:query:app-access", field: "allowed", eq: true, idParam: "appId" },
-fallback: { forbidden: "upgrade-plan", notFound: "app-list" },
-```
-
-<details>
-<summary>Toolbar and screen gates, fallbacks, dashboard panels and drawer redirects</summary>
-
-These options let a declarative screen cover cases that used to need a custom screen.
-
-**Toolbar `visibleWhen`.** A toolbar action of an entityList or projectionList shows only while a query matches. The button stays hidden while the query loads and when it fails. Buttons that gate on the same query share one request. Boot checks the query, its output field and that it needs no input; relatedList toolbar actions reject `visibleWhen`.
-
-```ts illustration
+```ts illustration {4}
 toolbarActions: [
   {
     kind: "navigate", id: "new-app", label: "apps.action.create", style: "primary", screen: "app-create",
@@ -980,6 +968,13 @@ toolbarActions: [
   },
 ],
 ```
+
+<details>
+<summary>Toolbar and screen gates, fallbacks, dashboard panels and drawer redirects</summary>
+
+These options let a declarative screen cover cases that used to need a custom screen.
+
+**Toolbar `visibleWhen`.** A toolbar action of an entityList or projectionList shows only while a query matches. The button stays hidden while the query loads and when it fails. Buttons that gate on the same query share one request. Boot checks the query, its output field and that it needs no input; relatedList toolbar actions reject `visibleWhen`. See the example above.
 
 **Screen `visibleWhen` with the route id.** On a projectionDetail, `visibleWhen.idParam` passes the route id to the gate query under that key, so the query can check the record itself. A 403 from the gate, for example after a downgrade, shows the fallback instead of the screen.
 
