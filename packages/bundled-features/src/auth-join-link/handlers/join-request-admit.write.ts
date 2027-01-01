@@ -8,7 +8,6 @@ import {
   AuthErrors,
   AuthHandlers,
   currentMembershipVersion,
-  type InviteRolePolicy,
 } from "../../auth-email-password/index.ts";
 import { decryptStoredPii, unprocessable } from "../../shared/index.ts";
 import {
@@ -30,15 +29,15 @@ function admitted(kind: "already-member" | "invited", invitationId?: string) {
   return { kind, ...(invitationId !== undefined && { invitationId }) };
 }
 
-export function createJoinRequestAdmitHandler(opts: InviteRolePolicy) {
+export function createJoinRequestAdmitHandler() {
   return defineWriteHandler({
     name: "join-request-admit",
-    schema: z.object({ id: z.uuid() }),
+    schema: z.object({ id: z.uuid(), role: z.string().min(1).max(50).optional() }),
     access: { roles: access.admin },
     systemScope: true,
     agent: { expose: false, risk: "high" },
     description:
-      "Lets a person who asked through the open invite link in by mailing them an ordinary invitation.",
+      "Lets a person who asked through the open invite link in by mailing them an ordinary invitation. Takes the role of the link unless another one is named.",
     handler: async (event, ctx) => {
       const db = ownDb(ctx, event.user);
       const { id } = event.payload;
@@ -62,11 +61,12 @@ export function createJoinRequestAdmitHandler(opts: InviteRolePolicy) {
         return { isSuccess: true as const, data: admitted("already-member") };
       }
       // With the link switched off its role is gone: fall back to the lowest one.
-      const role = link?.role ?? joinRoles(opts, event.user.roles, ctx)[0];
+      const role = event.payload.role ?? link?.role ?? joinRoles(event.user.roles, ctx)[0];
       if (role === undefined || isAdministratorRole(role)) {
         return unprocessable(AuthErrors.joinLinkAdminRole, "auth.errors.joinLinkAdminRole");
       }
-      const invited = await ctx.dispatch.write(AuthHandlers.inviteCreate, { email, role });
+      const name = await decryptStoredPii(row.name, "name", READ_REASON);
+      const invited = await ctx.dispatch.write(AuthHandlers.inviteCreate, { email, role, name });
       if (!invited.isSuccess) return invited;
       const { invitationId } = invitationSchema.parse(invited.data);
       return { isSuccess: true as const, data: admitted("invited", invitationId) };

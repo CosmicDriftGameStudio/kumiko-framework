@@ -23,6 +23,7 @@ import {
   access,
   assignableAppRolesOf,
   defineWriteHandler,
+  type FeatureDefinition,
   type HandlerContext,
   type Registry,
   type SessionUser,
@@ -96,6 +97,8 @@ const InviteCreateSchema = z.object({
   email: z.email(),
   role: z.string().min(1).max(50),
   globalRoles: GlobalRolesSchema,
+  // Becomes the display name of an account the invitee creates; an existing account keeps its own.
+  name: z.string().trim().min(1).max(120).optional(),
 });
 
 export type InviteCreateData = {
@@ -137,6 +140,25 @@ export type InviteRolePolicy = Pick<
   "canAssignRole" | "additionalAssignableRoles"
 >;
 
+function isInviteRolePolicy(value: unknown): value is InviteRolePolicy {
+  if (!isPlainObject(value)) return false;
+  const { canAssignRole, additionalAssignableRoles } = value;
+  return (
+    (canAssignRole === undefined || typeof canAssignRole === "function") &&
+    (additionalAssignableRoles === undefined || Array.isArray(additionalAssignableRoles))
+  );
+}
+
+/** The role rules of the mounted `invite` option; undefined when the app has no invitations. */
+export function inviteRolePolicyOf(
+  auth: FeatureDefinition | undefined,
+): InviteRolePolicy | undefined {
+  const exports = auth?.exports;
+  if (!isPlainObject(exports)) return undefined;
+  const policy = exports["inviteRolePolicy"];
+  return isInviteRolePolicy(policy) ? policy : undefined;
+}
+
 const executor = createEventStoreExecutor(tenantInvitationsTable, tenantInvitationEntity, {
   entityName: "tenant-invitation",
 });
@@ -153,6 +175,7 @@ type InviteIssueRequest = {
   readonly role: string;
   readonly globalRoles: readonly GlobalRole[];
   readonly locale?: string | undefined;
+  readonly name?: string | undefined;
 };
 
 export function checkAssignableInviteRole(
@@ -297,6 +320,8 @@ async function issueInvitation(
           invitedBy: inviter.id,
           membershipVersion,
           expiresAt,
+          // A resend without a name keeps the one the row already carries.
+          ...(request.name !== undefined && { inviteeName: request.name }),
         },
       },
       inviter,
@@ -313,6 +338,7 @@ async function issueInvitation(
         invitedBy: inviter.id,
         membershipVersion,
         expiresAt,
+        ...(request.name !== undefined && { inviteeName: request.name }),
       },
       inviter,
       ctx.db,
@@ -406,6 +432,7 @@ export function createInviteCreateHandler(opts: InviteCreateOptions) {
           email: event.payload.email,
           role: event.payload.role,
           globalRoles: event.payload.globalRoles,
+          name: event.payload.name,
         },
         event.user,
         ctx,

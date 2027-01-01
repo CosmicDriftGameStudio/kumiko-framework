@@ -9,7 +9,12 @@ import {
   resetBlindIndexKeyForTests,
   subjectKeysForEachTest,
 } from "@cosmicdrift/kumiko-testing/helpers";
-import { postAnonymously, storedAccount, storedTenant } from "../../__tests__/account-stage.ts";
+import {
+  PASSWORD,
+  postAnonymously,
+  storedAccount,
+  storedTenant,
+} from "../../__tests__/account-stage.ts";
 import {
   answerOf,
   authStackForSuite,
@@ -18,6 +23,7 @@ import {
   unusedEmail,
 } from "../../auth-email-password/__tests__/auth-stage.ts";
 import { AuthErrors, AuthHandlers, AuthQueries } from "../../auth-email-password/web/constants.ts";
+import { decryptStoredPii } from "../../shared/index.ts";
 import { TenantQueries } from "../../tenant/index.ts";
 import { tenantInvitationsTable } from "../../tenant/invitation-table.ts";
 import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
@@ -211,6 +217,71 @@ describe("letting people in", () => {
     ).toHaveLength(1);
   });
 
+  const displayNameOf = async (email: string) => {
+    const [user] = await selectMany<{ displayName: string }>(stack.db, userTable, { email });
+    return user && (await decryptStoredPii(user.displayName, "displayName", "test"));
+  };
+
+  const admitted = async (boss: SessionUser, email: string) => {
+    const { id } = await asked(boss, await newLink(boss), email);
+    await stack.http.writeOk(AuthHandlers.joinRequestAdmit, { id }, boss);
+    return mailedToken(email);
+  };
+
+  test("the account carries the name from the request", async () => {
+    const email = unusedEmail();
+    const token = await admitted(await admin(), email);
+
+    await post("invite-signup-complete", { token, password: "join-link-password-1234" });
+
+    expect(await displayNameOf(email)).toBe("Anna Beispiel");
+  });
+
+  test("a name given while accepting wins over the one from the request", async () => {
+    const email = unusedEmail();
+    const token = await admitted(await admin(), email);
+
+    await post("invite-signup-complete", {
+      token,
+      password: "join-link-password-1234",
+      name: "Anni B.",
+    });
+
+    expect(await displayNameOf(email)).toBe("Anni B.");
+  });
+
+  test("a resent invitation without a name keeps the name", async () => {
+    const boss = await admin();
+    const email = unusedEmail();
+    await admitted(boss, email);
+    await stack.http.writeOk(AuthHandlers.inviteCreate, { email, role: "User" }, boss);
+
+    await post("invite-signup-complete", {
+      token: mailedToken(email),
+      password: "join-link-password-1234",
+    });
+
+    expect(await displayNameOf(email)).toBe("Anna Beispiel");
+  });
+
+  test("an existing account keeps its own name", async () => {
+    const boss = await admin();
+    const invitee = await storedAccount(stack, {
+      tenants: [await storedTenant(stack, "Elsewhere")],
+    });
+    const before = await displayNameOf(invitee.email);
+    const token = await admitted(boss, invitee.email);
+
+    const accepted = await post("invite-accept-with-login", {
+      token,
+      email: invitee.email,
+      password: PASSWORD,
+    });
+
+    expect(accepted.status).toBe(200);
+    expect(await displayNameOf(invitee.email)).toBe(before);
+  });
+
   test("a request stays when the invitation is refused", async () => {
     const boss = await admin();
     const email = unusedEmail();
@@ -231,6 +302,19 @@ describe("letting people in", () => {
     // The id the member list uses for the new row, so it is shown without a "1 new" click.
     const [invitation] = await invitationsOf(boss);
     expect(admitted).toEqual({ kind: "invited", invitationId: invitation?.["id"] });
+  });
+
+  test("a role named while letting in wins over the link's, except an administrator's", async () => {
+    const boss = await admin();
+    const email = unusedEmail();
+    const { id } = await asked(boss, await newLink(boss), email);
+    const admit = (role: string) =>
+      stack.http.write(AuthHandlers.joinRequestAdmit, { id, role }, boss);
+
+    expect((await admit("Admin")).status).toBe(422);
+    expect((await linkData(boss)).requests).toHaveLength(1);
+    expect((await admit("Editor")).status).toBe(200);
+    expect((await invitationsOf(boss)).map((invitation) => invitation["role"])).toEqual(["Editor"]);
   });
 
   test("declining is silent", async () => {

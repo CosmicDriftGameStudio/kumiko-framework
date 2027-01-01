@@ -2,6 +2,7 @@ import { defineFeature, type FeatureDefinition } from "@cosmicdrift/kumiko-frame
 import { type FeatureWithEnvSchema, featureWithEnvSchema } from "@cosmicdrift/kumiko-framework/env";
 import * as z from "zod";
 import type { AuthEmailPasswordOptions } from "./feature-options.ts";
+import type { InviteRolePolicy } from "./handlers/invite-create.write.ts";
 import { AUTH_EMAIL_PASSWORD_HANDLER_I18N, AUTH_EMAIL_PASSWORD_SCREEN_I18N } from "./i18n.ts";
 import { sendsMagicLinkMail } from "./mail-notifications.ts";
 import {
@@ -145,7 +146,9 @@ export function createAuthEmailPasswordFeature(
     registerAccountUnlockHandlers(r, opts);
     registerLoginLinkHandlers(r, opts);
 
-    return { handlers, queries };
+    // Read by features that hand out invitations themselves, so the role rules stay in one place.
+    const inviteRolePolicy: InviteRolePolicy | undefined = opts.invite;
+    return { handlers, queries, inviteRolePolicy };
   });
   return featureWithEnvSchema(feature, authEmailPasswordEnvSchema);
 }

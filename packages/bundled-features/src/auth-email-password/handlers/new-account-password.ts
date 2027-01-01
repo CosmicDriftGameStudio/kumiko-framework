@@ -5,7 +5,11 @@ import { passwordSchema } from "../password-policy.ts";
 // required depends on loginMethods, which only the factory knows.
 export const optionalNewPasswordSchema = passwordSchema.optional();
 
-export type NewAccountPasswordMode = { readonly passwordless?: boolean };
+export type NewAccountPasswordMode = {
+  readonly passwordless?: boolean;
+  /** The mailed link is proof enough, so a password may be left out but is stored when given. */
+  readonly passwordOptional?: boolean;
+};
 
 // A passwordless creation ignores a supplied password so no account ever gets a hash by accident.
 export function newAccountPassword(
@@ -15,7 +19,7 @@ export function newAccountPassword(
   | { readonly ok: true; readonly password: string | undefined }
   | { readonly ok: false; readonly failure: WriteFailure } {
   if (mode.passwordless === true) return { ok: true, password: undefined };
-  if (supplied === undefined) {
+  if (supplied === undefined && mode.passwordOptional !== true) {
     return {
       ok: false,
       failure: failField("password", "required", "errors.validation.required"),

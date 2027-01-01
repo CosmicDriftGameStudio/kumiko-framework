@@ -154,6 +154,31 @@ describe("an invitation next to the password login", () => {
     expect(user?.passwordHash ?? null).toBeNull();
   });
 
+  test("stores a password that is sent along, and it signs in", async () => {
+    const email = unusedEmail();
+    const password = "invitee-password-1234";
+
+    const accepted = await post("invite-signup-complete", {
+      token: await invite(email),
+      password,
+    });
+
+    expect(accepted.status).toBe(200);
+    expect((await login(email, password)).status).toBe(200);
+  });
+
+  test("refuses a password that is too short", async () => {
+    const email = unusedEmail();
+
+    const refused = await post("invite-signup-complete", {
+      token: await invite(email),
+      password: "short",
+    });
+
+    expect(refused.status).toBe(400);
+    expect(await selectMany(stack.db, userTable, { email })).toHaveLength(0);
+  });
+
   test("lets an existing account prove itself with a code instead of its password", async () => {
     const invitee = await accountInNewTenant();
     const token = await invite(invitee.email);

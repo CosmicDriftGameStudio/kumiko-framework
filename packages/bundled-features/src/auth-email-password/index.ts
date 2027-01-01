@@ -50,6 +50,7 @@ export {
   checkAssignableInviteRole,
   currentMembershipVersion,
   type InviteRolePolicy,
+  inviteRolePolicyOf,
   nameWithoutAutolinks,
 } from "./handlers/invite-create.write.ts";
 export {

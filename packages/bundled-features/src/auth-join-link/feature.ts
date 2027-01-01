@@ -12,7 +12,6 @@ import { mailT } from "@cosmicdrift/kumiko-framework/i18n";
 import {
   AUTH_JOIN_LINK_FEATURE,
   assertSignedTokenSecretsLongEnough,
-  type InviteRolePolicy,
   nameWithoutAutolinks,
 } from "../auth-email-password/index.ts";
 import { inAppTarget } from "../channel-in-app/index.ts";
@@ -25,6 +24,7 @@ import {
 } from "../shared/index.ts";
 import { MEMBERS_SCREEN_ID } from "../tenant/index.ts";
 import { resolveVerifiedUserEmail } from "../user/index.ts";
+import { assertInviteIsMounted } from "./boot-check.ts";
 import { createJoinInfoQuery } from "./handlers/join-info.query.ts";
 import { createJoinLinkQuery } from "./handlers/join-link.query.ts";
 import { createJoinLinkCreateHandler } from "./handlers/join-link-create.write.ts";
@@ -51,7 +51,7 @@ const noticeTemplates = createMailLocaleTemplates({
     mailParagraph(mailT(locale, "auth.mail.joinRequest.action")),
 });
 
-export type JoinLinkOptions = InviteRolePolicy & {
+export type JoinLinkOptions = {
   /** Signs the link; the database holds no secret, so the team screen can show it again. */
   readonly hmacSecret: string;
 };
@@ -59,7 +59,8 @@ export type JoinLinkOptions = InviteRolePolicy & {
 /** One open invite link per tenant: whoever opens it asks to join, an administrator decides.
  *  A feature of its own because the anonymous request names its tenant in the link, which takes
  *  r.systemScope(), and that must not widen to the sign-in handlers. Needs the `invite` option of
- *  auth-email-password, which mails the invitation an administrator's "let in" issues. */
+ *  auth-email-password, which mails the invitation an administrator's "let in" issues; its role rules
+ *  (`canAssignRole`, `additionalAssignableRoles`) apply to the link too. */
 export function createAuthJoinLinkFeature(opts: JoinLinkOptions): FeatureDefinition {
   assertSignedTokenSecretsLongEnough({ joinLink: opts });
   const secret = opts.hmacSecret;
@@ -70,16 +71,17 @@ export function createAuthJoinLinkFeature(opts: JoinLinkOptions): FeatureDefinit
     );
     r.requires({ features: ["auth-email-password", "tenant"] });
     r.systemScope();
+    r.bootCheck(({ features }) => assertInviteIsMounted(features));
 
     r.entity(joinLinkEntity);
     r.entity(joinRequestEntity);
 
     r.queryHandler(createJoinInfoQuery(secret));
     r.writeHandler(createJoinRequestHandler(secret));
-    r.queryHandler(createJoinLinkQuery(opts, secret));
-    r.writeHandler(createJoinLinkCreateHandler(opts));
+    r.queryHandler(createJoinLinkQuery(secret));
+    r.writeHandler(createJoinLinkCreateHandler());
     r.writeHandler(createJoinLinkDisableHandler());
-    r.writeHandler(createJoinRequestAdmitHandler(opts));
+    r.writeHandler(createJoinRequestAdmitHandler());
     r.writeHandler(createJoinRequestDeclineHandler());
 
     r.translations({

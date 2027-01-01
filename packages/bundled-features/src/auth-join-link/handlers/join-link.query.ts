@@ -1,6 +1,5 @@
 import { access, defineQueryHandler } from "@cosmicdrift/kumiko-framework/engine";
 import * as z from "zod";
-import type { InviteRolePolicy } from "../../auth-email-password/index.ts";
 import { decryptStoredPii } from "../../shared/index.ts";
 import {
   type JoinRequestRow,
@@ -25,7 +24,7 @@ export type JoinLinkData = {
   }[];
 };
 
-export function createJoinLinkQuery(opts: InviteRolePolicy, secret: string) {
+export function createJoinLinkQuery(secret: string) {
   return defineQueryHandler({
     name: "join-link",
     schema: z.object({}),
@@ -49,7 +48,7 @@ export function createJoinLinkQuery(opts: InviteRolePolicy, secret: string) {
       );
       const data: JoinLinkData = {
         link: link ? { token: joinLinkToken(link, secret), role: link.role } : null,
-        roles: joinRoles(opts, query.user.roles, ctx),
+        roles: joinRoles(query.user.roles, ctx),
         requests: requests.sort((a, b) => a.requestedAt.localeCompare(b.requestedAt)),
       };
       return data;

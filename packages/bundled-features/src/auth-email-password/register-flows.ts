@@ -167,7 +167,6 @@ export function registerInviteHandlers(
   flags: LoginFlags,
 ): void {
   if (!opts.invite) return;
-  // With the code login on, the mail link is proof enough: invited people set no password.
   r.writeHandler(createInviteCreateHandler(opts.invite));
   r.writeHandler(createSystemInviteCreateHandler(opts.invite));
   r.writeHandler(createInviteAcceptHandler());
@@ -185,7 +184,8 @@ export function registerInviteHandlers(
   r.writeHandler(
     createInviteSignupCompleteHandler({
       mfaStatusChecker: opts.mfaStatusChecker,
-      passwordless: flags.codeLogin,
+      passwordless: flags.passwordless,
+      passwordOptional: flags.codeLogin,
     }),
   );
 }

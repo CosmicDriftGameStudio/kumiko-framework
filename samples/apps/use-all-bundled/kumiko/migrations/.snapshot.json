@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": "2027-01-01T14:20:42.945Z",
+  "generatedAt": "2027-01-01T16:22:36.752Z",
   "tables": [
     {
       "tableName": "ai_agent_attachments",
@@ -7534,6 +7534,11 @@
           "notNull": false
         },
         {
+          "name": "invitee_name",
+          "pgType": "text",
+          "notNull": false
+        },
+        {
           "name": "role",
           "pgType": "text",
           "notNull": true
@@ -7597,7 +7602,7 @@
         }
       ],
       "source": "managed",
-      "piiSubjectFields": ["email", "invitedBy"],
+      "piiSubjectFields": ["email", "inviteeName", "invitedBy"],
       "entityEventVersion": 1
     },
     {

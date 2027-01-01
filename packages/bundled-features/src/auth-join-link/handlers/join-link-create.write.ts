@@ -1,13 +1,9 @@
 import { access, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
 import * as z from "zod";
-import {
-  AuthErrors,
-  checkAssignableInviteRole,
-  type InviteRolePolicy,
-} from "../../auth-email-password/index.ts";
+import { AuthErrors, checkAssignableInviteRole } from "../../auth-email-password/index.ts";
 import { unprocessable } from "../../shared/index.ts";
 import { isAdministratorRole, joinLinkExecutor, ownDb, ownLink } from "../join-link.ts";
-import { joinRoles } from "../join-roles.ts";
+import { joinInviteRolePolicy, joinRoles } from "../join-roles.ts";
 
 function done(kind: "join-link-created" | "join-link-role-changed") {
   return { isSuccess: true as const, data: { kind } };
@@ -15,7 +11,7 @@ function done(kind: "join-link-created" | "join-link-role-changed") {
 
 // Without a role this is "new link": the old row goes, so the old link stops working at once. A
 // role alone changes what the shared link hands out and keeps it working.
-export function createJoinLinkCreateHandler(opts: InviteRolePolicy) {
+export function createJoinLinkCreateHandler() {
   return defineWriteHandler({
     name: "join-link-create",
     schema: z.object({ role: z.string().min(1).max(50).optional() }),
@@ -27,12 +23,16 @@ export function createJoinLinkCreateHandler(opts: InviteRolePolicy) {
     handler: async (event, ctx) => {
       const db = ownDb(ctx, event.user);
       const existing = await ownLink(db, event.user.tenantId);
-      const role =
-        event.payload.role ?? existing?.role ?? joinRoles(opts, event.user.roles, ctx)[0];
+      const role = event.payload.role ?? existing?.role ?? joinRoles(event.user.roles, ctx)[0];
       if (role === undefined || isAdministratorRole(role)) {
         return unprocessable(AuthErrors.joinLinkAdminRole, "auth.errors.joinLinkAdminRole");
       }
-      const rejection = checkAssignableInviteRole(opts, event.user.roles, role, ctx);
+      const rejection = checkAssignableInviteRole(
+        joinInviteRolePolicy(ctx),
+        event.user.roles,
+        role,
+        ctx,
+      );
       if (rejection) return rejection;
       if (existing && event.payload.role !== undefined) {
         const updated = await joinLinkExecutor.update(
