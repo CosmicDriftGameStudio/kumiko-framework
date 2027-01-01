@@ -48,7 +48,7 @@ Without a choice the token has no access to an area. Otherwise there are two lev
 
 ## Rate limit
 
-Each token may send 60 calls per 60 seconds. Above that the API answers 429 `pat_rate_limited`.
+This app allows 60 calls per token every 60 seconds; the default is 120 per 60. Above that the API answers 429 `pat_rate_limited`.
 
 ## Revoke a token
 

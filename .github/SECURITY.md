@@ -27,9 +27,7 @@ Older versions are not maintained.
 
 In scope:
 
-- Code under `packages/framework`, `packages/bundled-features`,
-  `packages/dev-server`, `packages/renderer` (including its headless, live and web
-  subpaths).
+- Code of every `@cosmicdrift/kumiko-*` package published from this repository.
 - Default-on security mechanisms (auth, tenant scoping, field-level access,
   secret encryption, audit trail).
 

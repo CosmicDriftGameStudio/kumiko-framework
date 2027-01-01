@@ -2,6 +2,7 @@ import { MAX_PAYLOAD_DEPTH } from "@cosmicdrift/kumiko-framework/api";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import {
   PAT_DEFAULT_EXPIRES_IN_DAYS,
+  PAT_DEFAULT_RATE_LIMIT,
   PAT_MAX_EXPIRES_IN_DAYS,
   PAT_REMINDER_DAYS_BEFORE,
 } from "../../personal-access-tokens/index.ts";
@@ -107,6 +108,8 @@ export function renderTokens(input: TokensInput): RenderedPage {
     formatApiDocsText(text["tokens.rateLimit"], {
       max: model.rateLimit.maxRequests,
       windowSeconds: model.rateLimit.windowMs / 1000,
+      defaultMax: PAT_DEFAULT_RATE_LIMIT.maxRequests,
+      defaultWindowSeconds: PAT_DEFAULT_RATE_LIMIT.windowMs / 1000,
     }),
   );
   page.section(ids.revoke, text["tokens.revoke.heading"]);

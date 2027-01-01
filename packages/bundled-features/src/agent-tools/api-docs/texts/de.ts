@@ -65,7 +65,7 @@ export const deApiDocsTexts = {
     "tokens.scopes.columns": "Bereich | Stufe | Aufrufe",
     "tokens.rateLimit.heading": "Ratenbegrenzung",
     "tokens.rateLimit":
-      "Jeder Token darf {max} Aufrufe pro {windowSeconds} Sekunden senden. Darüber antwortet die API mit 429 `pat_rate_limited`.",
+      "Diese App erlaubt {max} Aufrufe pro Token je {windowSeconds} Sekunden; der Standard ist {defaultMax} je {defaultWindowSeconds}. Darüber antwortet die API mit 429 `pat_rate_limited`.",
     "tokens.revoke.heading": "Token widerrufen",
     "tokens.revoke.body":
       "Widerrufe einen Token in {menuPath}, sobald du ihn nicht mehr brauchst. Ein Token handelt immer mit deinen aktuellen Rollen.",
