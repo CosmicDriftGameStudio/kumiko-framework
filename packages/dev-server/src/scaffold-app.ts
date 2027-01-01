@@ -491,6 +491,11 @@ ${authBlock}
 `;
 }
 
+const AUDIT_CLIENT_PLUGIN = {
+  specifier: "@cosmicdrift/kumiko-bundled-features/audit/web",
+  name: "auditClient",
+};
+
 // Features whose screens name custom components by string: without the plugin the screen renders
 // "... not registered".
 const FEATURE_CLIENT_PLUGINS: Readonly<Record<string, { specifier: string; name: string }>> = {
@@ -502,11 +507,9 @@ const FEATURE_CLIENT_PLUGINS: Readonly<Record<string, { specifier: string; name:
     specifier: "@cosmicdrift/kumiko-bundled-features/user-data-rights/web",
     name: "userDataRightsClient",
   },
+  audit: AUDIT_CLIENT_PLUGIN,
   // composeSecurityStack mounts audit.
-  "security-baseline": {
-    specifier: "@cosmicdrift/kumiko-bundled-features/audit/web",
-    name: "auditClient",
-  },
+  "security-baseline": AUDIT_CLIENT_PLUGIN,
   sessions: {
     specifier: "@cosmicdrift/kumiko-bundled-features/sessions/web",
     name: "sessionsClient",
@@ -528,7 +531,7 @@ function renderClient(
   mounted: ReadonlyArray<ScaffoldFeatureEntry>,
 ): string {
   const hasAssistant = mounted.some((f) => f.name === "ai-agent");
-  const featurePlugins = mounted.flatMap((f) => FEATURE_CLIENT_PLUGINS[f.name] ?? []);
+  const featurePlugins = [...new Set(mounted.flatMap((f) => FEATURE_CLIENT_PLUGINS[f.name] ?? []))];
   const assistantImport = {
     specifier: "@cosmicdrift/kumiko-ai-agent/web",
     names: ["AgentLayer", "AgentTrigger", "aiAgentClient"],

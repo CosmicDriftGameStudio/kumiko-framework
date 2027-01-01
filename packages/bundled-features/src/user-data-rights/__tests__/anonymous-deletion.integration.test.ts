@@ -41,7 +41,7 @@ const suite = dataRightsSuite({
   features: [localeDe()],
   anonymousAccess: { defaultTenantId: newTenantId() },
 });
-const { stack, sent, deletionRequested, member, statusOf, rowOf, anonymously } = suite;
+const { stack, sent, failing, deletionRequested, member, statusOf, rowOf, anonymously } = suite;
 
 const requestByEmail = (email: string) => anonymously(requestDeletionByEmail, { email });
 const confirm = (token: string) => anonymously(confirmDeletionByToken, { token });
@@ -210,9 +210,11 @@ describe("cancelling with the mailed token", () => {
   });
 
   test.each([
-    ["an admin's request ends the member's sessions", requestByAdmin, true],
-    ["their own request leaves them open", requestInSession, false],
-  ])("%s", async (_case, request, ended) => {
+    ["an admin's request ends the member's sessions", requestByAdmin, true, "sent"],
+    ["it leaves them open while the mail server is down", requestByAdmin, false, "failing"],
+    ["their own request leaves them open", requestInSession, false, "sent"],
+  ])("%s", async (_case, request, ended, mail) => {
+    if (mail === "failing") failing.add("deletionRequested");
     const alice = await member({ tenants: [newTenantId()] });
     const { sessionCreator } = createSessionCallbacks({ db: stack.db });
     await sessionCreator(alice, { ip: "127.0.0.1", userAgent: "test" });

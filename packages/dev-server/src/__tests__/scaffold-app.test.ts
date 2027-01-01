@@ -310,6 +310,16 @@ describe("the default app", () => {
     expect(client).toContain("{...(user !== undefined && { user })}");
   });
 
+  const AUDIT = bundledFeature("audit", "createAuditFeature");
+  const SESSIONS = bundledFeature("sessions", "createSessionsFeature");
+  test.each([
+    ["picked alone", [AUDIT]],
+    ["picked with sessions, whose security stack brings it too", [AUDIT, SESSIONS]],
+  ])("audit %s registers its client once", async (_case, features) => {
+    const client = (await generate({ name: "audited", features })).text("src/client.tsx");
+    expect(client.match(/auditClient\(\)/g)).toHaveLength(1);
+  });
+
   test("the German locale is mounted on client and server, its translations are required", () => {
     expect(app.text("src/client.tsx")).toContain("localeDeClient()");
     expect(app.text("src/run-config.ts")).toContain("localeDe()");
