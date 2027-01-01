@@ -16,8 +16,7 @@ afterEach(() => {
   warnSpy.mockRestore();
 });
 
-const text = () => createTextField({ personal: false, reason: "technical_reference" });
-const fields = { title: text() };
+const fields = { title: createTextField({ personal: false, reason: "technical_reference" }) };
 const destroy = async () => {};
 
 const app = defineFeature("survivor-probe", (r) => {
@@ -25,9 +24,7 @@ const app = defineFeature("survivor-probe", (r) => {
   for (const name of ["survivor", "second-survivor", "hooked"]) {
     r.entity(createEntity({ name, fields }));
   }
-  r.entity(
-    createEntity({ name: "about-tenant", tenantRef: "subjectId", fields: { subjectId: text() } }),
-  );
+  r.entity(createEntity({ name: "about-tenant", tenantRef: "title", fields }));
   r.applyExtension({ name: EXT_TENANT_DATA, entity: "hooked", destroy });
 });
 
