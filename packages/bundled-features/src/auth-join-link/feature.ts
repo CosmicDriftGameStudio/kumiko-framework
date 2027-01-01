@@ -71,7 +71,8 @@ export function createAuthJoinLinkFeature(opts: JoinLinkOptions): FeatureDefinit
     );
     r.requires({ features: ["auth-email-password", "tenant"] });
     r.systemScope();
-    r.bootCheck(({ features }) => assertInviteIsMounted(features));
+    // Only the server knows whether mail is set up; schema tooling and CI compose without it.
+    r.startCheck(({ features }) => assertInviteIsMounted(features));
 
     r.entity(joinLinkEntity);
     r.entity(joinRequestEntity);

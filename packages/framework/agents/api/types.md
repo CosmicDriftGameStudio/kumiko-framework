@@ -4284,7 +4284,7 @@ type StackBootRequirement = {
   options: BootOptionName[];
   severity?: "error" | "warn"; // `"warn"`: a missing option logs a boot warning instead of aborting.
 };
-type StartCheckFn = () => void;
+type StartCheckFn = (ctx: BootCheckContext) => void;
 type StoreTableDef = StoreTableEntry & { // Registry-aggregated store-table — the per-feature `StoreTableEntry` plus the owning feature name.
   featureName: string;
 };
