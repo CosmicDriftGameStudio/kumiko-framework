@@ -158,6 +158,19 @@ export async function googleProductIdOf(
   }
 }
 
+function isConsumedLine(line: androidpublisher_v3.Schema$ProductLineItem | undefined): boolean {
+  return line?.productOfferDetails?.consumptionState === "CONSUMPTION_STATE_CONSUMED";
+}
+
+export async function isConsumedAtGoogle(
+  api: GooglePlayApi,
+  productId: string,
+  token: string,
+): Promise<boolean> {
+  const data = await api.getProductPurchase(token);
+  return isConsumedLine(data.productLineItem?.find((line) => line.productId === productId));
+}
+
 export async function verifyGooglePurchase(
   api: GooglePlayApi,
   acceptSandbox: boolean,
@@ -195,7 +208,7 @@ export async function verifyGooglePurchase(
         quantity: line.productOfferDetails?.quantity ?? 1,
         price: undefined,
         isAcknowledged: data.acknowledgementState !== ACKNOWLEDGEMENT_PENDING,
-        isConsumed: line.productOfferDetails?.consumptionState === "CONSUMPTION_STATE_CONSUMED",
+        isConsumed: isConsumedLine(line),
         purchaseKind: isTest ? "test" : looked.kind,
       },
     };
