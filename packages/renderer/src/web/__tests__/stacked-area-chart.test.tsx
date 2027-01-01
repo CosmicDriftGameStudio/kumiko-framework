@@ -167,10 +167,16 @@ describe("StackedAreaChart solid marker and narrow legend", () => {
     [true, true],
     [false, false],
   ])("markerLabels %s: marker legend entries hide on narrow charts: %s", (markerLabels, hidden) => {
-    render(chart({ markers, markerLegend: "legend", markerLabels }));
+    const grouped = [
+      { atMs: jan(2030), label: "Savings", color: "green", legendLabel: "Savings" },
+      { atMs: jan(2030), label: "Fund", color: "green", legendLabel: "Savings" },
+    ];
+    render(chart({ markers: [...markers, ...grouped], markerLegend: "legend", markerLabels }));
     const entry = screen.getByTestId("chart-legend-marker-Extra-blue");
     expect(entry.classList.contains("hidden")).toBe(hidden);
     expect(entry.classList.contains("@2xl:flex")).toBe(hidden);
+    const named = screen.getByTestId("chart-legend-marker-Savings-green");
+    expect(named.classList.contains("hidden")).toBe(false);
   });
 });
 

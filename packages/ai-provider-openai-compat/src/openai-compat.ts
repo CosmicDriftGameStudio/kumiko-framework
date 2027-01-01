@@ -1130,7 +1130,10 @@ const streamChunkSchema = z.object({
                     .nonnegative()
                     .nullish()
                     .transform((v) => v ?? undefined),
-                  id: z.string().nullish(),
+                  id: z
+                    .string()
+                    .nullish()
+                    .transform((v) => v || undefined),
                   function: z
                     .object({ name: z.string().nullish(), arguments: z.string().nullish() })
                     .nullish(),
