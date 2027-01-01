@@ -137,6 +137,7 @@ export const DeliveryJobNames = {
   send: "send",
   attemptLogRetention: "attempt-log-retention",
   collectedMail: "collected-mail",
+  collectedMailWake: "collected-mail-wake",
 } as const;
 
 // Clears recipientAddress on an attempt row after its recipient was forgotten.

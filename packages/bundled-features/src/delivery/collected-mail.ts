@@ -3,6 +3,7 @@ import {
   type DbConnection,
   deleteMany,
   selectMany,
+  type TenantDb,
   updateMany,
 } from "@cosmicdrift/kumiko-framework/db";
 import {
@@ -15,6 +16,7 @@ import {
   type NotifyDelivery,
   type NotifyPriority,
   type TemplateVariables,
+  type TenantId,
   templateVariable,
 } from "@cosmicdrift/kumiko-framework/engine";
 import { InternalError } from "@cosmicdrift/kumiko-framework/errors";
@@ -32,6 +34,8 @@ import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import { errorKindOf, mailParagraph } from "../shared/index.ts";
 import { appendAttemptEvent } from "./attempt-log.ts";
 import { DELIVERY_COLLECTED_HOURS_EXTENSION } from "./collected-mail-hours.ts";
+import { collectedMailWakeJob, wakeForCollectedMail } from "./collected-mail-wake.ts";
+import { lastCollectionTime } from "./collection-times.ts";
 import {
   COLLECTED_MAIL_NOTIFICATION,
   DEFAULT_COLLECTED_MAIL_HOURS,
@@ -93,6 +97,24 @@ type CollectedItemRow = {
   readonly mailKey: string | null;
   readonly content: string;
 };
+
+// Held back mail needs a wake of its own. Rows of a mail that is only queued count too: at worst
+// one wake too many, and it covers a mail that fails later.
+async function wakeAgainWhileMailWaits(
+  ctx: JobContext,
+  tenantDb: DbConnection | TenantDb,
+  tenantId: TenantId,
+  hours: readonly number[],
+  boundary: Temporal.Instant,
+): Promise<void> {
+  const waiting = await selectMany(
+    tenantDb,
+    deliveryCollectedItemsTable,
+    { tenantId, queuedAt: { lt: boundary } },
+    { limit: 1 },
+  );
+  if (waiting.length > 0) await wakeForCollectedMail(ctx, tenantId, hours, ctx.tz.now());
+}
 
 // What a collected mail turned down for good ends the waiting items with the same reason.
 const FINAL_MAIL_REFUSALS: ReadonlySet<DeliveryErrorCode> = new Set([
@@ -166,52 +188,6 @@ export function collectedMailTemplate(): NotificationLocalizedTemplate {
         meta: { subject: "{{subject}}", category: "transactional" as const },
       },
     ]),
-  );
-}
-
-// Every collection time of today and the neighbouring day, in the zone of `now`, earliest first.
-function collectionTimesAround(
-  now: Temporal.ZonedDateTime,
-  hours: readonly number[],
-  neighbour: "yesterday" | "tomorrow",
-): readonly Temporal.ZonedDateTime[] {
-  return [now, now.add({ days: neighbour === "yesterday" ? -1 : 1 })]
-    .flatMap((day) =>
-      hours.map((hour) =>
-        day.with({ hour, minute: 0, second: 0, millisecond: 0, microsecond: 0, nanosecond: 0 }),
-      ),
-    )
-    .sort(Temporal.ZonedDateTime.compare);
-}
-
-function instantOfCollection(moment: Temporal.ZonedDateTime | undefined): Temporal.Instant {
-  if (moment === undefined) {
-    throw new InternalError({ message: "collected mail: no collection hour configured" });
-  }
-  return moment.toInstant();
-}
-
-// The last collection time that has already passed, in the tenant's zone.
-export function lastCollectionTime(
-  now: Temporal.ZonedDateTime,
-  hours: readonly number[],
-): Temporal.Instant {
-  return instantOfCollection(
-    collectionTimesAround(now, hours, "yesterday").findLast(
-      (moment) => Temporal.ZonedDateTime.compare(moment, now) <= 0,
-    ),
-  );
-}
-
-// The next collection time after `now`, in the same zone; the settings screens show it.
-export function nextCollectionTime(
-  now: Temporal.ZonedDateTime,
-  hours: readonly number[],
-): Temporal.Instant {
-  return instantOfCollection(
-    collectionTimesAround(now, hours, "tomorrow").find(
-      (moment) => Temporal.ZonedDateTime.compare(moment, now) > 0,
-    ),
   );
 }
 
@@ -748,10 +724,12 @@ export async function collectedMailJob(
   linkFor?: NotificationLinkFor,
 ): Promise<void> {
   const tenantId = ctx.systemUser.tenantId;
-  // A stopped channel would only refuse every mail after it was built; the items simply wait.
-  if (await isDeliveryChannelStopped(ctx.services.extensions, tenantId, EMAIL_CHANNEL_NAME)) return;
   const tenantDb = ctx.systemDb?.assertTenantMatch(tenantId) ?? ctx.db;
   const boundary = lastCollectionTime(ctx.tz.nowIn(ctx.tz.tenant), hours);
+  // A stopped channel would only refuse every mail after it was built; the items simply wait.
+  if (await isDeliveryChannelStopped(ctx.services.extensions, tenantId, EMAIL_CHANNEL_NAME)) {
+    return wakeAgainWhileMailWaits(ctx, tenantDb, tenantId, hours, boundary);
+  }
   const due = { tenantId, queuedAt: { lt: boundary } };
   // Ids first, then one person at a time: a long hold can leave far more waiting than fits at once.
   const recipients = await selectMany<Pick<CollectedItemRow, "recipientId">>(
@@ -791,6 +769,7 @@ export async function collectedMailJob(
       });
     }
   }
+  await wakeAgainWhileMailWaits(ctx, tenantDb, tenantId, hours, boundary);
 }
 
 export function resolveCollectedMailHours(hours: readonly number[] | undefined): readonly number[] {
@@ -821,11 +800,13 @@ export function registerCollectedMail(
   });
   // Per tenant every quarter hour so zones with a half or quarter hour offset hit their collection
   // time; the job itself decides whether one has passed and returns at once without due rows.
+  // It does not wake a sleeping app: collected-mail-wake does that while mail waits, and the run
+  // that fell due meanwhile then collects.
   // Literal names: the feature scanner cannot read a constant here. They mirror
   // DeliveryJobNames.collectedMail and COLLECTED_MAIL_NOTIFICATION_NAME.
   r.job({
     name: "collected-mail",
-    trigger: { cron: "*/15 * * * *" },
+    trigger: { cron: "*/15 * * * *", wakesSleepingApp: false },
     perTenant: true,
     // The platform tenant has people too (system admins), who may choose "collected" there.
     includeSystemTenant: true,
@@ -835,6 +816,11 @@ export function registerCollectedMail(
     // delays a single mail. A literal for the feature scanner; a test holds it above that rank.
     priority: 4,
     handler: (_payload, ctx) => collectedMailJob(ctx, hours, linkFor),
+  });
+  r.job({
+    name: "collected-mail-wake",
+    trigger: { manual: true },
+    handler: (payload, ctx) => collectedMailWakeJob(payload, ctx),
   });
   r.notification({
     name: "collected-mail",

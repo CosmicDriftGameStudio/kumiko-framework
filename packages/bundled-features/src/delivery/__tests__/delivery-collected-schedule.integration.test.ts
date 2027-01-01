@@ -10,6 +10,7 @@ import { type Account, storedTenant } from "../../__tests__/account-stage.ts";
 import { configValuesTable } from "../../config/table.ts";
 import { seedTenantMembership } from "../../tenant/seeding.ts";
 import { resolveCollectedMailHours } from "../collected-mail.ts";
+import { collectedMailWakeJob } from "../collected-mail-wake.ts";
 import { COLLECTED_MAIL_NOTIFICATION, DeliveryQueries } from "../constants.ts";
 import { requireTenantScopedDeps } from "../jobs.ts";
 import { mailFooterNoteFor } from "../mail-footer-note.ts";
@@ -383,6 +384,64 @@ describe("an app without the user feature", () => {
       log: ["skipped:collected_into"],
     });
     expect(suite.mailsTo(person)[0]?.html).toContain("Nineteen");
+  });
+});
+
+describe("the wake job of waiting mail", () => {
+  const suite = deliverySuite();
+  const NINE = Date.parse("2026-06-10T07:00:00Z");
+  const THREE_PM = Date.parse("2026-06-10T13:00:00Z");
+
+  const wakeAt = (tenantId: TenantId, dueAt: number) => ({
+    name: "delivery:job:collected-mail-wake",
+    payload: { tenantId, dueAt },
+    jobId: `standby-collected-mail-wake-${tenantId}-${dueAt}`,
+  });
+
+  test("waiting messages share one wake at the collection time of the tenant's zone", async () => {
+    const person = await suite.member("collected");
+    await suite.queueItem(person, { title: "First" });
+    const first = suite.wakeJobs();
+    await suite.queueItem(person, { title: "Second" });
+    const second = suite.wakeJobs();
+
+    const wake = wakeAt(person.tenantId, NINE);
+    expect([first, second]).toEqual([[wake], [wake]]);
+  });
+
+  test("it stays delayed until it is due and then ends", async () => {
+    const tenantId = (await suite.member("collected")).tenantId;
+    const delaysAt = async (at: number) => {
+      setSystemTime(new Date(at));
+      const delays: number[] = [];
+      const ctx = suite.jobContext(tenantId, { onDefer: (delayMs) => delays.push(delayMs) });
+      await collectedMailWakeJob({ tenantId, dueAt: NINE }, ctx);
+      return delays;
+    };
+    expect(await delaysAt(QUEUED_AT.getTime())).toEqual([NINE - QUEUED_AT.getTime()]);
+    expect(await delaysAt(NINE)).toEqual([]);
+  });
+
+  test("held back mail gets one wake for the next collection time", async () => {
+    const person = await suite.memberWithItem();
+    suite.settings.mailStopped = true;
+    await suite.startCollection(person);
+    expect(suite.wakeJobs()).toEqual([wakeAt(person.tenantId, THREE_PM)]);
+  });
+
+  test("once the mail is out the next run asks for no wake", async () => {
+    const person = await suite.memberWithItem();
+    await suite.collect(person);
+    await suite.startCollection(person);
+    expect(suite.wakeJobs()).toEqual([]);
+  });
+
+  test("mail sent on after its collection time is due with the next cron tick", async () => {
+    const person = await suite.member("collected");
+    const jobs = await suite.notify(person);
+    setSystemTime(new Date("2026-06-10T07:05:00Z"));
+    await suite.runSendJobs(person.tenantId, jobs);
+    expect(suite.wakeJobs()).toEqual([wakeAt(person.tenantId, Date.parse("2026-06-10T07:15:00Z"))]);
   });
 });
 

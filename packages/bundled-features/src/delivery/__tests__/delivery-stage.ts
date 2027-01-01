@@ -411,6 +411,7 @@ export function deliverySuite(options: SuiteOptions = {}) {
         stack,
         tenantId,
         cipher: jobCipher,
+        jobRunner: createRecordingJobRunner(queued),
         ...deferral,
         ...locale,
         extensions: { [DELIVERY_KILL_SWITCH_EXTENSION_KEY]: isChannelKilled },
@@ -539,8 +540,11 @@ export function deliverySuite(options: SuiteOptions = {}) {
     return rows.map((row) => `${row.channel} ${outcomeOfAttempt(row)}`).sort();
   }
 
+  const wakeJobs = () => queued.filter((job) => job.name === DeliveryJobs.collectedMailWake);
+
   return {
     stack,
+    wakeJobs,
     send,
     logOf,
     cipher,

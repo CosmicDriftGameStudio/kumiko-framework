@@ -5,7 +5,7 @@ import { TENANT_TIMEZONE_CONFIG_KEY } from "@cosmicdrift/kumiko-framework/pipeli
 import type { ConfigResolver } from "@cosmicdrift/kumiko-types/config";
 import type { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import type { TzContext } from "@cosmicdrift/kumiko-types/tz-context";
-import { nextCollectionTime } from "./collected-mail.ts";
+import { nextCollectionTime } from "./collection-times.ts";
 import { COLLECTED_MAIL_NOTIFICATION } from "./constants.ts";
 import { deliveryAttemptsTable } from "./tables.ts";
 import { zoneOrUtc } from "./tenant-zone.ts";

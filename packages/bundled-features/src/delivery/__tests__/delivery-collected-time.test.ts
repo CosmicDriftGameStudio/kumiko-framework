@@ -1,10 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import {
-  collectedMailTemplate,
-  lastCollectionTime,
-  nextCollectionTime,
-} from "../collected-mail.ts";
+import { collectedMailTemplate } from "../collected-mail.ts";
+import { lastCollectionTime, nextCollectionTime } from "../collection-times.ts";
 
 describe("the collection time", () => {
   test("is the last of the hours that has passed, in the tenant's zone", () => {

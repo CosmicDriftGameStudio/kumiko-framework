@@ -1,7 +1,9 @@
+import { isDeepStrictEqual } from "node:util";
 import { errorMessageOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { ErrorCode, type Queue } from "bullmq";
 import type { JobRunIn } from "../engine/types/index.ts";
 import { createFallbackLogger } from "../logging/index.ts";
+import { parseJsonOrThrow } from "../utils/safe-json.ts";
 
 // Queue-name convention: <prefix>-<lane>. The prefix is fixed in prod
 // ("kumiko-jobs") — it must match between enqueuers and consumers, and an
@@ -263,6 +265,32 @@ export async function upsertJobSchedulerRetryOnCollision(
       { schedulerId },
     );
   }
+}
+
+// An upsert drops a scheduler's overdue run and only plans the next slot, so a run that still waits
+// has to be kept; the worker plans the next one when it picks it up. A changed definition is stored
+// all the same: kept, it might never be, as a frequent cron of a sleeping app is nearly always overdue.
+export async function hasOverdueRunWaiting(
+  queue: Pick<Queue, "getJobScheduler" | "getJobState" | "defaultJobOptions">,
+  schedulerId: string,
+  repeat: Parameters<Queue["upsertJobScheduler"]>[1],
+  template: NonNullable<Parameters<Queue["upsertJobScheduler"]>[2]>,
+): Promise<boolean> {
+  const stored = await queue.getJobScheduler(schedulerId);
+  if (!stored?.next || stored.next > Date.now() || !hasSameSchedule(stored, repeat)) return false;
+  // BullMQ stores the queue's default options merged into the template's, as JSON.
+  const wantedOpts = parseJsonOrThrow<unknown>(
+    JSON.stringify({ ...queue.defaultJobOptions, ...template.opts }),
+    "job scheduler options",
+  );
+  if (
+    stored.name !== template.name ||
+    !isDeepStrictEqual(stored.template?.opts ?? {}, wantedOpts)
+  ) {
+    return false;
+  }
+  const state = await queue.getJobState(`repeat:${schedulerId}:${stored.next}`);
+  return state === "delayed" || state === "waiting" || state === "prioritized";
 }
 
 function hasSameSchedule(

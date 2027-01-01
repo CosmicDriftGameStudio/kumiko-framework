@@ -7,10 +7,11 @@ import {
 } from "@cosmicdrift/kumiko-framework/engine";
 import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
 import { inAppTarget } from "../channel-in-app/index.ts";
-import { type AccessLogDetails, accessLogTable } from "./access-log.ts";
+import { type AccessLogDetails, accessLogTable, appendAccessLogRow } from "./access-log.ts";
 import {
   TOKEN_ACCESS_SCREEN_ID,
   TOKEN_ALERT_ACTION,
+  TOKEN_ALERT_REPORTED_ACTION,
   TOKEN_ALERT_SUBJECT_TYPE,
   TOKEN_REJECTED_ACTION,
   TOKEN_SUBJECT_TYPE,
@@ -18,10 +19,8 @@ import {
 
 const log = createFallbackLogger("token-alerts");
 const HOUR_MS = 60 * 60 * 1000;
-// The job runs every 10 minutes; the window is wider so a missed run does not lose an alert, and
-// the idempotency key (token + the hour of the marker row) keeps the overlap from sending twice and
-// gives each incident hour exactly one message, whichever hour the job happens to run in.
-const ALERT_WINDOW_MS = 2 * HOUR_MS;
+// Two days: a sleeping app is woken once a day for maintenance, and that wake can be late.
+const ALERT_WINDOW_MS = 48 * HOUR_MS;
 export const TOKEN_ALERT_NOTIFICATION = "audit:notify:token-alert";
 
 // The patAdminList query of personal-access-tokens, called by name: audit must not import that feature.
@@ -94,6 +93,7 @@ function summarizeLog(rows: readonly TokenLogRow[]): { refusals: number; rowsRea
 // The rejection path writes a marker row (subjectType api-token-alert) once a token's hourly
 // refusals pass the threshold or its daily row budget is hit; this job tells the tenant admins.
 // The queue is the access log itself, so it works across pods and needs no Redis in the job.
+// A "reported" row ends an incident; the idempotency key only covers parallel runs and a lost row.
 export async function notifyAdminsOfTokenAbuse(
   ctx: Pick<JobContext, "notify" | "systemUser" | "tz" | "db" | "dispatch">,
 ): Promise<number> {
@@ -101,28 +101,35 @@ export async function notifyAdminsOfTokenAbuse(
   if (!ctx.notify) return 0;
   const tenantId = ctx.systemUser.tenantId;
   const now = ctx.tz.now();
+  const windowStart = now.subtract({ milliseconds: ALERT_WINDOW_MS });
   const rows = await selectMany<{
     subjectId: string;
     occurredAt: Temporal.Instant;
+    action: string;
     details: AccessLogDetails;
   }>(ctx.db, accessLogTable, {
     tenantId,
     subjectType: TOKEN_ALERT_SUBJECT_TYPE,
-    action: TOKEN_ALERT_ACTION,
-    occurredAt: { gte: now.subtract({ milliseconds: ALERT_WINDOW_MS }) },
+    action: { in: [TOKEN_ALERT_ACTION, TOKEN_ALERT_REPORTED_ACTION] },
+    // An incident can be reported before the last marker of its hour is written.
+    occurredAt: { gte: windowStart.subtract({ milliseconds: HOUR_MS }) },
   });
+  const reported = new Set(
+    rows
+      .filter((row) => row.action === TOKEN_ALERT_REPORTED_ACTION)
+      .map((row) => `${row.subjectId}:${row.details["hour"]}`),
+  );
   const incidents = new Map<
     string,
     { tokenId: string; hour: number; markedAt: Temporal.Instant }
   >();
   for (const row of rows) {
+    if (row.action !== TOKEN_ALERT_ACTION) continue;
+    if (row.occurredAt.epochMilliseconds < windowStart.epochMilliseconds) continue;
     const hour = Math.floor(row.occurredAt.epochMilliseconds / HOUR_MS);
     const key = `${row.subjectId}:${hour}`;
-    incidents.set(key, {
-      tokenId: row.subjectId,
-      hour,
-      markedAt: row.occurredAt,
-    });
+    if (reported.has(key)) continue;
+    incidents.set(key, { tokenId: row.subjectId, hour, markedAt: row.occurredAt });
   }
   for (const { tokenId, hour, markedAt } of incidents.values()) {
     const logRows = await selectMany<TokenLogRow>(ctx.db, accessLogTable, {
@@ -143,7 +150,7 @@ export async function notifyAdminsOfTokenAbuse(
     });
     // The warning must go out even when the token cannot be named; the template says "unknown token".
     if (token === undefined) log.error("token alert for a token that is not found", { tokenId });
-    await ctx.notify(TOKEN_ALERT_NOTIFICATION, {
+    const result = await ctx.notify(TOKEN_ALERT_NOTIFICATION, {
       to: { tenant: tenantId, roles: [...access.admin] },
       channels: ["inApp"],
       idempotencyKey: `token-alert:${tokenId}:${hour}`,
@@ -161,6 +168,22 @@ export async function notifyAdminsOfTokenAbuse(
         }),
       },
     });
+    // A channel error comes back as "failed" instead of throwing; the next run tries again.
+    const statuses =
+      result.kind === "dispatched" ? result.deliveries.map(({ status }) => status) : [];
+    if (statuses.includes("failed") && !statuses.some((s) => s === "sent" || s === "queued")) {
+      continue;
+    }
+    await appendAccessLogRow(
+      ctx.db,
+      { tenantId, actorId: ctx.systemUser.id, occurredAt: now },
+      {
+        subjectType: TOKEN_ALERT_SUBJECT_TYPE,
+        subjectId: tokenId,
+        action: TOKEN_ALERT_REPORTED_ACTION,
+        details: { hour },
+      },
+    );
   }
   return incidents.size;
 }

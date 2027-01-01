@@ -48,9 +48,8 @@ describe("aiFoundationFeature.exports — typed handles", () => {
 
 describe("aiFoundationFeature — registers extension-point", () => {
   test("declares the 'llmProvider' extension-point that providers register against", () => {
-    expect(aiFoundationFeature.registrarExtensions["llmProvider"]).toMatchObject({
-      onRegister: expect.any(Function),
-    });
+    // No toMatchObject with expect.any: Bun writes the matcher into the shared feature object.
+    expect(aiFoundationFeature.registrarExtensions["llmProvider"]?.onRegister).toBeFunction();
   });
 });
 

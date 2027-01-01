@@ -1,9 +1,5 @@
 import { createSystemDbView } from "@cosmicdrift/kumiko-framework/db";
-import type {
-  JobContext,
-  NotifyJobDispatcher,
-  TenantId,
-} from "@cosmicdrift/kumiko-framework/engine";
+import type { JobContext, TenantId } from "@cosmicdrift/kumiko-framework/engine";
 import { createTenantDb } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import type { Logger } from "@cosmicdrift/kumiko-framework/logging";
 import type { EnvelopeCipher } from "@cosmicdrift/kumiko-framework/secrets";
@@ -17,12 +13,25 @@ export const silentLog: Logger = {
   child: () => silentLog,
 };
 
-export type DispatchedJob = { name: string; payload: Record<string, unknown>; done?: boolean };
+export type DispatchedJob = {
+  name: string;
+  payload: Record<string, unknown>;
+  jobId?: string | undefined;
+  done?: boolean;
+};
 
-export function createRecordingJobRunner(sink: DispatchedJob[]): NotifyJobDispatcher {
+type RecordingJobRunner = {
+  dispatch(
+    name: string,
+    payload: Record<string, unknown>,
+    meta?: { readonly priority?: number; readonly jobId?: string },
+  ): Promise<string>;
+};
+
+export function createRecordingJobRunner(sink: DispatchedJob[]): RecordingJobRunner {
   return {
-    async dispatch(name, payload) {
-      sink.push({ name, payload });
+    async dispatch(name, payload, meta) {
+      sink.push({ name, payload, jobId: meta?.jobId });
       return "stub-job-id";
     },
   };
@@ -36,6 +45,7 @@ export type DeliveryJobContextOptions = {
   readonly defaultLocale?: string;
   readonly extensions?: Record<string, unknown>;
   readonly onDefer?: (delayMs: number) => void;
+  readonly jobRunner?: RecordingJobRunner;
 };
 
 export function createDeliveryJobContext(options: DeliveryJobContextOptions): JobContext {
@@ -48,7 +58,11 @@ export function createDeliveryJobContext(options: DeliveryJobContextOptions): Jo
     },
     db: stack.db,
     registry: stack.registry,
-    services: { extensions: options.extensions ?? {}, configEncryption: cipher },
+    services: {
+      extensions: options.extensions ?? {},
+      configEncryption: cipher,
+      jobRunner: options.jobRunner ?? createRecordingJobRunner([]),
+    },
     lifecycle: {},
     ...(options.defaultLocale !== undefined && { defaultLocale: options.defaultLocale }),
     obs: { log: silentLog },

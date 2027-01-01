@@ -10,7 +10,8 @@ import { createDistributedLock } from "../../pipeline/distributed-lock.ts";
 import { TestUsers } from "../../seeding/seed-users.ts";
 import { parseRedisOpts } from "../job-redis-connection.ts";
 import { queueNameFor } from "../job-runner-schedulers.ts";
-import { isOverPerTenantLimit } from "../job-runner-scope.ts";
+import { countPendingJobs, isOverPerTenantLimit } from "../job-runner-scope.ts";
+import { STANDBY_JOB_ID_PREFIX } from "../job-runner-types.ts";
 import {
   createRunLog,
   jobFeature,
@@ -235,6 +236,14 @@ describe("maxPerTenant with onLimit defer", () => {
     expect(run.starts.map(({ jobId }) => jobId).sort()).toEqual([...ids].sort());
     const completed = await run.queue.getJobs(["completed"]);
     expect(completed.map(({ attemptsMade }) => attemptsMade)).toEqual([1, 1, 1, 1, 1]);
+  });
+
+  test("a delayed standby job is not pending work, any other delayed job is", async () => {
+    const prefix = stage.queuePrefix();
+    const queues = { api: stage.openQueue(prefix, "api"), worker: stage.openQueue(prefix) };
+    await queues.worker.add(JOB, {}, { jobId: `${STANDBY_JOB_ID_PREFIX}wake`, delay: 60_000 });
+    await queues.worker.add(JOB, {}, { jobId: "retry-later", delay: 60_000 });
+    expect(await countPendingJobs(queues)).toBe(1);
   });
 
   // Activation order deliberately runs against id order: the job with the larger id

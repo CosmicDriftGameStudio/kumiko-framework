@@ -93,15 +93,8 @@ export function warnSearchableScreensWithoutSearchAdapter(
   context: AppContext,
   bootLog: BootLogger,
 ): void {
-  // A screen whose search box renders (kumiko-screen.tsx gates it on
-  // `screen.searchable ?? entity-has-searchable-field`, the same condition
-  // as entitiesWithSearchableScreen) sends `payload.search` on every query. Without a
-  // context.searchAdapter that throws UnprocessableError at request time
-  // — surface the misconfig at boot instead of on the first search.
-  // Warn, not throw: unlike missing file-storage (uploads always fail),
-  // list screens still work without search: only the search box is broken.
-  // Several deployed apps (offlot-app, publicstatus, kumiko-studio,
-  // kumiko-enterprise) currently run in exactly this state.
+  // Warn, not throw: list screens work without search, the renderer hides the search box
+  // (`searchAdapterMissing`). Only direct API calls with `search` still fail.
   // skip: a wired adapter serves every search box
   if (context.searchAdapter) return;
   const unwiredEntities = entitiesWithSearchableScreen(registry);
@@ -111,8 +104,8 @@ export function warnSearchableScreensWithoutSearchAdapter(
   bootLog.warn(
     `${unwiredEntities.length} entit${isSingle ? "y" : "ies"} ` +
       `have a searchable list screen but no SearchAdapter is wired on context.searchAdapter: ` +
-      `${unwiredEntities.join(", ")}. Search requests against ${isSingle ? "it" : "them"} will fail with a 422 (search_adapter_not_wired) at runtime. ` +
-      "Wire a SearchAdapter (e.g. createMeilisearchAdapter) on context.searchAdapter, or remove `searchable: true` from the affected fields.",
+      `${unwiredEntities.join(", ")}. The search boxes of ${isSingle ? "this entity" : "these entities"} stay hidden; only direct API calls with \`search\` get a 422 (search_adapter_not_wired). ` +
+      "To offer search, wire a SearchAdapter (e.g. createMeilisearchAdapter) on context.searchAdapter.",
   );
 }
 
