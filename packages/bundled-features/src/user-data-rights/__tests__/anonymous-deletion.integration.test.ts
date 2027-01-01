@@ -4,8 +4,11 @@ import { describe, expect, test } from "bun:test";
 import { isPiiCiphertext } from "@cosmicdrift/kumiko-framework/crypto";
 import { asRawClient, selectMany } from "@cosmicdrift/kumiko-framework/db";
 import { localeDe } from "@cosmicdrift/kumiko-locale-de";
+import { userOfNewTenant } from "@cosmicdrift/kumiko-testing/helpers";
 import { type Account, postAnonymously } from "../../__tests__/account-stage.ts";
 import { deliveryAttemptsTable } from "../../delivery/tables.ts";
+import { userSessionTable } from "../../sessions/schema/user-session.ts";
+import { createSessionCallbacks } from "../../sessions/session-callbacks.ts";
 import { USER_STATUS } from "../../user/index.ts";
 import { signDeletionCancelToken, signDeletionToken } from "../deletion-token.ts";
 import { UserDataRightsHandlers } from "../web/constants.ts";
@@ -38,7 +41,7 @@ const suite = dataRightsSuite({
   features: [localeDe()],
   anonymousAccess: { defaultTenantId: newTenantId() },
 });
-const { stack, sent, deletionRequested, member, statusOf, rowOf, anonymously } = suite;
+const { stack, sent, failing, deletionRequested, member, statusOf, rowOf, anonymously } = suite;
 
 const requestByEmail = (email: string) => anonymously(requestDeletionByEmail, { email });
 const confirm = (token: string) => anonymously(confirmDeletionByToken, { token });
@@ -182,11 +185,20 @@ describe("cancelling with the mailed token", () => {
     expect((await confirm(await requestedToken(as))).status).toBe(200);
   };
 
+  // Ends the member's sessions, so the mailed link is their way back.
+  const requestByAdmin = (as: Account) =>
+    stack.http.writeOk(
+      UserDataRightsHandlers.requestDeletionForUser,
+      { userId: as.id },
+      { ...userOfNewTenant(["Admin"]), tenantId: as.tenantId },
+    );
+
   test.each([
     ["in the session", requestInSession],
     ["by email", confirmByMail],
+    ["by an admin", requestByAdmin],
   ])("a deletion requested %s is undone once", async (_case, request) => {
-    const alice = await member();
+    const alice = await member({ tenants: [newTenantId()] });
     await request(alice);
     expect(await statusOf(alice)).toBe(DeletionRequested);
 
@@ -195,6 +207,24 @@ describe("cancelling with the mailed token", () => {
     expect(await response.json()).toMatchObject({ isSuccess: true });
     expect(await rowOf(alice)).toMatchObject({ status: Active, gracePeriodEnd: null });
     await expectRefused(await cancelByToken(cancelToken()));
+  });
+
+  test.each([
+    ["an admin's request ends the member's sessions", requestByAdmin, true, "sent"],
+    ["it leaves them open while the mail server is down", requestByAdmin, false, "failing"],
+    ["their own request leaves them open", requestInSession, false, "sent"],
+  ])("%s", async (_case, request, ended, mail) => {
+    if (mail === "failing") failing.add("deletionRequested");
+    const alice = await member({ tenants: [newTenantId()] });
+    const { sessionCreator } = createSessionCallbacks({ db: stack.db });
+    await sessionCreator(alice, { ip: "127.0.0.1", userAgent: "test" });
+
+    await request(alice);
+
+    const sessions = await selectMany<{ revokedAt: unknown }>(stack.db, userSessionTable, {
+      userId: alice.id,
+    });
+    expect(sessions.map(({ revokedAt }) => revokedAt !== null)).toEqual([ended]);
   });
 
   test("the answer names nothing but the new status", async () => {

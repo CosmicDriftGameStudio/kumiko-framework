@@ -174,7 +174,7 @@ type LeftOver = { uploader: unknown; isDeleted: unknown }[];
 const GONE: LeftOver = [];
 const WITHOUT_UPLOADER: LeftOver = [{ uploader: null, isDeleted: false }];
 const forgetFiles = (person: Person, strategy: "delete" | "anonymize" = "delete") =>
-  fileRefDeleteHook(hookContext(person), strategy);
+  fileRefDeleteHook({ ...hookContext(person), buildStorageProvider: async () => store }, strategy);
 
 describe("the files a person uploaded", () => {
   test("are exported with what the archive needs to fetch them", async () => {
@@ -282,6 +282,17 @@ describe("the stored bytes", () => {
     const person = newPerson();
     const { stored } = await storedPhoto(person);
     await forgetWith(person, store, "anonymize");
+    expect(await stored()).toEqual([true, true, true]);
+  });
+
+  test("without a store, rows and bytes stay and the hook says so", async () => {
+    const person = newPerson();
+    const { left, stored } = await storedPhoto(person);
+
+    const result = await fileRefDeleteHook(hookContext(person), "delete");
+
+    expect(result).toEqual({ status: "incomplete", reason: "missing_file_storage" });
+    expect(await left()).toEqual([{ uploader: person.id, isDeleted: false }]);
     expect(await stored()).toEqual([true, true, true]);
   });
 

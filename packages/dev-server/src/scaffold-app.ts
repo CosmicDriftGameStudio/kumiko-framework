@@ -174,7 +174,7 @@ export async function scaffoldApp(options: ScaffoldAppOptions): Promise<Scaffold
   emit("bin/main.ts", isBlank ? renderBlankMain(options.name) : renderMain(options.name));
   emit("bin/server.ts", isBlank ? renderBlankServer(options.name) : renderServer(options.name));
   emit("bin/env-schema.ts", isBlank ? renderBlankEnvSchema() : renderEnvSchema(options.name));
-  emit("src/client.tsx", renderClient(options.name, starter, hasAssistant));
+  emit("src/client.tsx", renderClient(options.name, starter, mounted));
   emit("src/styles.css", renderStylesCss(hasAssistant));
   emit("public/index.html", renderIndexHtml(options.name));
   const envExample = renderEnvExample(options.name, starter);
@@ -491,7 +491,47 @@ ${authBlock}
 `;
 }
 
-function renderClient(appName: string, starter: ScaffoldStarter, hasAssistant: boolean): string {
+const AUDIT_CLIENT_PLUGIN = {
+  specifier: "@cosmicdrift/kumiko-bundled-features/audit/web",
+  name: "auditClient",
+};
+
+// Features whose screens name custom components by string: without the plugin the screen renders
+// "... not registered".
+const FEATURE_CLIENT_PLUGINS: Readonly<Record<string, { specifier: string; name: string }>> = {
+  "user-profile": {
+    specifier: "@cosmicdrift/kumiko-bundled-features/user-profile/web",
+    name: "userProfileClient",
+  },
+  "user-data-rights": {
+    specifier: "@cosmicdrift/kumiko-bundled-features/user-data-rights/web",
+    name: "userDataRightsClient",
+  },
+  audit: AUDIT_CLIENT_PLUGIN,
+  // composeSecurityStack mounts audit.
+  "security-baseline": AUDIT_CLIENT_PLUGIN,
+  sessions: {
+    specifier: "@cosmicdrift/kumiko-bundled-features/sessions/web",
+    name: "sessionsClient",
+  },
+  delivery: {
+    specifier: "@cosmicdrift/kumiko-bundled-features/delivery/web",
+    name: "deliveryClient",
+  },
+  "compliance-profiles": {
+    specifier: "@cosmicdrift/kumiko-bundled-features/compliance-profiles/web",
+    name: "complianceProfilesClient",
+  },
+  "prompt-store": { specifier: "@cosmicdrift/kumiko-prompt-store/web", name: "promptStoreClient" },
+};
+
+function renderClient(
+  appName: string,
+  starter: ScaffoldStarter,
+  mounted: ReadonlyArray<ScaffoldFeatureEntry>,
+): string {
+  const hasAssistant = mounted.some((f) => f.name === "ai-agent");
+  const featurePlugins = [...new Set(mounted.flatMap((f) => FEATURE_CLIENT_PLUGINS[f.name] ?? []))];
   const assistantImport = {
     specifier: "@cosmicdrift/kumiko-ai-agent/web",
     names: ["AgentLayer", "AgentTrigger", "aiAgentClient"],
@@ -505,8 +545,21 @@ function renderClient(appName: string, starter: ScaffoldStarter, hasAssistant: b
         </>
       }`
     : "headerActions={<UserMenu />}";
+  const clientFeatures = [
+    "localeDeClient()",
+    "emailPasswordClient()",
+    ...featurePlugins.map((plugin) => `${plugin.name}()`),
+    ...(hasTasks ? ["tasksClient"] : []),
+    ...(hasAssistant ? ["aiAgentClient()"] : []),
+  ];
+  const inlineClientFeatures = `  clientFeatures: [${clientFeatures.join(", ")}],`;
+  const clientFeaturesLine =
+    inlineClientFeatures.length <= MAX_LINE_WIDTH
+      ? inlineClientFeatures
+      : `  clientFeatures: [\n${clientFeatures.map((call) => `    ${call},`).join("\n")}\n  ],`;
   const imports = renderSortedImports([
     ...(hasAssistant ? [assistantImport] : []),
+    ...featurePlugins.map(({ specifier, name }) => ({ specifier, names: [name] })),
     {
       specifier: "@cosmicdrift/kumiko-bundled-features/auth-email-password/web",
       names: ["emailPasswordClient", "UserMenu", "useShellUser"],
@@ -546,7 +599,7 @@ ${renderDefaultAppShellElement(appName, [headerActions])}
 
 createKumikoApp({
   shell: AppShell,
-  clientFeatures: [localeDeClient(), emailPasswordClient()${hasTasks ? ", tasksClient" : ""}${hasAssistant ? ", aiAgentClient()" : ""}],
+${clientFeaturesLine}
 });
 `;
 }

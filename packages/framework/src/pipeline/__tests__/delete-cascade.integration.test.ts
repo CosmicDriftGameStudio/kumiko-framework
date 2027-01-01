@@ -62,8 +62,12 @@ const links: [through: EntityName, "cascade" | "restrict"][] = [
 
 type HookCall = { hook: string; id: unknown; cascadedFrom: unknown };
 const taskHooks: HookCall[] = [];
+const guardedIds: unknown[] = [];
+let guardRefuses = false;
 beforeEach(() => {
   taskHooks.length = 0;
+  guardedIds.length = 0;
+  guardRefuses = false;
 });
 
 const access = { access: { roles: ["Admin"] } };
@@ -90,6 +94,15 @@ const cascadeFeature = defineFeature("cascade", (r) => {
     agent: { risk: "high" },
     handler: ({ payload }, ctx) => ctx.dispatch.write("cascade:write:task:delete", payload),
   });
+  r.extendsRegistrar("deleteGuard", {
+    hooks: {
+      preDelete: async ({ id }: { id: unknown }) => {
+        guardedIds.push(id);
+        if (guardRefuses) throw new Error("the entry has to stay");
+      },
+    },
+  });
+  r.applyExtension({ name: "deleteGuard", entity: "task" });
   const target = { allOf: "task" };
   r.hook({
     type: "preDelete",
@@ -312,4 +325,26 @@ test("a handler that hands on the result of a delete runs its hooks and cascade 
   await stack.http.writeOk("cascade:write:remove-task", { id, version: 1 }, admin);
   expect(taskHooks.map(({ hook }) => hook)).toEqual(["preDelete", "inTransaction", "afterCommit"]);
   expect(await allRows()).toEqual([]);
+});
+
+describe("a preDelete hook of an extension", () => {
+  test.each<[string, "task" | "project", string]>([
+    ["the row itself", "task", "t"],
+    ["its parent", "project", "p"],
+  ])("keeps the row when it throws on the delete of %s", async (_via, entity, name) => {
+    const ids = await plant(project, task);
+    guardRefuses = true;
+
+    expect((await remove(entity, ids[name])).status).toBe(500);
+
+    expect(await stored(ids)).toEqual(["project p", "task t of p"]);
+  });
+
+  test("runs once for a delete it lets through", async () => {
+    const ids = await plant(project, task);
+
+    expect((await remove("project", ids["p"])).status).toBe(200);
+
+    expect(guardedIds).toEqual([ids["t"]]);
+  });
 });

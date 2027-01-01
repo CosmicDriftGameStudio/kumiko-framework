@@ -73,7 +73,7 @@ Several bundled features ship screens for the people who run an installation: jo
 
 `admin-shell` gives each workspace a landing page. The platform overview (SystemAdmin) shows tenants, active users, failed jobs and deliveries across the installation; the tenant overview shows the same for one tenant, plus its quotas and the changes per day from the audit log.
 
-`jobs` lists every run on the platform workspace under **Jobs**. **Run a job** starts a job by name with an optional JSON payload. A click on a run opens its status, timings, error and log lines.
+`jobs` lists every run on the platform workspace under **Jobs**. **Run a job** starts a manual or maintenance job by name with an optional JSON payload. Jobs with a schedule (`cron`) or an event trigger cannot be started by hand. A click on a run opens its status, timings, error and log lines.
 
 A failed run has a **Retry** button. Waiting jobs are not in this list. For a job that does not start or finish, see [A job is stuck](/en/platform/#a-job-is-stuck).
 

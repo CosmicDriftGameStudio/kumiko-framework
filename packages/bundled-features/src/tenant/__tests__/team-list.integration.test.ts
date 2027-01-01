@@ -25,6 +25,7 @@ const { stack, invite } = app;
 
 type TeamRow = {
   readonly id: string;
+  readonly tenantId: string;
   readonly userId: string | null;
   readonly email: string | null;
   readonly displayName: string | null;
@@ -83,6 +84,7 @@ describe("members and pending invitations in one list", () => {
       { ...active, email: mailbox("restricted"), userStatus: "restricted" },
     ]);
     expect(rows).toHaveLength(4);
+    expect(rows.map(({ tenantId }) => tenantId)).toEqual(Array(4).fill(admin.tenantId));
   });
 
   test("createdAt is when the row was stored, not when it was queried", async () => {

@@ -35,7 +35,10 @@ function hasTenantOwned(field: unknown): field is ResolvedPiiFlags {
   );
 }
 
-export function validateTenantDataHookCoverage(features: readonly FeatureDefinition[]): void {
+// Whether an EXT_TENANT_DATA destroy hook covers the entity `featureName` declares.
+function tenantDataCoverage(
+  features: readonly FeatureDefinition[],
+): (entityName: string, featureName: string) => boolean {
   const usages = features.flatMap((feature) =>
     feature.extensionUsages
       .filter((usage) => usage.extensionName === EXT_TENANT_DATA)
@@ -47,10 +50,14 @@ export function validateTenantDataHookCoverage(features: readonly FeatureDefinit
   const hookedEntities = new Set(usages.filter((u) => !isDelegated(u)).map((u) => u.entityName));
   const delegatedEntityNames = new Set(usages.filter(isDelegated).map((u) => u.entityName));
   // A delegated hook covers only the entity of the feature it was delegated for.
-  const isCovered = (entityName: string, featureName: string): boolean =>
+  return (entityName, featureName) =>
     hookedEntities.has(entityName) ||
     (delegatedEntityNames.has(entityName) &&
       DELEGATED_DESTROY_HOOK_OWNERS.get(entityName) === featureName);
+}
+
+export function validateTenantDataHookCoverage(features: readonly FeatureDefinition[]): void {
+  const isCovered = tenantDataCoverage(features);
 
   for (const feature of features) {
     for (const [entityName, entity] of entitiesOf(feature)) {
@@ -92,6 +99,30 @@ export function validateTenantDestroyHookShapes(features: readonly FeatureDefini
       });
     }
   }
+}
+
+// validateTenantDataHookCoverage only sees `tenantOwned` fields; every other tenant-bound entity
+// without a destroy hook would outlive its tenant silently.
+export function warnIfEntitiesSurviveTenantDestroy(features: readonly FeatureDefinition[]): void {
+  const isCovered = tenantDataCoverage(features);
+  const surviving = features.flatMap((feature) =>
+    [...entitiesOf(feature)]
+      .filter(([entityName, entity]) => {
+        // Not bound to one tenant, or purged by the stages through tenantRef.
+        // systemStream is the global entities: the boot validator only allows the two together.
+        if (entity.systemStream === true) return false;
+        if (entity.tenantRef !== undefined) return false;
+        // Forgotten by the tenant-row stage itself (forgetMemberships).
+        if (entityName === "tenant-membership" && feature.name === "tenant") return false;
+        return !isCovered(entityName, feature.name);
+      })
+      .map(([entityName]) => `"${entityName}" (feature "${feature.name}")`),
+  );
+  // skip: every tenant-bound entity is covered.
+  if (surviving.length === 0) return;
+  log.warn(
+    `tenant destroy will leave the rows of these entities behind: ${surviving.join(", ")}. Register r.applyExtension({ name: EXT_TENANT_DATA, entity, destroy }) for each, or a documented no-op destroy if its rows may outlive the tenant.`,
+  );
 }
 
 // `files-tenant-data` is opt-in (files stays usable without tenant-lifecycle),

@@ -53,10 +53,11 @@ const notes = defineFeature("notes", (r) => {
 });
 
 const store = createInMemoryFileProvider();
-const { stack, member, dueMember, rowOf, runForget, storedFile, storedFiles } = dataRightsSuite({
+const suite = dataRightsSuite({
   fileStore: store,
   features: [notes],
 });
+const { stack, member, dueMember, rowOf, runForget, storedFile, storedFiles } = suite;
 
 const written = (author: Account, tenantId: TenantId, title: string) =>
   seedRowViaEventStore(stack.db, noteTable, { tenantId, authorId: author.id, title });
@@ -152,7 +153,11 @@ test("everything it contains is erased later, in every tenant and for nobody els
   expect(await titlesOf(alice)).toEqual(["alice", "alice"]);
   expect((await storedFiles()).filter(({ owner }) => owner === alice.id)).toHaveLength(2);
 
-  expect(await runForget()).toMatchObject({ errors: [], processedUserIds: [alice.id] });
+  const buildStorageProvider = suite.storageOf();
+  expect(await runForget({ buildStorageProvider })).toMatchObject({
+    errors: [],
+    processedUserIds: [alice.id],
+  });
   expect(await titlesOf(alice)).toEqual([]);
   expect(await titlesOf(bob)).toEqual(["bob"]);
   const { email, status } = await rowOf(alice);

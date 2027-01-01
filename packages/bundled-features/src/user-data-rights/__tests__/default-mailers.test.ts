@@ -17,7 +17,7 @@ import { GdprMailNotificationTypes } from "../mail-notifications.ts";
 
 type NotifyCall = { type: string; options: NotifyOptions };
 
-function capturingNotify(status: "sent" | "failed" = "sent"): {
+function capturingNotify(status: "sent" | "failed" | "skipped" = "sent"): {
   notify: NotifyFn;
   calls: NotifyCall[];
 } {
@@ -152,6 +152,25 @@ describe("default-mailers dispatch", () => {
     });
     expect(cap.calls[0]?.options.data).not.toHaveProperty("signInToCancel");
   });
+
+  test.each(["failed", "skipped"] as const)(
+    "a %s mail with the cancel link throws",
+    async (status) => {
+      const send = makeDefaultDeletionRequestedEmail(capturingNotify(status).notify, {
+        appName: "Acme",
+      });
+      const args = {
+        userId: "u1",
+        userEmail: "u1@example.com",
+        userLocale: "en",
+        tenantId: TENANT_A,
+      };
+      const cancelUrl = "https://app.example.test/cancel#token=t";
+      await expect(
+        send({ ...args, gracePeriodEnd: "2026-07-30T09:00:00Z", cancelUrl }),
+      ).rejects.toThrow();
+    },
+  );
 
   test("deletion-requested without a cancel link: queued, sign-in flag set", async () => {
     const cap = capturingNotify();

@@ -88,12 +88,13 @@ async function notifyImmediately(
   notify: NotifyFn,
   notificationType: string,
   options: NotifyOptions,
-): Promise<void> {
+): Promise<{ readonly sent: boolean }> {
   const result = await notify(notificationType, { ...options, immediate: true });
   const failed = result.deliveries.find((delivery) => delivery.status === "failed");
   if (failed) {
     throw new Error(`${notificationType} delivery failed: ${failed.error ?? "unknown"}`);
   }
+  return { sent: result.deliveries.some((delivery) => delivery.status === "sent") };
 }
 
 export function makeDefaultExportReadyEmail(
@@ -178,8 +179,13 @@ export function makeDefaultDeletionRequestedEmail(
       },
     };
     // immediate: the cancel token must not land in a delivery job payload.
-    if (args.cancelUrl !== undefined) await notifyImmediately(notify, type, options);
-    else await notify(type, options);
+    if (args.cancelUrl === undefined) {
+      await notify(type, options);
+      return;
+    }
+    // The caller ends the sessions once the link is out, so a skipped mail may not pass as sent.
+    const { sent } = await notifyImmediately(notify, type, options);
+    if (!sent) throw new Error(`${type} was not sent`);
   };
 }
 

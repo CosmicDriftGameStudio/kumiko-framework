@@ -188,6 +188,7 @@ export type DeletionRequestedMailOptions = {
 // Best-effort: a send failure must not undo the status flip, the user's action
 // is complete once the row is updated. The app callback wins; otherwise the
 // default mail goes through ctx.notify, and without delivery there is no mail.
+// True when a mail with the cancel link went out.
 export async function sendDeletionRequestedNotification(
   ctx: HandlerContext,
   opts: DeletionRequestedMailOptions,
@@ -200,7 +201,7 @@ export async function sendDeletionRequestedNotification(
     readonly gracePeriodEnd: Instant;
   },
   logLabel: string,
-): Promise<void> {
+): Promise<boolean> {
   const send =
     opts.sendDeletionRequestedEmail ??
     (ctx.notify !== undefined && opts.mailDefaults && isGdprMailDeliveryAvailable(ctx.registry)
@@ -209,7 +210,7 @@ export async function sendDeletionRequestedNotification(
           locale: resolveHandlerMailLocale(ctx, opts.mailDefaults.locale),
         })
       : undefined);
-  if (!send || args.userEmail.length === 0) return;
+  if (!send || args.userEmail.length === 0) return false;
 
   // A deletionRequested account cannot sign in, so the mail carries the way back.
   const cancelUrl =
@@ -230,6 +231,7 @@ export async function sendDeletionRequestedNotification(
       gracePeriodEnd: args.gracePeriodEnd.toString(),
       ...(cancelUrl !== undefined && { cancelUrl }),
     });
+    return cancelUrl !== undefined;
   } catch (err) {
     log.warn("sendDeletionRequestedEmail failed", {
       handler: logLabel,
@@ -237,6 +239,7 @@ export async function sendDeletionRequestedNotification(
       tenantId: args.tenantId,
       error: err instanceof Error ? err.message : String(err),
     });
+    return false;
   }
 }
 
@@ -266,8 +269,8 @@ export async function notifyDeletionArmed(
   opts: DeletionRequestedMailOptions,
   args: { readonly userId: string; readonly tenantId: string; readonly logLabel: string },
   armed: Extract<StartGracePeriodResult, { ok: true }>,
-): Promise<void> {
-  await sendDeletionRequestedNotification(
+): Promise<boolean> {
+  return sendDeletionRequestedNotification(
     ctx,
     opts,
     {

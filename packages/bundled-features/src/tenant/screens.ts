@@ -186,7 +186,8 @@ export function createMembersScreen(options?: {
         id: "remove-member",
         label: i18nKey("tenant.members.actions.remove"),
         handler: TenantHandlers.removeMember,
-        payload: { map: { userId: "userId" } },
+        // tenantId: remove-member demands it from a SystemAdmin, who may act across tenants.
+        payload: { map: { userId: "userId", tenantId: "tenantId" } },
         confirm: {
           key: i18nKey("tenant.members.actions.remove.confirm"),
           params: { name: "name" },

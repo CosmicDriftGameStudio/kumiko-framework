@@ -173,6 +173,23 @@ describe("from which status", () => {
   });
 });
 
+describe("a deletion an admin asks for, in an app that mails no cancel link", () => {
+  test("keeps the session, the member's only way to cancel", async () => {
+    const alice = await account();
+    const session = await signedIn(alice);
+
+    await write(
+      UserDataRightsHandlers.requestDeletionForUser,
+      { userId: alice.id },
+      tenantAdmin(alice),
+    );
+
+    expect((await sessionsOf(alice)).map(({ revoked }) => revoked)).toEqual([false]);
+    await stack.http.writeOk(UserDataRightsHandlers.cancelDeletion, {}, session);
+    expect(await statusOf(alice)).toBe(Active);
+  });
+});
+
 describe("signing in", () => {
   test("works when active", async () => {
     expect((await login(await account())).status).toBe(200);

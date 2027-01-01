@@ -68,7 +68,7 @@ import {
 } from "../data-retention/index.ts";
 import {
   type DeleteFileBytes,
-  decryptStoredPii,
+  decryptStoredUserEmail,
   eraseSubjectData,
   FileSweepError,
   runInSubTransaction,
@@ -247,12 +247,7 @@ async function forgetDueUsers(args: RunForgetCleanupArgs): Promise<RunForgetClea
     return { processedUserIds: [], hookCallsAttempted: 0, errors: [], incomplete: [] };
   }
 
-  const run: ForgetRun = {
-    ...args,
-    hookEntries: collectDeleteHooks(args.registry),
-    appTenantModel: args.tenantModel ?? "multi-user",
-    kms,
-  };
+  const run: ForgetRun = { ...createUserErasureRun(args), kms };
   const errors: ForgetCleanupError[] = [];
   const incomplete: ForgetCleanupIncomplete[] = [];
   const processedUserIds: string[] = [];
@@ -326,10 +321,32 @@ async function notifyDeletionExecuted(
   }
 }
 
-type ForgetRun = RunForgetCleanupArgs & {
+export type UserErasureArgs = Pick<
+  RunForgetCleanupArgs,
+  | "registry"
+  | "buildStorageProvider"
+  | "tenantModel"
+  | "escapeHatchAuditSink"
+  | "escapeHatchAuditLog"
+  | "actor"
+>;
+
+type UserErasureRun = UserErasureArgs & {
   readonly hookEntries: readonly HookEntry[];
   readonly appTenantModel: TenantUserModel;
 };
+
+export function createUserErasureRun<TArgs extends UserErasureArgs>(
+  args: TArgs,
+): TArgs & UserErasureRun {
+  return {
+    ...args,
+    hookEntries: collectDeleteHooks(args.registry),
+    appTenantModel: args.tenantModel ?? "multi-user",
+  };
+}
+
+type ForgetRun = RunForgetCleanupArgs & UserErasureRun;
 
 interface ProcessUserResult extends UserBeforeDelete {
   readonly success: boolean;
@@ -360,7 +377,7 @@ async function readUserBeforeDelete(db: DbRunner, userId: string): Promise<UserB
   });
   const userEmailBeforeDelete =
     user?.email && user.email.length > 0
-      ? await decryptStoredPii(user.email, "email", "user-data-rights:forget-cleanup")
+      ? await decryptStoredUserEmail(user.email, "user-data-rights:forget-cleanup")
       : null;
   const memberships = await selectMany<{ tenantId: TenantId }>(db, tenantMembershipsTable, {
     userId,
@@ -373,50 +390,73 @@ async function readUserBeforeDelete(db: DbRunner, userId: string): Promise<UserB
   };
 }
 
-// Filled while the sub-tx runs, so a throw can be attributed and the counts survive a rollback.
-interface UserForgetProgress {
-  hookCallsAttempted: number;
-  readonly incomplete: Omit<ForgetCleanupIncomplete, "rolledBack">[];
-  currentTenantId: TenantId | null;
-  currentEntityName: string | null;
+export interface UserToErase extends UserBeforeDelete {
+  /** Current and former tenants. */
+  readonly memberTenantIds: readonly TenantId[];
+  /** `memberTenantIds`, or a pseudo tenant for a user who never had one. */
+  readonly hookTenantIds: readonly TenantId[];
 }
 
-async function processUser(run: ForgetRun, userId: string): Promise<ProcessUserResult> {
-  const { db } = run;
+// Call before any delete hook runs, see UserBeforeDelete.
+export async function readUserToErase(db: DbRunner, userId: string): Promise<UserToErase> {
   const before = await readUserBeforeDelete(db, userId);
 
   // Departed tenants: removeMember deletes only the projection row, so data
   // the user left behind there (e.g. note mentions) must still be reached.
   const historicalTenantIds = await readHistoricalMembershipTenantIds(db, userId);
-  const hookTenantIds = [...new Set([...before.tenantIdsBeforeDelete, ...historicalTenantIds])];
+  const tenantIds = [...new Set([...before.tenantIdsBeforeDelete, ...historicalTenantIds])];
 
   // Edge case "0 tenants" (neither membership nor history): the hook loop still
   // runs with a pseudo tenant. The user hook is tenant-agnostic and MUST run so
   // email/displayName/passwordHash get anonymized; tenant-scoped hooks find
   // nothing there and no-op. Without this path status=Deleted would be set
   // while the original PII stays — compliant-looking, but not compliant.
-  const tenantList: TenantId[] =
-    hookTenantIds.length > 0 ? hookTenantIds : [SYSTEM_TENANT_ID_FOR_ORPHANS];
+  return {
+    ...before,
+    memberTenantIds: tenantIds,
+    hookTenantIds: tenantIds.length > 0 ? tenantIds : [SYSTEM_TENANT_ID_FOR_ORPHANS],
+  };
+}
 
-  const progress: UserForgetProgress = {
+export async function runUserDeleteHooks(
+  run: UserErasureRun,
+  tx: DbRunner,
+  userId: string,
+  user: UserToErase,
+  progress: UserForgetProgress,
+): Promise<void> {
+  for (const tenantId of user.hookTenantIds) {
+    await runDeleteHooksForTenant(run, tx, tenantId, userId, user.userEmailBeforeDelete, progress);
+  }
+}
+
+// Filled while the sub-tx runs, so a throw can be attributed and the counts survive a rollback.
+export interface UserForgetProgress {
+  hookCallsAttempted: number;
+  readonly incomplete: Omit<ForgetCleanupIncomplete, "rolledBack">[];
+  currentTenantId: TenantId | null;
+  currentEntityName: string | null;
+}
+
+export function createUserForgetProgress(): UserForgetProgress {
+  return {
     hookCallsAttempted: 0,
     incomplete: [],
     currentTenantId: null,
     currentEntityName: null,
   };
+}
+
+async function processUser(run: ForgetRun, userId: string): Promise<ProcessUserResult> {
+  const { db } = run;
+  const user = await readUserToErase(db, userId);
+  const progress = createUserForgetProgress();
   const errors: ForgetCleanupError[] = [];
   let txSucceeded = false;
   try {
     // Hooks and the status flip run atomically per user (BEGIN, or SAVEPOINT inside an outer tx).
     await runInSubTransaction(db, async (tx) => {
-      await forgetUserInTransaction(
-        run,
-        tx,
-        userId,
-        tenantList,
-        before.userEmailBeforeDelete,
-        progress,
-      );
+      await forgetUserInTransaction(run, tx, userId, user, progress);
       txSucceeded = true;
     });
   } catch (e) {
@@ -431,7 +471,7 @@ async function processUser(run: ForgetRun, userId: string): Promise<ProcessUserR
   }
 
   return {
-    ...before,
+    ...user,
     success: txSucceeded,
     hookCallsAttempted: progress.hookCallsAttempted,
     errors,
@@ -450,8 +490,7 @@ async function forgetUserInTransaction(
   run: ForgetRun,
   tx: DbRunner,
   userId: string,
-  tenantList: readonly TenantId[],
-  userEmailBeforeDelete: string | null,
+  user: UserToErase,
   progress: UserForgetProgress,
 ): Promise<void> {
   const { registry, now, buildStorageProvider, kms } = run;
@@ -470,11 +509,7 @@ async function forgetUserInTransaction(
     resolveDeleteBytes: resolveForgetFileBytesDeleter(buildStorageProvider),
     missingStorage: { mode: "skip", warn: warnMissingStorage },
     eraseOwnedRecordKeys: run.eraseOwnedRecordKeys === true,
-    eraseRows: async () => {
-      for (const tenantId of tenantList) {
-        await runDeleteHooksForTenant(run, tx, tenantId, userId, userEmailBeforeDelete, progress);
-      }
-    },
+    eraseRows: () => runUserDeleteHooks(run, tx, userId, user, progress),
   });
 
   // Before the key erase: a failed ZIP delete or an open job that moved on rolls back while
@@ -544,7 +579,7 @@ async function forgetUserInTransaction(
 }
 
 async function runDeleteHooksForTenant(
-  run: ForgetRun,
+  run: UserErasureRun,
   tx: DbRunner,
   tenantId: TenantId,
   userId: string,
@@ -640,7 +675,7 @@ function resolveForgetFileBytesDeleter(
 // tenant-agnostic, so they are erased here rather than in a per-tenant hook. A throw (storage
 // delete failed, key not cleared, open job moved on) rolls back the user's sub-tx like a failing
 // file-binary delete.
-async function eraseExportJobsOfUser(args: {
+export async function eraseExportJobsOfUser(args: {
   readonly tx: DbRunner;
   readonly userId: string;
   readonly now: Instant;

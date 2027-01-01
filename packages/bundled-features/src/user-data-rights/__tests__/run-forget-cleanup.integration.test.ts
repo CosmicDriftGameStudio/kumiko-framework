@@ -85,7 +85,11 @@ describe("which accounts", () => {
     const bobBefore = await rowOf(bob);
     expect(await storedFiles()).toHaveLength(3);
 
-    expect(await runForget()).toMatchObject({ processedUserIds: [alice.id], errors: [] });
+    const buildStorageProvider = suite.storageOf();
+    expect(await runForget({ buildStorageProvider })).toMatchObject({
+      processedUserIds: [alice.id],
+      errors: [],
+    });
     await expectForgotten(alice);
     expect(await storedFiles()).toEqual([{ id: bobsFile, owner: bob.id, isDeleted: false }]);
     expect(await rowOf(bob)).toEqual(bobBefore);

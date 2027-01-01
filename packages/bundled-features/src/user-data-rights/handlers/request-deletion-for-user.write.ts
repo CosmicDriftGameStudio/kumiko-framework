@@ -7,6 +7,7 @@ import {
 import { writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import { generateId } from "@cosmicdrift/kumiko-framework/utils";
 import * as z from "zod";
+import { revokeAllUserCredentials } from "../../auth-foundation/index.ts";
 import { USER_STATUS } from "../../user/index.ts";
 import {
   DELETION_REQUEST_AGGREGATE_TYPE,
@@ -43,10 +44,10 @@ export function createRequestDeletionForUserHandler(
         "resolveDeletionGracePeriod reads the compliance profiles of every tenant of the target and " +
         "startDeletionGracePeriod appends the user lifecycle event on the SYSTEM_TENANT_ID user " +
         "stream; the target's memberships and roles are read across tenants via crossTenantReads to check " +
-        "them against the admin's reach.",
+        "them against the admin's reach; the target's sessions and access tokens are revoked on the unscoped db.",
     },
     description:
-      "Starts the GDPR Art. 17 deletion of a member of the admin's tenant by arming the grace period and mailing that member the cancel link; refused for a member of other tenants, and the admin is recorded as the requester.",
+      "Starts the GDPR Art. 17 deletion of a member of the admin's tenant by arming the grace period, mailing that member the cancel link and, once that mail went out, ending all their sessions and access tokens at once; refused for a member of other tenants, and the admin is recorded as the requester.",
     agent: { risk: "high" },
     handler: async (event, ctx) => {
       const targetUserId = event.payload.userId;
@@ -90,12 +91,19 @@ export function createRequestDeletionForUserHandler(
         },
         expectedVersion: 0,
       });
-      await notifyDeletionArmed(
+      const cancelLinkMailed = await notifyDeletionArmed(
         ctx,
         opts,
         { ...target, logLabel: "request-deletion-for-user" },
         res,
       );
+      // A requested account cannot sign in: without the mailed link the open session is the way back.
+      if (cancelLinkMailed) {
+        await revokeAllUserCredentials(ctx.registry, ctx.db.unsafeRawAllTenants(), targetUserId, {
+          redis: ctx.services.redis,
+          afterCommit: ctx.lifecycle.afterCommit,
+        });
+      }
 
       return {
         isSuccess: true as const,
