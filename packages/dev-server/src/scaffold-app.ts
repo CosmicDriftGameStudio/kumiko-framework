@@ -502,6 +502,10 @@ const FEATURE_CLIENT_PLUGINS: Readonly<Record<string, { specifier: string; name:
     specifier: "@cosmicdrift/kumiko-bundled-features/user-data-rights/web",
     name: "userDataRightsClient",
   },
+  audit: {
+    specifier: "@cosmicdrift/kumiko-bundled-features/audit/web",
+    name: "auditClient",
+  },
   sessions: {
     specifier: "@cosmicdrift/kumiko-bundled-features/sessions/web",
     name: "sessionsClient",

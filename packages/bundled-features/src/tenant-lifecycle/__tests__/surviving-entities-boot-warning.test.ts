@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import {
   createEntity,
   createTextField,
@@ -9,77 +9,52 @@ import {
 import { tenantLifecycleFeatures } from "../../__tests__/feature-bundles.ts";
 
 let warnSpy: ReturnType<typeof spyOn>;
-
 beforeEach(() => {
   warnSpy = spyOn(console, "warn").mockImplementation(() => {});
 });
-
 afterEach(() => {
   warnSpy.mockRestore();
 });
 
-const title = () => createTextField({ personal: false, reason: "technical_reference" });
-const noop = async () => {};
+const text = () => createTextField({ personal: false, reason: "technical_reference" });
+const fields = { title: text() };
+const destroy = async () => {};
 
 const app = defineFeature("survivor-probe", (r) => {
   r.requires({ features: ["tenant-lifecycle"] });
-  r.entity(createEntity({ name: "survivor", fields: { title: title() } }));
-  r.entity(createEntity({ name: "second-survivor", fields: { title: title() } }));
-  r.entity(createEntity({ name: "hooked", fields: { title: title() } }));
+  for (const name of ["survivor", "second-survivor", "hooked"]) {
+    r.entity(createEntity({ name, fields }));
+  }
   r.entity(
-    createEntity({ name: "about-tenant", tenantRef: "subjectId", fields: { subjectId: title() } }),
+    createEntity({ name: "about-tenant", tenantRef: "subjectId", fields: { subjectId: text() } }),
   );
-  r.applyExtension({ name: EXT_TENANT_DATA, entity: "hooked", destroy: noop });
+  r.applyExtension({ name: EXT_TENANT_DATA, entity: "hooked", destroy });
 });
 
 // A global entity is only bootable in a system-scoped feature.
 const catalogApp = defineFeature("survivor-catalog", (r) => {
   r.systemScope();
-  r.entity(
-    createEntity({
-      name: "catalog",
-      tenancy: "global",
-      systemStream: true,
-      fields: { title: title() },
-    }),
-  );
+  r.entity(createEntity({ name: "catalog", tenancy: "global", systemStream: true, fields }));
 });
-
-function survivorWarnings(): string[] {
-  return warnSpy.mock.calls
-    .map((args: unknown[]) => String(args[0]))
-    .filter((message: string) => message.includes("leave the rows of these entities behind"));
-}
 
 // Shares its name with an entity whose destroy hook a bundled feature delegates to another one.
 const namesakeApp = defineFeature("survivor-namesake", (r) => {
   r.requires({ features: ["tenant-lifecycle"] });
-  r.entity(createEntity({ name: "account", fields: { title: title() } }));
-  r.applyExtension({ name: EXT_TENANT_DATA, entity: "account", destroy: noop });
+  r.entity(createEntity({ name: "account", fields }));
+  r.applyExtension({ name: EXT_TENANT_DATA, entity: "account", destroy });
 });
 
-describe("tenant-lifecycle boot warning for entities without a destroy hook", () => {
-  test("does not name an app entity with its own hook that shares a delegated name", () => {
-    validateBoot([...tenantLifecycleFeatures(), namesakeApp]);
+test("one boot warning names every entity that outlives its tenant, and no covered one", () => {
+  validateBoot([...tenantLifecycleFeatures(), app, catalogApp, namesakeApp]);
 
-    expect(survivorWarnings().join("\n")).not.toContain('"account"');
-  });
-
-  test("names every entity that outlives its tenant in one warning", () => {
-    validateBoot([...tenantLifecycleFeatures(), app, catalogApp]);
-
-    expect(survivorWarnings()).toHaveLength(1);
-    const [warning] = survivorWarnings();
-    expect(warning).toContain('"survivor" (feature "survivor-probe")');
-    expect(warning).toContain('"second-survivor" (feature "survivor-probe")');
-    for (const covered of [
-      "hooked",
-      "catalog",
-      "about-tenant",
-      "tenant-membership",
-      "tenant-compliance-profile",
-    ]) {
-      expect(warning).not.toContain(`"${covered}"`);
-    }
-  });
+  const warnings = warnSpy.mock.calls
+    .map(([message]: unknown[]) => String(message))
+    .filter((message: string) => message.includes("leave the rows of these entities behind"));
+  expect(warnings).toHaveLength(1);
+  expect(warnings[0]).toContain('"survivor" (feature "survivor-probe")');
+  expect(warnings[0]).toContain('"second-survivor" (feature "survivor-probe")');
+  const covered = ["hooked", "catalog", "about-tenant", "account"];
+  for (const name of [...covered, "tenant-membership", "tenant-compliance-profile"]) {
+    expect(warnings[0]).not.toContain(`"${name}"`);
+  }
 });
