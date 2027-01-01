@@ -70,8 +70,9 @@ export const invoiceEntity = createEntity({
       reason: "is_system_identifier",
       required: true,
     }),
-    // Encrypted under the customer's key, so the ciphertext differs per write: group by customerId.
-    customer: createTextField({ personal: { of: "customerId" }, find: "none", required: true }),
+    // Keyed by the invoice: the key is not tenant-scoped and customer ids are only unique within a
+    // tenant. The ciphertext differs per write: group by customerId.
+    customer: createTextField({ personal: { of: "id" }, find: "none", required: true }),
     status: createTextField({ personal: false, reason: "is_business_data", required: true }), // "draft" | "approved" | "paid" | "closed"
     amountCents: createNumberField({ required: true }),
   },

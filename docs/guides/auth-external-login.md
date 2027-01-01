@@ -36,6 +36,7 @@ import { loginWithPassword, postLoginPath } from "@cosmicdrift/kumiko-bundled-fe
 const isAppPath = (path: string) => path.startsWith("/app");
 const result = await loginWithPassword(email, password);
 if (result.kind === "mfa-challenge") showCodeField(result.challengeToken); // then verifyMfaCode(token, code)
+if (result.kind === "mfa-setup-required") showError(result.kind); // the second factor is set up in the app
 if (result.kind === "success") {
   location.assign(postLoginPath({ search: location.search, landingPath: result.landingPath, isAppPath, fallbackPath: "/app" }));
 }
@@ -134,6 +135,7 @@ const isAppPath = (path: string) => path.startsWith("/app");
 
 const result = await loginWithPassword(email, password);
 if (result.kind === "mfa-challenge") showCodeField(result.challengeToken); // then verifyMfaCode(token, code)
+if (result.kind === "mfa-setup-required") showError(result.kind); // the second factor is set up in the app
 if (result.kind === "success") {
   location.assign(postLoginPath({ search: location.search, landingPath: result.landingPath, isAppPath, fallbackPath: "/app" }));
 }

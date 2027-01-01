@@ -25,7 +25,7 @@ export const AUTH_EMAIL_PASSWORD_BOOT_RULES = {
   mfaWithoutStatusChecker: {
     id: "auth-email-password/mfa-without-status-checker",
     summary: "Sign-in next to auth-mfa comes with an mfaStatusChecker.",
-    fix: "Pass mfaStatusChecker: mfaStatusCheckerFromFeature(mfaFeature) to createAuthEmailPasswordFeature, or mount both through composeFeatures, which wires it. Without it, users can set up a second factor that no sign-in ever asks for.",
+    fix: "Pass mfaStatusChecker: mfaStatusCheckerFromFeature(mfaFeature) to createAuthEmailPasswordFeature, or mount both through composeFeatures with includeBundled: true, which wires it. Without it, users can set up a second factor that no sign-in ever asks for.",
   },
   signupConsentNotificationTypes: {
     id: "auth-email-password/signup-consent-notification-types",
