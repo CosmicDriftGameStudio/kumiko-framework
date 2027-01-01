@@ -21,6 +21,8 @@ type Behavior = {
   readonly unavailable?: boolean;
   /** Holds every confirmation open until it resolves. */
   readonly gate?: Promise<void>;
+  /** The one token `gate` holds; all of them without it. */
+  readonly gatedToken?: string;
 };
 
 type OfferedProduct = StoreProduct & { readonly offers: readonly { readonly freeDays: number }[] };
@@ -79,9 +81,11 @@ function setup(behavior: Behavior = {}) {
     catalog,
     secondBuy: behavior.secondBuy,
     onUnattendedPurchase: (outcome) => unattended.push(outcome),
-    async confirm(_purchase, { accountId }) {
+    async confirm(purchase, { accountId }) {
       calls.push(`confirm:${accountId}`);
-      await behavior.gate;
+      if (behavior.gatedToken === undefined || behavior.gatedToken === purchase.token) {
+        await behavior.gate;
+      }
       return { status: behavior.confirmation ?? "credited" };
     },
   });
@@ -287,6 +291,25 @@ describe("createStorePurchases", () => {
 
     expect(unattended).toEqual([credited]);
     expect(calls.filter((call) => call === "confirm:a")).toHaveLength(1);
+  });
+
+  test("announces a purchase once when connect books it again after the listener", async () => {
+    const gate = Promise.withResolvers<void>();
+    const second = { ...bought, token: "token-2" };
+    const { store, calls, registered, unattended } = setup({
+      open: [bought, second],
+      gate: gate.promise,
+      gatedToken: "token-1",
+    });
+    const connecting = store.connect("a");
+    await settled();
+    registered.at(-1)?.onPurchase(second);
+    await settled();
+    gate.resolve();
+    await connecting;
+
+    expect(calls.filter((call) => call === "confirm:a")).toHaveLength(3);
+    expect(unattended).toEqual([credited, credited]);
   });
 
   test("keeps the outcome of a waiting buy away from the unattended callback", async () => {

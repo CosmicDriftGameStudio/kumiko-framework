@@ -32,6 +32,7 @@ import {
   googleProductIdOf,
   googleSubscriptionState,
   googleVoidedPurchases,
+  isConsumedAtGoogle,
   recheckGooglePurchase,
   verifyGooglePurchase,
 } from "./google.ts";
@@ -324,6 +325,11 @@ export function createStoreEngine(options: StoreEngineOptions) {
       } else await google.acknowledgeSubscription(productId, purchaseToken);
       return true;
     } catch (error) {
+      // a parallel redeem of the same purchase may have consumed it first
+      const isConsumedMeanwhile =
+        purchase.kind === "consumable" &&
+        (await isConsumedAtGoogle(google, productId, purchaseToken).catch(() => false));
+      if (isConsumedMeanwhile) return true;
       log.error("Google Play did not take the confirmation of a credited purchase", {
         productId,
         error: describeStoreError(error),

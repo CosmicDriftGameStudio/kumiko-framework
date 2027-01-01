@@ -146,6 +146,42 @@ describe("confirming only after the goods are booked", () => {
     expect(outcome).toMatchObject({ status: "credited", isSettled: false });
     expect(lines.map((line) => line.level)).toEqual(["error"]);
   });
+
+  test.each<[string, boolean, LogLine["level"][]]>([
+    ["says consumed", true, []],
+    ["fails", false, ["error"]],
+  ])(
+    "a rejected consume, where the second read %s, is settled: %s",
+    async (_case, isSettled, levels) => {
+      const lines: LogLine[] = [];
+      let isRejected = false;
+      const { google, credit } = ordered({
+        getProductPurchase: async () => {
+          if (isRejected && !isSettled) throw new Error("down");
+          return {
+            productLineItem: [
+              {
+                productId: "coins_100",
+                productOfferDetails: isRejected
+                  ? { consumptionState: "CONSUMPTION_STATE_CONSUMED" }
+                  : {},
+              },
+            ],
+            purchaseStateContext: { purchaseState: "PURCHASED" },
+            purchaseCompletionTime: "2030-01-01T00:00:00Z",
+            obfuscatedExternalAccountId: ACCOUNT_ID,
+          };
+        },
+        consumeProduct: async () => {
+          isRejected = true;
+          throw new Error("already consumed");
+        },
+      });
+      const outcome = await redeem(payments(SETTINGS, { google }, lines), android, { credit });
+      expect(outcome).toMatchObject({ status: "credited", isSettled });
+      expect(lines.map((line) => line.level)).toEqual(levels);
+    },
+  );
 });
 
 describe("a purchase the store does not confirm", () => {

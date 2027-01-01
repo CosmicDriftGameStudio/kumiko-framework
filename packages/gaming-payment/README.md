@@ -119,12 +119,16 @@ store.registerRedeem(r, {
   name: "redeem",
   schema: z.object({ platform: z.enum(["ios", "android"]), token: z.string().min(1) }),
   access: { roles: ["User"] },
+  rateLimit: { per: "user", limit: 30, windowSeconds: 60 },
   handler: async (event, _ctx, redeem) => {
     const outcome = await redeem(event.payload, { own: book, unbound: book });
     return { isSuccess: true as const, data: { status: outcome.status } };
   },
 });
 ```
+
+Keep the `rateLimit`: a receipt the store does not know writes an error line, so a player sending
+made-up tokens could raise alerts and bury a real one.
 
 `token` is the signed transaction (JWS) on iOS and the purchase token on Android. `productId` may be
 sent along: the product is read from the store's answer, and a sent one that differs is refused, so a
@@ -191,8 +195,10 @@ purchases; it sells no subscription.
 | `waiting`  | The payment is still open                                                                |
 | `refused`  | `reason` says why, among them `other_account`, `unknown_product`, `quantity_not_allowed` |
 
-A genuine purchase of a product that is not in the catalog, and a quantity the catalog does not
-allow, are logged as errors and credit nothing.
+A genuine purchase of a product that is not in the catalog, a quantity the catalog does not allow, a
+purchase the store does not confirm and a confirmation Google Play does not take are logged as
+errors; only the last one comes with the goods already booked. Refusals of everyday use stay quiet:
+`sandbox_not_accepted`, `apple_revoked`, `google_not_purchased` and `not_active`.
 
 `store.recheckPurchase` and `store.recheckSubscription` ask the store again about a stored purchase. Its
 `storeKey` is the transaction id for Apple consumables, the original transaction id for Apple durable
