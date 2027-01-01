@@ -10,6 +10,8 @@ import {
   ORPHAN_SCHEDULER_GRACE_MS,
   schedulerIdForJobName,
 } from "../job-runner.ts";
+import { PER_TENANT_PREFIX } from "../job-runner-gates.ts";
+import { resolveJobRetention } from "../job-runner-redis.ts";
 import {
   claimSchedulerRecreate,
   removeRecreatedSchedulersBesideOtherFlag,
@@ -341,14 +343,20 @@ describe("runs that fell due while no runner was up", () => {
   const names = Array.from({ length: 12 }, (_, i) => `n${i}`);
   const idOf = (name: string) => schedulerIdForJobName(`cron:job:${name}`);
 
-  // Scheduled in the past, so the planned run is overdue and no worker has seen it.
-  async function leaveOverdueRuns(queue: Queue, jobNames: readonly string[]) {
+  // Scheduled in the past, so the planned run is overdue and no worker has seen it. Stored as a
+  // runner stores it: its default options merged with the job's own.
+  async function leaveOverdueRuns(
+    queue: Queue,
+    jobNames: readonly string[],
+    jobOpts: { readonly priority?: number; readonly attempts?: number } = {},
+  ) {
+    const opts = { ...resolveJobRetention(undefined, new Map()), ...jobOpts };
     setSystemTime(LONG_AGO);
     for (const name of jobNames) {
       await queue.upsertJobScheduler(
         idOf(name),
         { pattern: YEARLY },
-        { name: `cron:job:${name}`, data: {} },
+        { name: `cron:job:${name}`, data: {}, opts },
       );
     }
     setSystemTime();
@@ -394,6 +402,24 @@ describe("runs that fell due while no runner was up", () => {
     const pattern = "0 0 2 1 *";
     await start("moved", { trigger: { cron: pattern } });
     await expectNextRunAhead(queue, "moved", pattern);
+  });
+
+  test("a job that became per tenant is stored under its new name although a run is overdue", async () => {
+    const { queue, start } = await openScene();
+    await leaveOverdueRuns(queue, ["split"]);
+    await start("split", { perTenant: true });
+    expect((await queue.getJobScheduler(idOf("split")))?.name).toBe(
+      `${PER_TENANT_PREFIX}cron:job:split`,
+    );
+    await expectNextRunAhead(queue, "split");
+  });
+
+  test("an overdue run of an unchanged job with retries and priority is kept and runs", async () => {
+    const { queue, start } = await openScene();
+    await leaveOverdueRuns(queue, ["ranked"], { priority: 4, attempts: 3 });
+    const runner = await start("ranked", { retries: 2, priority: 4 });
+    await waitFor(async () => expect(runner.completions).toHaveLength(1));
+    await expectNextRunAhead(queue, "ranked");
   });
 
   test("a scheduler whose overdue run is gone is planned again", async () => {

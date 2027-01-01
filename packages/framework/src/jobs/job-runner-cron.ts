@@ -66,17 +66,21 @@ export async function upsertCronSchedulers(
     if (skipIfPresent?.has(schedulerId) || skipIfPresent?.has(otherFlagSchedulerId)) continue;
     if (skipIfPresent !== undefined && !(await claimSchedulerRecreate(queue, name))) continue;
     const repeat = scheduleRepeatOptions(job.trigger, scope.options.maintenanceWindow);
-    // Only at start: the re-create tick upserts schedulers that are gone.
-    if (skipIfPresent === undefined && (await hasOverdueRunWaiting(queue, schedulerId, repeat))) {
-      continue;
-    }
-    upserted.push({ schedulerId, otherFlagSchedulerId });
-    await upsertJobSchedulerRetryOnCollision(queue, schedulerId, repeat, {
+    const template = {
       name: jobDef.perTenant ? `${PER_TENANT_PREFIX}${name}` : name,
       data: {},
       // Retention comes from the queue's defaultJobOptions.
       opts: { ...buildRetryBullOpts(jobDef) },
-    });
+    };
+    // Only at start: the re-create tick upserts schedulers that are gone.
+    if (
+      skipIfPresent === undefined &&
+      (await hasOverdueRunWaiting(queue, schedulerId, repeat, template))
+    ) {
+      continue;
+    }
+    upserted.push({ schedulerId, otherFlagSchedulerId });
+    await upsertJobSchedulerRetryOnCollision(queue, schedulerId, repeat, template);
   }
   return upserted;
 }

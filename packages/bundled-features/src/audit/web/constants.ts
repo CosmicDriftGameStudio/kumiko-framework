@@ -72,6 +72,8 @@ export const TOKEN_REJECTED_ACTION = "rejected" as const;
 /** subjectType of the marker row that queues an admin alert for a token; kept apart so the token log and the row budget never see it. */
 export const TOKEN_ALERT_SUBJECT_TYPE = "api-token-alert" as const;
 export const TOKEN_ALERT_ACTION = "queued" as const;
+/** action of the row that says the admins were told about a token's incident hour. */
+export const TOKEN_ALERT_REPORTED_ACTION = "reported" as const;
 
 export const MCP_ROW_BUDGET_PER_DAY_KEY = "audit:config:mcp-row-budget-per-day" as const;
 export const DEFAULT_MCP_ROW_BUDGET_PER_DAY = 10_000;

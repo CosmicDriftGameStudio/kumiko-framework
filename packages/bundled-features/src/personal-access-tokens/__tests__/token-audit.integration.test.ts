@@ -14,7 +14,7 @@ import { localeDe } from "@cosmicdrift/kumiko-locale-de";
 import { colleagueOf, runJob, userOfNewTenant } from "@cosmicdrift/kumiko-testing/helpers";
 import type { InAppInboxResult } from "@cosmicdrift/kumiko-types/in-app-notification-types";
 import { maxRowsOfToolCall } from "../../agent-tools/index.ts";
-import { accessLogTable } from "../../audit/access-log.ts";
+import { accessLogTable, appendAccessLogRow } from "../../audit/access-log.ts";
 import { createTokenAudit, notifyAdminsOfTokenAbuse, type TokenAudit } from "../../audit/index.ts";
 import { AuditQueries, MCP_ROW_BUDGET_PER_DAY_KEY } from "../../audit/web/constants.ts";
 import { createChannelInAppFeature } from "../../channel-in-app/feature.ts";
@@ -178,17 +178,26 @@ describe("the check for abuse", () => {
   type SentAlert = { readonly key: string | undefined; readonly unknown: unknown };
 
   /** One run of the job body with a recorder for delivery; `unreadable` fails the token lookup. */
-  async function checkTenant(tenantId: TenantId, { minutesLater = 0, unreadable = "" } = {}) {
+  async function checkTenant(
+    tenantId: TenantId,
+    {
+      minutesLater = 0,
+      unreadable = "",
+      at = undefined as Temporal.Instant | undefined,
+      notifyFails = false,
+    } = {},
+  ) {
     const sent: SentAlert[] = [];
     const ctx = {
       notify: async (
         _type: string,
         { idempotencyKey, data }: { idempotencyKey?: string; data?: { unknown?: unknown } },
       ) => {
+        if (notifyFails) throw new Error("delivery is down");
         sent.push({ key: idempotencyKey, unknown: data?.unknown });
       },
       systemUser: { ...TestUsers.systemAdmin, tenantId },
-      tz: { now: () => getTemporal().Now.instant().add({ minutes: minutesLater }) },
+      tz: { now: () => at ?? getTemporal().Now.instant().add({ minutes: minutesLater }) },
       db: stack.db,
       dispatch: {
         query: async (_type: string, { id }: { id?: string }) => {
@@ -202,7 +211,7 @@ describe("the check for abuse", () => {
     return sent;
   }
 
-  test("100 refusals in one minute are one warning, a second run repeats its key", async () => {
+  test("100 refusals in one minute are one warning, the next run does not send it again", async () => {
     const { tenantId } = userOfNewTenant();
     const tokenId = randomUUID();
     await refuse(100, { tenantId, tokenId, reason: "rate_limit" });
@@ -210,8 +219,7 @@ describe("the check for abuse", () => {
     expect(more).toEqual([]);
     expect(alert?.key).toContain(tokenId);
     expect(alert?.unknown).toBe(false);
-    // The idempotency key is what stops a second message.
-    expect((await checkTenant(tenantId)).map(({ key }) => key)).toStrictEqual([alert?.key]);
+    expect(await checkTenant(tenantId)).toEqual([]);
   });
 
   test("a token whose facts cannot be read still gets its warning, the others too", async () => {
@@ -226,18 +234,39 @@ describe("the check for abuse", () => {
 
   test("one incident hour gets one message, however often the window sees its marker", async () => {
     const { tenantId } = userOfNewTenant();
-    const tokenId = randomUUID();
-    await refuse(25, { tenantId, tokenId });
-    const keys: (string | undefined)[] = [];
-    for (const minutesLater of [0, 61, 20 * 60]) {
-      const sent = await checkTenant(tenantId, { minutesLater });
-      expect(sent).toHaveLength(1);
-      keys.push(sent[0]?.key);
+    await refuse(25, { tenantId, tokenId: randomUUID() });
+    expect(await checkTenant(tenantId)).toHaveLength(1);
+    for (const minutesLater of [61, 20 * 60, 47 * 60]) {
+      expect(await checkTenant(tenantId, { minutesLater })).toEqual([]);
     }
-    expect(new Set(keys).size).toBe(1);
-    expect(keys[0]).toContain(tokenId);
-    // The marker has left the 24 hour window: nothing more to say.
-    expect(await checkTenant(tenantId, { minutesLater: 24 * 60 + 5 })).toEqual([]);
+  });
+
+  test("a later marker of a reported hour is not reported again when only it is left in the window", async () => {
+    const { tenantId } = userOfNewTenant();
+    const subjectId = randomUUID();
+    const hourStart = getTemporal()
+      .Now.instant()
+      .round({ smallestUnit: "hour", roundingMode: "floor" })
+      .subtract({ hours: 3 });
+    const mark = (minute: number) =>
+      appendAccessLogRow(
+        stack.db,
+        { tenantId, actorId: "test", occurredAt: hourStart.add({ minutes: minute }) },
+        { subjectType: "api-token-alert", subjectId, action: "queued" },
+      );
+    await mark(1);
+    expect(await checkTenant(tenantId, { at: hourStart.add({ minutes: 2 }) })).toHaveLength(1);
+    await mark(59);
+    // The first marker and the report have left the window, the second marker has not.
+    const whenWindowSplitsTheHour = hourStart.add({ hours: 48, minutes: 30 });
+    expect(await checkTenant(tenantId, { at: whenWindowSplitsTheHour })).toEqual([]);
+  });
+
+  test("a warning that could not be sent goes out with the next run", async () => {
+    const { tenantId } = userOfNewTenant();
+    await refuse(25, { tenantId, tokenId: randomUUID() });
+    await expect(checkTenant(tenantId, { notifyFails: true })).rejects.toThrow("delivery is down");
+    expect(await checkTenant(tenantId)).toHaveLength(1);
   });
 });
 
@@ -280,12 +309,12 @@ describe("the warning in the inbox", () => {
     expect(rows.every(({ refusals }) => refusals !== null && refusals >= 1)).toBe(true);
   });
 
-  test("a warning that waited 20 hours for the app to wake arrives, and only once", async () => {
+  test("a warning that waited 25 hours for the app to wake arrives, and only once", async () => {
     const tenantId = await newTenant();
     const german = await adminReading("de", tenantId, "Sabine");
     const { id: tokenId } = await mint(german, { name: "n8n" });
     await refuse(25, { tenantId, userId: german.id, tokenId });
-    const occurredAt = getTemporal().Now.instant().subtract({ hours: 20 });
+    const occurredAt = getTemporal().Now.instant().subtract({ hours: 25 });
     await updateMany(stack.db, accessLogTable, { occurredAt }, { tenantId });
 
     await runJob(stack, "audit:job:token-alerts");
