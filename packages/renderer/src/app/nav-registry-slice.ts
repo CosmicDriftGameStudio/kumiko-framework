@@ -84,6 +84,8 @@ export function buildNavRegistrySliceForApp(
   return {
     topLevel,
     byParent: (parent) => byParentMap.get(parent) ?? [],
+    // Apps with workspaces sort their admin entries into a workspace of their own.
+    groupAdminArea: (app.workspaces?.length ?? 0) === 0,
   };
 }
 

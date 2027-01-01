@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { compileDocumentBodyToHandlebars } from "@cosmicdrift/kumiko-bundled-features/template-resolver";
 import { templateVariable } from "@cosmicdrift/kumiko-framework/engine";
+import type { RendererContext } from "../../renderer-foundation/index.ts";
 import {
   compileDocumentSource,
   createDocumentHandlebars,
+  readCompanyName,
   withTextLineBreaks,
 } from "../document-kit";
 
@@ -283,5 +285,34 @@ describe("renderer-mail-html :: line breaks in text variables", () => {
   test("a single-line value and a link variable stay untouched", () => {
     const context = { text: "one line", url: "https://example.com/a\nb" };
     expect(withTextLineBreaks(hbs, context, variables)).toEqual(context);
+  });
+});
+
+describe("renderer-mail-html :: company name", () => {
+  const context = (entered: string): RendererContext => {
+    // Stubs only what readCompanyName touches: the company key, and a branding title as fallback.
+    const registry = {
+      getConfigKey: () => ({}),
+      getFeature: () => undefined,
+    } as unknown as RendererContext["registry"];
+    return {
+      db: {} as RendererContext["db"],
+      registry,
+      tenantId: "00000000-0000-4000-8000-000000000001" as RendererContext["tenantId"],
+      config: (async (key: string) =>
+        key === "tenant:config:company-name"
+          ? entered
+          : key.endsWith(":title")
+            ? "Fallback GmbH"
+            : "") as RendererContext["config"],
+    };
+  };
+
+  test("the entered company name wins", async () => {
+    expect(await readCompanyName(context("Maler Müller"))).toBe("Maler Müller");
+  });
+
+  test("an empty company name falls back to the tenant's name", async () => {
+    expect(await readCompanyName(context("  "))).toBe("Fallback GmbH");
   });
 });

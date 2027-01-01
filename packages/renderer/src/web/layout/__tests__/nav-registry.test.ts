@@ -186,3 +186,63 @@ describe("nav groups across features", () => {
     expect(resolveNavigation({ source, user: { id: "a", roles: ["Admin"] } })).toHaveLength(1);
   });
 });
+
+describe("the Administration group", () => {
+  const admin = (id: string, order: number, extra: Partial<NavDefinition> = {}) =>
+    nav(id, { order, adminArea: "tenant", screen: id, ...extra });
+  const menuOf = (app: AppSchema) =>
+    resolveNavigation({ source: buildNavRegistrySliceForApp(app) });
+
+  test("collects the admin entries, closed and last, in their order", () => {
+    const tree = menuOf(
+      appOf(
+        feature([
+          admin("audit", 2),
+          nav("orders", { order: 5, screen: "orders" }),
+          admin("sessions", 1),
+          nav("log-detail", { parent: "audit", screen: "log-detail" }),
+          admin("members", 3, { menuGroup: "main" }),
+          nav("devices", { order: 0, screen: "devices", menuGroup: "administration" }),
+        ]),
+      ),
+    );
+    expect(names(tree)).toEqual([
+      "tasks:nav:members",
+      "tasks:nav:orders",
+      "kumiko:nav:administration",
+    ]);
+    const group = tree.at(-1);
+    expect(group?.label).toBe("kumiko.nav.administration");
+    expect(group?.collapsible).toBe(true);
+    expect(group?.collapsedByDefault).toBe(true);
+    expect(names(group?.children)).toEqual([
+      "tasks:nav:devices",
+      "tasks:nav:sessions",
+      "tasks:nav:audit",
+    ]);
+    expect(names(group?.children[2]?.children)).toEqual(["tasks:nav:log-detail"]);
+  });
+
+  test("a single visible admin entry stands at the bottom without a group", () => {
+    const app = appOf(
+      feature([
+        admin("audit", 1),
+        admin("hidden", 2, { access: { roles: ["Admin"] } }),
+        nav("orders", { order: 5, screen: "orders" }),
+      ]),
+    );
+    const tree = resolveNavigation({
+      source: buildNavRegistrySliceForApp(app),
+      user: { id: "u", roles: ["User"] },
+    });
+    expect(names(tree)).toEqual(["tasks:nav:orders", "tasks:nav:audit"]);
+  });
+
+  test("does not appear in an app with workspaces", () => {
+    const app: AppSchema = {
+      ...appOf(feature([admin("audit", 1), admin("sessions", 2)])),
+      workspaces: [{ definition: { id: "main", label: "Main" }, navMembers: [] }],
+    };
+    expect(names(menuOf(app))).toEqual(["tasks:nav:audit", "tasks:nav:sessions"]);
+  });
+});

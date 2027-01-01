@@ -502,6 +502,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
 
     "kumiko.nav.expand": "Expand",
     "kumiko.nav.collapse": "Collapse",
+    "kumiko.nav.administration": "Administration",
     "kumiko.nav.settings": "Settings",
     "kumiko.nav.search": "Search navigation…",
     "kumiko.nav.provider-error": "Could not load this section.",

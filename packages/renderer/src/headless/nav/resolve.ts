@@ -65,12 +65,35 @@ export function resolveNavigation(options: ResolveNavigationOptions): NavTree {
   }
 
   const roots: NavNode[] = [];
+  const administration: NavNode[] = [];
   for (const entry of source.topLevel) {
     const node = build(entry);
-    if (node !== null) roots.push(node);
+    if (node === null) continue;
+    const isAdministration =
+      source.groupAdminArea === true &&
+      (entry.menuGroup ?? (entry.adminArea === undefined ? "main" : "administration")) ===
+        "administration";
+    (isAdministration ? administration : roots).push(node);
   }
   roots.sort(bySortKey);
-  return roots;
+  administration.sort(bySortKey);
+  // A group around a single entry would only add a click.
+  if (administration.length < 2) return [...roots, ...administration];
+  return [...roots, administrationGroup(administration)];
+}
+
+export const ADMINISTRATION_NAV_QN = "kumiko:nav:administration";
+
+function administrationGroup(children: readonly NavNode[]): NavNode {
+  return {
+    qualifiedName: ADMINISTRATION_NAV_QN,
+    label: "kumiko.nav.administration",
+    icon: "shield",
+    collapsible: true,
+    collapsedByDefault: true,
+    order: Number.MAX_SAFE_INTEGER,
+    children,
+  };
 }
 
 function isPureGroup(entry: NavDefinition): boolean {

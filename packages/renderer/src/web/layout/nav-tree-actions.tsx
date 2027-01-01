@@ -86,7 +86,6 @@ export function TreeActionControl({
         to={screenRoute(workspaceId, screen)}
         aria-label={ariaLabel}
         className={className}
-        onClick={(e) => e.stopPropagation()}
       >
         {children}
       </KumikoLink>
@@ -98,10 +97,8 @@ export function TreeActionControl({
         type="button"
         aria-label={ariaLabel}
         className={className}
-        onClick={(e) => {
-          e.stopPropagation();
-          dispatch(target);
-        }}
+        data-kumiko-destination=""
+        onClick={() => dispatch(target)}
       >
         {children}
       </button>
@@ -116,8 +113,7 @@ export function TreeActionControl({
 
 // Hover-actions + the "+" affordance, positioned absolute right.
 // createAction is persistent (a user-visible "+"), the other actions only
-// show on hover. stopPropagation so the row click (toggle/dispatch) doesn't
-// also fire. `expandable` comes from useNavNodeState (s.expandable) instead
+// show on hover. `expandable` comes from useNavNodeState (s.expandable) instead
 // of being re-derived here — a node without a chevron doesn't need the
 // right-7 gap, otherwise the "+" hangs 28px off the edge.
 export function NodeActions({

@@ -2535,6 +2535,7 @@ type SubmitResult<TData = unknown> =
 type NavRegistrySlice = {
   topLevel: NavDefinition[];
   byParent: (parentQualifiedName: string) => NavDefinition[];
+  groupAdminArea?: boolean;
 };
 ```
 

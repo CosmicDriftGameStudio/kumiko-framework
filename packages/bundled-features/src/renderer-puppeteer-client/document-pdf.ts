@@ -34,8 +34,8 @@ import {
   compileDocumentSource,
   createDocumentHandlebars,
   readBrandingAccentColor,
+  readCompanyName,
   readDocumentFormat,
-  readTenantName,
 } from "../renderer-mail-html/index.ts";
 import {
   loadLinkedImages,
@@ -174,7 +174,7 @@ async function assembleDocument(
   try {
     const [format, tenantName, accentColor, companyData] = await Promise.all([
       readDocumentFormat(ctx, locale),
-      readTenantName(ctx),
+      readCompanyName(ctx),
       readBrandingAccentColor(ctx),
       readCompanyData(ctx),
     ]);

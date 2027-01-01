@@ -70,6 +70,8 @@ export type NavTree = readonly NavNode[];
 export type NavRegistrySlice = {
   readonly topLevel: readonly NavDefinition[];
   readonly byParent: (parentQualifiedName: string) => readonly NavDefinition[];
+  // Folds the top-level `adminArea` entries into one closed group at the end of the menu.
+  readonly groupAdminArea?: boolean;
 };
 
 // Options passed to resolveNavigation.

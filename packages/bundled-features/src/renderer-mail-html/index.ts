@@ -6,6 +6,7 @@ export {
   type DocumentFormat,
   mergeResourceFileRefs,
   readBrandingAccentColor,
+  readCompanyName,
   readDocumentFormat,
   readTenantName,
   resolveResourceFileRefs,

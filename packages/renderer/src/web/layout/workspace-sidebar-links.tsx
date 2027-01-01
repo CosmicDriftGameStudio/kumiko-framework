@@ -29,7 +29,11 @@ export function WorkspaceFooterLinks({
           icon !== undefined && Object.hasOwn(NAV_ICONS, icon) ? ICON_LOOKUP[icon] : undefined;
         return (
           <SidebarMenuItem key={id}>
-            <SidebarMenuButton tooltip={label} onClick={() => onSelect(id)}>
+            <SidebarMenuButton
+              tooltip={label}
+              data-kumiko-destination=""
+              onClick={() => onSelect(id)}
+            >
               {FooterIcon !== undefined && <FooterIcon aria-hidden="true" />}
               <span className="truncate">{label}</span>
             </SidebarMenuButton>

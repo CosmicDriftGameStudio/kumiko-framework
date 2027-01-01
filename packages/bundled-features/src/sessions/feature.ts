@@ -199,6 +199,7 @@ export function createSessionsFeature(options?: SessionsFeatureOptions): Feature
         screen: "sessions:screen:session-list",
         order: 10,
         adminArea: sessionListAdminArea,
+        menuGroup: "administration",
       });
 
       return { handlers, queries };

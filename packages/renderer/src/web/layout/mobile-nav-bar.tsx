@@ -5,15 +5,16 @@ import { Settings } from "lucide-react";
 import { type ComponentType, type ReactNode, useMemo } from "react";
 import { buildNavRegistrySliceForApp } from "../../app/nav-registry-slice.ts";
 import type { NavNode } from "../../headless/index.ts";
-import { resolveNavigation } from "../../headless/index.ts";
+import { ADMINISTRATION_NAV_QN, resolveNavigation } from "../../headless/index.ts";
 import type { AppSchema, FeatureSchema } from "../../index.ts";
 import { lastSegment, toAppSchema, useNav, useTranslation } from "../../index.ts";
 import { KumikoLink } from "../app/nav.tsx";
 import { cn } from "../lib/cn.ts";
 import { useIsBelowSmViewport } from "../primitives/use-narrow-viewport.ts";
+import { useSidebar } from "../ui/sidebar.tsx";
 import { EMPTY_BADGES, NavBadge, NavBadgesContext } from "./nav-badge.tsx";
 import { NAV_ICON_LOOKUP } from "./nav-leading-icon.tsx";
-import { nodeShowsScreen, useActiveScreenMarker } from "./nav-tree.tsx";
+import { nodeShowsScreen, treeContainsScreen, useActiveScreenMarker } from "./nav-tree.tsx";
 import { navLabel, screenRoute } from "./nav-tree-actions.tsx";
 
 const MIN_BAR_ENTRIES = 2;
@@ -21,7 +22,8 @@ const MAX_BAR_ENTRIES = 5;
 
 type BarNode = {
   readonly node: NavNode;
-  readonly screen: string;
+  // Unset: the entry opens the drawer.
+  readonly screen: string | undefined;
   readonly Icon: ComponentType<{ readonly className?: string; readonly "aria-hidden"?: "true" }>;
 };
 
@@ -32,8 +34,13 @@ export type BottomBarModel = {
   readonly settingsScreenId: string | undefined;
 };
 
-// An entry with anything beyond "open this screen" needs the drawer.
+// An entry with anything beyond "open this screen" needs the drawer. The Administration group
+// becomes one bar entry that opens it, so the own pages keep their place in the bar.
 function barNodeOf(node: NavNode): BarNode | undefined {
+  if (node.qualifiedName === ADMINISTRATION_NAV_QN) {
+    const GroupIcon = NAV_ICON_LOOKUP[node.icon ?? ""];
+    return GroupIcon === undefined ? undefined : { node, screen: undefined, Icon: GroupIcon };
+  }
   const plain =
     node.children.length === 0 &&
     node.provider !== true &&
@@ -89,6 +96,7 @@ export function MobileNavBar({
 }): ReactNode {
   const t = useTranslation();
   const nav = useNav();
+  const { setOpenMobile } = useSidebar();
   const marker = useActiveScreenMarker(model.app, model.tree);
   const { settingsScreenId } = model;
   const onSettings =
@@ -101,14 +109,17 @@ export function MobileNavBar({
         className="sticky bottom-0 z-20 flex h-(--kumiko-bottom-nav) shrink-0 border-t border-border bg-card pb-[env(safe-area-inset-bottom)] print:hidden"
       >
         {model.entries.map(({ node, screen, Icon }) => {
-          const active = marker !== undefined && nodeShowsScreen(node, marker.screenId);
-          return (
-            <KumikoLink
-              key={node.qualifiedName}
-              to={screenRoute(nav.route?.workspaceId, screen)}
-              {...(active && { "aria-current": "page" as const })}
-              className={cn(ENTRY_CLASS, active && ACTIVE_ENTRY_CLASS)}
-            >
+          const active =
+            marker !== undefined &&
+            (screen === undefined
+              ? treeContainsScreen(node.children, marker.screenId)
+              : nodeShowsScreen(node, marker.screenId));
+          const shared = {
+            ...(active && { "aria-current": "page" as const }),
+            className: cn(ENTRY_CLASS, active && ACTIVE_ENTRY_CLASS),
+          };
+          const content = (
+            <>
               <span className="relative flex items-center">
                 <Icon className="size-5" aria-hidden="true" />
                 <span className="absolute left-full top-0 -translate-y-1/2">
@@ -116,6 +127,24 @@ export function MobileNavBar({
                 </span>
               </span>
               <span className="max-w-full truncate">{navLabel(t, node.label)}</span>
+            </>
+          );
+          return screen === undefined ? (
+            <button
+              key={node.qualifiedName}
+              type="button"
+              onClick={() => setOpenMobile(true)}
+              {...shared}
+            >
+              {content}
+            </button>
+          ) : (
+            <KumikoLink
+              key={node.qualifiedName}
+              to={screenRoute(nav.route?.workspaceId, screen)}
+              {...shared}
+            >
+              {content}
             </KumikoLink>
           );
         })}
