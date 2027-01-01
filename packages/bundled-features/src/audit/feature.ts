@@ -148,7 +148,8 @@ export function createAuditFeature(options: AuditFeatureOptions = {}): FeatureDe
       registerAuditNotifications(r);
       r.job({
         name: "token-alerts",
-        trigger: { cron: "*/10 * * * *" },
+        // The warning is an in-app message: whoever reads it has woken the app.
+        trigger: { cron: "*/10 * * * *", wakesSleepingApp: false },
         // Reads the token list of the personal-access-tokens feature, an admin query.
         runAs: { roles: access.admin },
         perTenant: true,

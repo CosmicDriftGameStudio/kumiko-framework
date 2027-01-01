@@ -1,7 +1,7 @@
 // The BullMQ job schedulers behind cron and maintenance triggers: a removed job must not keep
 // firing from a leftover scheduler, those of registered jobs, live runners and other lanes stay.
 
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setSystemTime, test } from "bun:test";
 import { waitFor } from "@cosmicdrift/kumiko-testing/helpers";
 import type { Queue } from "bullmq";
 import { createRegistry, defineFeature, type JobDefinition } from "../../engine/index.ts";
@@ -333,5 +333,77 @@ describe("upsertJobSchedulerRetryOnCollision", () => {
       upsertJobSchedulerRetryOnCollision(queue, "far-orphan", repeat, template),
     ).rejects.toMatchObject({ code: -10 });
     expect(await queue.getJobScheduler("far-orphan")).toBeUndefined();
+  });
+});
+
+describe("runs that fell due while no runner was up", () => {
+  const LONG_AGO = new Date("2020-06-01T00:00:00Z");
+  const names = Array.from({ length: 12 }, (_, i) => `n${i}`);
+  const idOf = (name: string) => schedulerIdForJobName(`cron:job:${name}`);
+
+  // Scheduled in the past, so the planned run is overdue and no worker has seen it.
+  async function leaveOverdueRuns(queue: Queue, jobNames: readonly string[]) {
+    setSystemTime(LONG_AGO);
+    for (const name of jobNames) {
+      await queue.upsertJobScheduler(
+        idOf(name),
+        { pattern: YEARLY },
+        { name: `cron:job:${name}`, data: {} },
+      );
+    }
+    setSystemTime();
+  }
+
+  const expectNextRunAhead = async (queue: Queue, name: string, pattern = YEARLY) => {
+    const scheduler = await queue.getJobScheduler(idOf(name));
+    expect(scheduler?.pattern).toBe(pattern);
+    expect(scheduler?.next).toBeGreaterThan(Date.now());
+  };
+
+  test("more of them than the worker has slots each run once, then the next one is planned", async () => {
+    const queueNamePrefix = stage.queuePrefix();
+    const queue = stage.openQueue(queueNamePrefix);
+    await leaveOverdueRuns(queue, names);
+    const ran: string[] = [];
+    // Held so that most runs still wait while the start goes through the schedulers.
+    const hold = stage.holdPoint();
+    const jobs = Object.fromEntries(
+      names.map((name) => [
+        name,
+        {
+          trigger: { cron: YEARLY },
+          handler: async () => {
+            ran.push(name);
+            await hold.wait();
+          },
+        },
+      ]),
+    );
+    const runner = await stage.startRunner(jobFeature("cron", jobs), { queueNamePrefix });
+    hold.release();
+
+    await waitFor(async () => expect(ran.length).toBe(names.length));
+    await runner.drained();
+    expect(ran.sort()).toEqual([...names].sort());
+    for (const name of names) await expectNextRunAhead(queue, name);
+  });
+
+  test("a changed schedule is stored although a run is overdue", async () => {
+    const { queue, start } = await openScene();
+    await leaveOverdueRuns(queue, ["moved"]);
+    const pattern = "0 0 2 1 *";
+    await start("moved", { trigger: { cron: pattern } });
+    await expectNextRunAhead(queue, "moved", pattern);
+  });
+
+  test("a scheduler whose overdue run is gone is planned again", async () => {
+    const { queue, start } = await openScene();
+    const redis = stage.openRedis();
+    await leaveOverdueRuns(queue, ["lost"]);
+    const [run] = await queue.getDelayed();
+    await redis.del(queue.toKey(run?.id ?? ""));
+    await redis.zrem(queue.toKey("delayed"), run?.id ?? "");
+    await start("lost", {});
+    await expectNextRunAhead(queue, "lost");
   });
 });

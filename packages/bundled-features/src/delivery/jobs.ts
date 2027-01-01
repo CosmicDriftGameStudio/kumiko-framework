@@ -43,6 +43,7 @@ import { isProviderFeedbackFailure } from "./attempt-log-projection.ts";
 import { buildChannelContext, withSystemDbFor } from "./channel-context.ts";
 import { queueCollectedItem } from "./collected-items.ts";
 import { collectedMailHoursOf } from "./collected-mail-hours.ts";
+import { wakeForCollectedMail } from "./collected-mail-wake.ts";
 import {
   COLLECTED_MAIL_NOTIFICATION,
   DeliveryJobs,
@@ -885,6 +886,7 @@ async function queueForCollectedMail(run: JobRun<SendJobPayload>): Promise<boole
   // Event first: if it fails the retry starts over, and a failure after it leaves a retry that
   // still creates the item. The other order lets the collection job finish before the event lands.
   if (row?.error !== "collected") await recordAttempt(run, "queued", "collected", null);
+  const queuedAtEpochMs = p.queuedAt ?? Date.now();
   await queueCollectedItem(db, {
     tenantId: p.tenantId,
     recipientId: p.recipientId,
@@ -893,9 +895,16 @@ async function queueForCollectedMail(run: JobRun<SendJobPayload>): Promise<boole
     priority: p.priority,
     notifyCallId: p.notifyCallId,
     subjectKey: p.subjectKey,
-    queuedAtEpochMs: p.queuedAt ?? Date.now(),
+    queuedAtEpochMs,
     sealedContent: p.sealedContent,
   });
+  // A failure here retries the send job: the item is then there already and only the wake is redone.
+  await wakeForCollectedMail(
+    run.ctx,
+    run.tenantId,
+    collectedMailHoursOf(run.registry),
+    Temporal.Instant.fromEpochMilliseconds(queuedAtEpochMs),
+  );
   return true;
 }
 

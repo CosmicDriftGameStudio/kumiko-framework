@@ -5,6 +5,7 @@ import { buildRetryBullOpts } from "./job-retry-policy.ts";
 import { PER_TENANT_PREFIX } from "./job-runner-gates.ts";
 import {
   claimSchedulerRecreate,
+  hasOverdueRunWaiting,
   listJobSchedulerIds,
   markSchedulersSeen,
   ORPHAN_SCHEDULER_GRACE_MS,
@@ -64,18 +65,18 @@ export async function upsertCronSchedulers(
     const { name, jobDef, schedulerId, otherFlagSchedulerId } = job;
     if (skipIfPresent?.has(schedulerId) || skipIfPresent?.has(otherFlagSchedulerId)) continue;
     if (skipIfPresent !== undefined && !(await claimSchedulerRecreate(queue, name))) continue;
+    const repeat = scheduleRepeatOptions(job.trigger, scope.options.maintenanceWindow);
+    // Only at start: the re-create tick upserts schedulers that are gone.
+    if (skipIfPresent === undefined && (await hasOverdueRunWaiting(queue, schedulerId, repeat))) {
+      continue;
+    }
     upserted.push({ schedulerId, otherFlagSchedulerId });
-    await upsertJobSchedulerRetryOnCollision(
-      queue,
-      schedulerId,
-      scheduleRepeatOptions(job.trigger, scope.options.maintenanceWindow),
-      {
-        name: jobDef.perTenant ? `${PER_TENANT_PREFIX}${name}` : name,
-        data: {},
-        // Retention comes from the queue's defaultJobOptions.
-        opts: { ...buildRetryBullOpts(jobDef) },
-      },
-    );
+    await upsertJobSchedulerRetryOnCollision(queue, schedulerId, repeat, {
+      name: jobDef.perTenant ? `${PER_TENANT_PREFIX}${name}` : name,
+      data: {},
+      // Retention comes from the queue's defaultJobOptions.
+      opts: { ...buildRetryBullOpts(jobDef) },
+    });
   }
   return upserted;
 }

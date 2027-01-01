@@ -94,13 +94,17 @@ export type JobRunner = {
   attachDispatcher(ref: DispatchWriteRef): void;
   // Read-only snapshot across both lane queues for test-stack draining
   // (stack.drainJobs()). Excludes delayed jobs whose BullMQ id starts with
-  // "repeat:" — those are future cron ticks, not work in flight, and would
-  // make drainJobs wait forever on a stack with a scheduled job.
+  // "repeat:" or STANDBY_JOB_ID_PREFIX: future cron ticks and jobs that only
+  // wait for a point in time are not work in flight, and would make drainJobs
+  // wait forever.
   countPendingJobs(): Promise<number>;
   // True while the job still waits, is delayed, active, paused or prioritized; false once it
   // completed, failed or was evicted. Optional so hand-written runners (test stubs) keep compiling.
   isJobPending?(jobName: string, jobId: string): Promise<boolean>;
 };
+
+// Job id prefix of a job that does nothing but wait for a point in time.
+export const STANDBY_JOB_ID_PREFIX = "standby-";
 
 export type JobRunnerOptions = {
   registry: Registry;

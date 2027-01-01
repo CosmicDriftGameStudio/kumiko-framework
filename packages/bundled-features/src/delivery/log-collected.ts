@@ -2,9 +2,9 @@ import { selectMany, type TenantDb } from "@cosmicdrift/kumiko-framework/db";
 import { parseTenantId, type Registry } from "@cosmicdrift/kumiko-framework/engine";
 import type { ConfigResolver } from "@cosmicdrift/kumiko-types/config";
 import type { Temporal } from "@cosmicdrift/kumiko-types/temporal";
-import { nextCollectionTime } from "./collected-mail.ts";
 import { collectionScheduleOf } from "./collected-mail-hours.ts";
 import { zoneOfTenant } from "./collected-mail-schedule.ts";
+import { nextCollectionTime } from "./collection-times.ts";
 import { COLLECTED_MAIL_NOTIFICATION } from "./constants.ts";
 import { deliveryAttemptsTable } from "./tables.ts";
 

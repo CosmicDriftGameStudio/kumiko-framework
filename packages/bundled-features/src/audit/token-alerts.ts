@@ -18,10 +18,9 @@ import {
 
 const log = createFallbackLogger("token-alerts");
 const HOUR_MS = 60 * 60 * 1000;
-// The job runs every 10 minutes; the window is wider so a missed run does not lose an alert, and
-// the idempotency key (token + the hour of the marker row) keeps the overlap from sending twice and
-// gives each incident hour exactly one message, whichever hour the job happens to run in.
-const ALERT_WINDOW_MS = 2 * HOUR_MS;
+// Wide enough that an alert survives a sleeping app. Not wider than the 24 h for which the
+// idempotency key (token + marker hour) is held, or an incident would be reported twice.
+const ALERT_WINDOW_MS = 24 * HOUR_MS;
 export const TOKEN_ALERT_NOTIFICATION = "audit:notify:token-alert";
 
 // The patAdminList query of personal-access-tokens, called by name: audit must not import that feature.

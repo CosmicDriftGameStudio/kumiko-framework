@@ -229,15 +229,15 @@ describe("the check for abuse", () => {
     const tokenId = randomUUID();
     await refuse(25, { tenantId, tokenId });
     const keys: (string | undefined)[] = [];
-    for (const minutesLater of [0, 61, 119]) {
+    for (const minutesLater of [0, 61, 20 * 60]) {
       const sent = await checkTenant(tenantId, { minutesLater });
       expect(sent).toHaveLength(1);
       keys.push(sent[0]?.key);
     }
     expect(new Set(keys).size).toBe(1);
     expect(keys[0]).toContain(tokenId);
-    // The marker has left the two hour window: nothing more to say.
-    expect(await checkTenant(tenantId, { minutesLater: 125 })).toEqual([]);
+    // The marker has left the 24 hour window: nothing more to say.
+    expect(await checkTenant(tenantId, { minutesLater: 24 * 60 + 5 })).toEqual([]);
   });
 });
 
@@ -278,6 +278,20 @@ describe("the warning in the inbox", () => {
     // A refused call read nothing, and the log says so (the phone card drops empty values).
     expect(rows.every(({ rowCount }) => rowCount === 0)).toBe(true);
     expect(rows.every(({ refusals }) => refusals !== null && refusals >= 1)).toBe(true);
+  });
+
+  test("a warning that waited 20 hours for the app to wake arrives, and only once", async () => {
+    const tenantId = await newTenant();
+    const german = await adminReading("de", tenantId, "Sabine");
+    const { id: tokenId } = await mint(german, { name: "n8n" });
+    await refuse(25, { tenantId, userId: german.id, tokenId });
+    const occurredAt = getTemporal().Now.instant().subtract({ hours: 20 });
+    await updateMany(stack.db, accessLogTable, { occurredAt }, { tenantId });
+
+    await runJob(stack, "audit:job:token-alerts");
+    await runJob(stack, "audit:job:token-alerts");
+
+    expect((await inbox(german)).map(({ title }) => title)).toEqual(["n8n: 21 Zugriffe abgelehnt"]);
   });
 
   test("an unknown token still gets its warning, the other warnings go out", async () => {

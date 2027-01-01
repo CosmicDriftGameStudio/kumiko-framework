@@ -20,6 +20,7 @@ import type { parseRedisOpts } from "./job-redis-connection.ts";
 import { handlerPayloadOf, tenantIdOfJobData } from "./job-run-data.ts";
 import { jobSubjectKey } from "./job-run-record.ts";
 import type { JobRunner, JobRunnerOptions } from "./job-runner-types.ts";
+import { STANDBY_JOB_ID_PREFIX } from "./job-runner-types.ts";
 
 export type JobRunnerScope = {
   readonly registry: Registry;
@@ -219,13 +220,16 @@ export async function countPendingJobs(queues: Readonly<Record<JobRunIn, Queue>>
   let total = 0;
   for (const queue of Object.values(queues)) {
     // One getJobCounts call is an atomic snapshot; reading delayed separately would miss a deferred
-    // job cycling delayed -> active. Repeat schedulers stay delayed, so they are subtracted after.
+    // job cycling delayed -> active. Schedulers and standby jobs stay delayed; subtracted after.
     // BullMQ answers "waiting" with an extra "paused" count, so the states are picked one by one.
     const counts = await queue.getJobCounts(...PENDING_JOB_STATES);
     total += PENDING_JOB_STATES.reduce((sum, state) => sum + (counts[state] ?? 0), 0);
     // getJobs loads full Job objects just to read .id; fine for test-draining, not a hot loop.
     const delayed = await queue.getJobs(["delayed"]);
-    total -= delayed.filter((job) => (job.id ?? "").startsWith("repeat:")).length;
+    total -= delayed.filter((job) => {
+      const id = job.id ?? "";
+      return id.startsWith("repeat:") || id.startsWith(STANDBY_JOB_ID_PREFIX);
+    }).length;
   }
   return total;
 }

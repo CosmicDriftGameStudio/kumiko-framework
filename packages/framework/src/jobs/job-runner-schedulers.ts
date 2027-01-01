@@ -265,6 +265,19 @@ export async function upsertJobSchedulerRetryOnCollision(
   }
 }
 
+// An upsert drops a scheduler's overdue run and only plans the next slot, so a run that still waits
+// has to be kept; the worker plans the next one when it picks it up.
+export async function hasOverdueRunWaiting(
+  queue: Pick<Queue, "getJobScheduler" | "getJobState">,
+  schedulerId: string,
+  repeat: Parameters<Queue["upsertJobScheduler"]>[1],
+): Promise<boolean> {
+  const stored = await queue.getJobScheduler(schedulerId);
+  if (!stored?.next || stored.next > Date.now() || !hasSameSchedule(stored, repeat)) return false;
+  const state = await queue.getJobState(`repeat:${schedulerId}:${stored.next}`);
+  return state === "delayed" || state === "waiting" || state === "prioritized";
+}
+
 function hasSameSchedule(
   stored: { readonly pattern?: string; readonly every?: number; readonly tz?: string },
   wanted: Parameters<Queue["upsertJobScheduler"]>[1],

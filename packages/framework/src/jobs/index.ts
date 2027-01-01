@@ -9,6 +9,7 @@ export type {
   JobRunnerOptions,
 } from "./job-runner.ts";
 export { createJobRunner, serializeJobSubject } from "./job-runner.ts";
+export { STANDBY_JOB_ID_PREFIX } from "./job-runner-types.ts";
 export {
   DEFAULT_MAINTENANCE_WINDOW,
   MAINTENANCE_WINDOW_ENV,

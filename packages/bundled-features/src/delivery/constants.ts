@@ -79,4 +79,5 @@ export const SENDER_TEST_NOTIFICATION = qn(DELIVERY_FEATURE, QnTypes.notify, "se
 export const DeliveryJobs = {
   render: qn(DELIVERY_FEATURE, QnTypes.job, DeliveryJobNames.render),
   send: qn(DELIVERY_FEATURE, QnTypes.job, DeliveryJobNames.send),
+  collectedMailWake: qn(DELIVERY_FEATURE, QnTypes.job, DeliveryJobNames.collectedMailWake),
 } as const;
