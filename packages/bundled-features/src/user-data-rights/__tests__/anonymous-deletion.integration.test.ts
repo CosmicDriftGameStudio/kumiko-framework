@@ -7,6 +7,8 @@ import { localeDe } from "@cosmicdrift/kumiko-locale-de";
 import { userOfNewTenant } from "@cosmicdrift/kumiko-testing/helpers";
 import { type Account, postAnonymously } from "../../__tests__/account-stage.ts";
 import { deliveryAttemptsTable } from "../../delivery/tables.ts";
+import { userSessionTable } from "../../sessions/schema/user-session.ts";
+import { createSessionCallbacks } from "../../sessions/session-callbacks.ts";
 import { USER_STATUS } from "../../user/index.ts";
 import { signDeletionCancelToken, signDeletionToken } from "../deletion-token.ts";
 import { UserDataRightsHandlers } from "../web/constants.ts";
@@ -205,6 +207,22 @@ describe("cancelling with the mailed token", () => {
     expect(await response.json()).toMatchObject({ isSuccess: true });
     expect(await rowOf(alice)).toMatchObject({ status: Active, gracePeriodEnd: null });
     await expectRefused(await cancelByToken(cancelToken()));
+  });
+
+  test.each([
+    ["an admin's request ends the member's sessions", requestByAdmin, true],
+    ["their own request leaves them open", requestInSession, false],
+  ])("%s", async (_case, request, ended) => {
+    const alice = await member({ tenants: [newTenantId()] });
+    const { sessionCreator } = createSessionCallbacks({ db: stack.db });
+    await sessionCreator(alice, { ip: "127.0.0.1", userAgent: "test" });
+
+    await request(alice);
+
+    const sessions = await selectMany<{ revokedAt: unknown }>(stack.db, userSessionTable, {
+      userId: alice.id,
+    });
+    expect(sessions.map(({ revokedAt }) => revokedAt !== null)).toEqual([ended]);
   });
 
   test("the answer names nothing but the new status", async () => {

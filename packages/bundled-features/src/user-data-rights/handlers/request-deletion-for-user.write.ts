@@ -22,6 +22,7 @@ import {
 import {
   armDeletion,
   type DeletionRequestedMailOptions,
+  mailCarriesCancelLink,
   notifyDeletionArmed,
 } from "./deletion-grace-period.ts";
 
@@ -47,7 +48,7 @@ export function createRequestDeletionForUserHandler(
         "them against the admin's reach; the target's sessions and access tokens are revoked on the unscoped db.",
     },
     description:
-      "Starts the GDPR Art. 17 deletion of a member of the admin's tenant by arming the grace period, ending all their sessions and access tokens at once and mailing that member the cancel link; refused for a member of other tenants, and the admin is recorded as the requester.",
+      "Starts the GDPR Art. 17 deletion of a member of the admin's tenant by arming the grace period, mailing that member the cancel link and, when the app configures that link, ending all their sessions and access tokens at once; refused for a member of other tenants, and the admin is recorded as the requester.",
     agent: { risk: "high" },
     handler: async (event, ctx) => {
       const targetUserId = event.payload.userId;
@@ -78,12 +79,13 @@ export function createRequestDeletionForUserHandler(
       const target = { userId: targetUserId, tenantId: event.user.tenantId };
       const res = await armDeletion(ctx, target);
       if (!res.ok) return writeFailure(res.error);
-      // Unlike a self request, where the open session is how the person cancels. Same
-      // transaction; the mailed cancel link is no session and keeps working.
-      await revokeAllUserCredentials(ctx.registry, ctx.db.unsafeRawAllTenants(), targetUserId, {
-        redis: ctx.services.redis,
-        afterCommit: ctx.lifecycle.afterCommit,
-      });
+      // The mailed link stays the way back; without one the open session is, so it stays.
+      if (mailCarriesCancelLink(opts)) {
+        await revokeAllUserCredentials(ctx.registry, ctx.db.unsafeRawAllTenants(), targetUserId, {
+          redis: ctx.services.redis,
+          afterCommit: ctx.lifecycle.afterCommit,
+        });
+      }
 
       const gracePeriodEnd = res.gracePeriodEnd.toString();
       await emitEvent(ctx, deletionRequestedForUser, {

@@ -185,6 +185,19 @@ export type DeletionRequestedMailOptions = {
   readonly deletionTokenSecret?: string;
 };
 
+function cancelLinkOf(
+  opts: DeletionRequestedMailOptions,
+): { readonly url: string; readonly secret: string } | undefined {
+  return opts.deletionCancelUrl !== undefined && opts.deletionTokenSecret
+    ? { url: opts.deletionCancelUrl, secret: opts.deletionTokenSecret }
+    : undefined;
+}
+
+/** Without it an open session is the person's only way to cancel: a requested account cannot sign in. */
+export function mailCarriesCancelLink(opts: DeletionRequestedMailOptions): boolean {
+  return cancelLinkOf(opts) !== undefined;
+}
+
 // Best-effort: a send failure must not undo the status flip, the user's action
 // is complete once the row is updated. The app callback wins; otherwise the
 // default mail goes through ctx.notify, and without delivery there is no mail.
@@ -212,13 +225,13 @@ export async function sendDeletionRequestedNotification(
   if (!send || args.userEmail.length === 0) return;
 
   // A deletionRequested account cannot sign in, so the mail carries the way back.
-  const cancelUrl =
-    opts.deletionCancelUrl !== undefined && opts.deletionTokenSecret
-      ? buildDeletionVerifyUrl(
-          opts.deletionCancelUrl,
-          signDeletionCancelToken(args.userId, args.gracePeriodEnd, opts.deletionTokenSecret).token,
-        )
-      : undefined;
+  const link = cancelLinkOf(opts);
+  const cancelUrl = link
+    ? buildDeletionVerifyUrl(
+        link.url,
+        signDeletionCancelToken(args.userId, args.gracePeriodEnd, link.secret).token,
+      )
+    : undefined;
 
   try {
     await send({
