@@ -265,8 +265,9 @@ export type BootCheckContext = {
   readonly features: readonly FeatureDefinition[];
 };
 export type BootCheckFn = (ctx: BootCheckContext) => void;
-// Passed to r.startCheck(fn): throws to abort the start of a server process.
-export type StartCheckFn = () => void;
+// Passed to r.startCheck(fn): throws to abort the start of a server process. Sees the mounted
+// features with the options the server gave them.
+export type StartCheckFn = (ctx: BootCheckContext) => void;
 
 /** runProdApp options a stack can depend on; runProdApp checks the set at boot. */
 export type BootOptionName =
