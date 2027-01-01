@@ -124,10 +124,8 @@ export function createAuthEmailPasswordFeature(
 
     registerAuthNotifications(r, codeLogin, passwordless, opts.loginLink !== undefined);
     if (codeLogin) r.bootCheck(({ features }) => assertCodeLoginHasNoEmailMfaFactor(features));
-    if (passwordLogin || codeLogin || opts.loginLink) {
-      const hasMfaStatusChecker = opts.mfaStatusChecker !== undefined;
-      r.bootCheck(({ features }) => assertMfaStatusCheckerIsWired(features, hasMfaStatusChecker));
-    }
+    const hasMfaStatusChecker = opts.mfaStatusChecker !== undefined;
+    r.bootCheck(({ features }) => assertMfaStatusCheckerIsWired(features, hasMfaStatusChecker));
     const signupConsent = opts.signup ? opts.signupConsent : undefined;
     if (signupConsent) {
       r.bootCheck(({ features }) => assertSignupConsentTypesRequireOptIn(signupConsent, features));

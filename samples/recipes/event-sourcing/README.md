@@ -10,7 +10,7 @@ of Kumiko in one feature. Use it as a reference.
 | `r.defineEvent(name, schema, { version, migrations })`                             | Event schema with version number + upcaster chain                                                                   |
 | `ctx.events.append({ aggregateId, aggregateType, type, payload })`                 | Domain event on aggregate stream                                                                                    |
 | `r.projection(...)`                                                                | Single-stream read model, inline in the write TX                                                                    |
-| `insertProjectedEntityRow` / `patchProjectedEntityRow`                             | Typed row writes into an entity table from a domain event (cross-stream rows: rowIdOf via r.extendEntityProjection) |
+| `insertProjectedEntityRow`                                                         | Typed row writes into an entity table from a domain event (cross-stream rows: rowIdOf via r.extendEntityProjection) |
 | `r.multiStreamProjection(...)`                                                     | Cross-aggregate read model, async via dispatcher                                                                    |
 | `ctx.events.load(id, { asOf })`                                                    | Live aggregation with point-in-time                                                                                 |
 | `ctx.events.archive(id, { aggregateType, expectedVersion \| blindArchiveReason })` | Archive a stream (Marten `ArchiveStream`); handler needs `escapeHatch` grant `streamArchive`                        |

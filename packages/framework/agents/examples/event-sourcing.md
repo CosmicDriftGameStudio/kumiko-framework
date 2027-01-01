@@ -18,7 +18,7 @@ of Kumiko in one feature. Use it as a reference.
 | `r.defineEvent(name, schema, { version, migrations })`                             | Event schema with version number + upcaster chain                                                                   |
 | `ctx.events.append({ aggregateId, aggregateType, type, payload })`                 | Domain event on aggregate stream                                                                                    |
 | `r.projection(...)`                                                                | Single-stream read model, inline in the write TX                                                                    |
-| `insertProjectedEntityRow` / `patchProjectedEntityRow`                             | Typed row writes into an entity table from a domain event (cross-stream rows: rowIdOf via r.extendEntityProjection) |
+| `insertProjectedEntityRow`                                                         | Typed row writes into an entity table from a domain event (cross-stream rows: rowIdOf via r.extendEntityProjection) |
 | `r.multiStreamProjection(...)`                                                     | Cross-aggregate read model, async via dispatcher                                                                    |
 | `ctx.events.load(id, { asOf })`                                                    | Live aggregation with point-in-time                                                                                 |
 | `ctx.events.archive(id, { aggregateType, expectedVersion \| blindArchiveReason })` | Archive a stream (Marten `ArchiveStream`); handler needs `escapeHatch` grant `streamArchive`                        |
@@ -851,7 +851,6 @@ import {
   incrementCounter,
   insertOne,
   insertProjectedEntityRow,
-  patchProjectedEntityRow,
   updateMany,
 } from "@cosmicdrift/kumiko-framework/db";
 import {
@@ -1007,23 +1006,12 @@ export const invoiceFeature = defineFeature("showcase", (r) => {
   });
 
   // A domain event on the invoice stream writes a row of another entity; the helper fills
-  // tenant, version and the insert audit columns from the event. A repeated payment updates
-  // the one receipt.
+  // tenant, version and the insert audit columns from the event.
   const receiptApply: ProjectionDefinition["apply"] = {
     [paid.name]: async (event, tx) => {
       const p = typedPayload(event, paid);
       const rowId = receiptIdOf(event);
       const amountLabel = String(p.amountCents);
-      if (await fetchOne(tx, receiptTable, { id: rowId })) {
-        await patchProjectedEntityRow(
-          tx,
-          { entityName: "showcase-receipt", entity: receiptEntity, table: receiptTable },
-          event,
-          rowId,
-          { amountLabel },
-        );
-        return;
-      }
       await insertProjectedEntityRow(
         tx,
         { entityName: "showcase-receipt", entity: receiptEntity, table: receiptTable },
@@ -1576,8 +1564,9 @@ export const invoiceEntity = createEntity({
       reason: "is_system_identifier",
       required: true,
     }),
-    // Encrypted under the customer's key, so the ciphertext differs per write: group by customerId.
-    customer: createTextField({ personal: { of: "customerId" }, find: "none", required: true }),
+    // Keyed by the invoice: the key is not tenant-scoped and customer ids are only unique within a
+    // tenant. The ciphertext differs per write: group by customerId.
+    customer: createTextField({ personal: { of: "id" }, find: "none", required: true }),
     status: createTextField({ personal: false, reason: "is_business_data", required: true }), // "draft" | "approved" | "paid" | "closed"
     amountCents: createNumberField({ required: true }),
   },

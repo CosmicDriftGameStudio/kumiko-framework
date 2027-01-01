@@ -22,6 +22,8 @@ await runDevApp({
 
 This is an excerpt; see the [whole file](#server-file). Run `bun dev` and open `http://localhost:4173` signed out: the login screen now has "Email me a sign-in code". Without the `mail` line the app does not start.
 
+With `inmemory` the mail with the code only sits in the server's memory. Read it inside that process with `getInbox(tenantId)` from `@cosmicdrift/kumiko-bundled-features/mail-transport-inmemory`, or use `smtp-env` with a local mail server.
+
 ## Send the code by mail
 
 In `bin/main.ts`, pass this to `runProdApp`:
