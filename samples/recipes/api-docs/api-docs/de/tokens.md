@@ -48,7 +48,7 @@ Ohne Auswahl hat der Token auf einen Bereich keinen Zugriff. Sonst gibt es zwei 
 
 ## Ratenbegrenzung
 
-Jeder Token darf 60 Aufrufe pro 60 Sekunden senden. Darüber antwortet die API mit 429 `pat_rate_limited`.
+Diese App erlaubt 60 Aufrufe pro Token je 60 Sekunden; der Standard ist 120 je 60. Darüber antwortet die API mit 429 `pat_rate_limited`.
 
 ## Token widerrufen
 
