@@ -97,7 +97,7 @@ export type {
   NavTree,
   ResolveNavigationOptions,
 } from "./nav/index.ts";
-export { resolveNavigation } from "./nav/index.ts";
+export { ADMINISTRATION_NAV_QN, resolveNavigation } from "./nav/index.ts";
 export { pluralKey } from "./plural-key.ts";
 export {
   PWA_CACHE_NAME_PREFIX,

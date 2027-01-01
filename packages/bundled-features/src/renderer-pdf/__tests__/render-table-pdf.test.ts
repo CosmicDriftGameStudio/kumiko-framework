@@ -85,6 +85,48 @@ describe("renderTablePdf", () => {
     expect(Buffer.from(first.pdfBytes).equals(Buffer.from(second.pdfBytes))).toBe(true);
   });
 
+  test("the total row follows the last row and stays on its page", async () => {
+    const totalRow = ["Summe", "", "3.240,00 €"];
+    // Walks the row count across the first page break.
+    for (let count = 20; count <= 70; count += 1) {
+      const rows = manyRowsDocument().rows.slice(0, count);
+      const pages = await readPages(
+        (await renderTablePdf(manyRowsDocument({ rows, totalRow }))).pdfBytes,
+      );
+      const last = pages.at(-1) ?? "";
+      expect(last).toContain(`Jürgen Weiß ${count}`);
+      expect(last.indexOf("Summe")).toBeGreaterThan(last.indexOf(`Jürgen Weiß ${count}`));
+      expect(pages.join("\n").split("3.240,00 €")).toHaveLength(2);
+    }
+  });
+
+  test("a total row with the wrong cell count throws invalid_payload", async () => {
+    const attempt = renderTablePdf(manyRowsDocument({ totalRow: ["Summe"] }));
+
+    await expect(attempt).rejects.toThrow("totalRow has 1 cells");
+  });
+
+  test("a long footer wraps to at most three lines and the table keeps clear of it", async () => {
+    const footerText = ["Steuernummer 12/345/67890", "IBAN DE89 3704 0044 0532 0130 00"]
+      .concat("Geschäftsführung Anna Müller ".repeat(40), "Nie sichtbar")
+      .join("\n");
+    const short = await renderTablePdf(manyRowsDocument());
+    const long = await renderTablePdf(manyRowsDocument({ footerText }));
+
+    const pages = await readPages(long.pdfBytes);
+    for (const page of pages) {
+      expect(page).toContain("Steuernummer 12/345/67890");
+      expect(page).toContain("IBAN DE89 3704 0044 0532 0130 00");
+      expect(page).toContain("...");
+      expect(page).not.toContain("Nie sichtbar");
+    }
+    const rowsOnFirstPage = async (bytes: Uint8Array) =>
+      ((await readPages(bytes))[0] ?? "").split("Jürgen Weiß").length;
+    expect(await rowsOnFirstPage(long.pdfBytes)).toBeLessThan(
+      await rowsOnFirstPage(short.pdfBytes),
+    );
+  });
+
   test("empty rows show the emptyText", async () => {
     const { pdfBytes, pageCount } = await renderTablePdf({
       title: "Leer",

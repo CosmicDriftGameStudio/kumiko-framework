@@ -495,6 +495,7 @@ export function registerDeliveryAdminScreens(
     icon: "send",
     screen: "delivery:screen:delivery-log",
     order: 40,
+    menuGroup: "administration",
     adminArea: options.adminArea,
   });
   r.nav({

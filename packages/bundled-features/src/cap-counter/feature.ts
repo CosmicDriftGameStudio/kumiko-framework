@@ -142,6 +142,7 @@ export function createCapCounterFeature() {
         screen: "cap-counter:screen:cap-list",
         icon: "gauge",
         order: 60,
+        menuGroup: "administration",
       });
       r.translations({
         keys: {

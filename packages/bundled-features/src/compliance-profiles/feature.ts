@@ -117,6 +117,7 @@ export function createComplianceProfilesFeature(
       screen: "compliance-profiles:screen:profile-picker",
       icon: "shield-check",
       order: 50,
+      menuGroup: "administration",
     });
 
     r.translations({ keys: COMPLIANCE_PROFILES_I18N });

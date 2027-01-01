@@ -24,7 +24,10 @@ const TENANT_CONFIG_PREFIX = "tenant:config:";
 type ConfigValues = Readonly<Record<string, { readonly value?: unknown } | undefined>>;
 
 const COMPANY_CONFIG_KEYS: Readonly<Record<string, string>> = Object.fromEntries(
-  COMPANY_PLACEHOLDERS.map((name) => [name, `${TENANT_CONFIG_PREFIX}${toKebab(name)}`]),
+  ["companyName", ...COMPANY_PLACEHOLDERS].map((name) => [
+    name,
+    `${TENANT_CONFIG_PREFIX}${toKebab(name)}`,
+  ]),
 );
 
 function textValueOf(values: ConfigValues | undefined, name: string): string {
@@ -114,8 +117,11 @@ export function CompanyDataRail({
       testId="company-data-rail"
     >
       {["tenantName", ...COMPANY_PLACEHOLDERS].map((name) => {
+        // Documents print the company name here and fall back to the tenant's, see readCompanyName.
         const text =
-          name === "tenantName" ? tenantName : textValueOf(values.data ?? undefined, name);
+          name === "tenantName"
+            ? textValueOf(values.data ?? undefined, "companyName") || tenantName
+            : textValueOf(values.data ?? undefined, name);
         const onPress = onInsert === undefined ? undefined : () => onInsert(name);
         if (used === undefined && text === "") {
           return (

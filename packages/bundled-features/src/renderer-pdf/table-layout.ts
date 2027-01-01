@@ -27,6 +27,8 @@ const LINE_HEIGHT_FACTOR = 1.3;
 export const CELL_PADDING_X = 4;
 export const CELL_PADDING_Y = 3;
 const FOOTER_RESERVE = 16;
+export const FOOTER_SIZE = 8;
+const FOOTER_MAX_LINES = 3;
 const MIN_COLUMN_WIDTH = 20;
 const REPLACEMENT_CHAR = "?";
 const ELLIPSIS = "...";
@@ -101,6 +103,32 @@ function resolveColumnWidths(columns: PdfTableDocument["columns"], totalWidth: n
   return columns.map((column) => (totalWidth * (column.weight ?? 1)) / totalWeight);
 }
 
+export function pageLabelFor(doc: PdfTableDocument, page: number, pages: number): string {
+  return (doc.pageLabel ?? "{page} / {pages}")
+    .replaceAll("{page}", String(page))
+    .replaceAll("{pages}", String(pages));
+}
+
+function wrapFooter(
+  doc: PdfTableDocument,
+  font: PDFFont,
+  clean: (text: string) => string,
+  contentWidth: number,
+): readonly string[] {
+  if (doc.footerText === undefined) return [];
+  // The page count is not known yet, so room is left for a three-digit one.
+  const labelWidth = font.widthOfTextAtSize(clean(pageLabelFor(doc, 999, 999)), FOOTER_SIZE);
+  const width = contentWidth - labelWidth - 2 * CELL_PADDING_X;
+  const lines = doc.footerText
+    .split(/\r?\n/)
+    .map((line) => line.replace(/\s+/g, " ").trim())
+    .filter((line) => line !== "")
+    .flatMap((line) => wrapText(clean(line), font, FOOTER_SIZE, width));
+  if (lines.length <= FOOTER_MAX_LINES) return lines;
+  const rest = lines.slice(FOOTER_MAX_LINES - 1).join(" ");
+  return [...lines.slice(0, FOOTER_MAX_LINES - 1), fitSingleLine(rest, font, FOOTER_SIZE, width)];
+}
+
 export type TableLayout = ReturnType<typeof resolveTableLayout>;
 
 /** Fixes all measures up front and rejects documents that could never fit a page. */
@@ -127,7 +155,11 @@ export function resolveTableLayout(
   if (contentWidth < MIN_COLUMN_WIDTH * doc.columns.length) {
     throw new RendererError("margins leave no room for table columns", "invalid_payload");
   }
-  const contentBottom = margin.bottom + FOOTER_RESERVE;
+  const footerLines = wrapFooter(doc, fonts.regular, clean, contentWidth);
+  const contentBottom =
+    margin.bottom +
+    FOOTER_RESERVE +
+    Math.max(0, footerLines.length - 1) * lineHeightFor(FOOTER_SIZE);
   const columnWidths = resolveColumnWidths(doc.columns, contentWidth);
   const bodyLineHeight = lineHeightFor(BODY_SIZE);
 
@@ -156,6 +188,7 @@ export function resolveTableLayout(
     throw new RendererError("table header leaves no room for rows", "invalid_payload");
   }
   return {
+    footerLines,
     fonts,
     clean,
     wrapCells,

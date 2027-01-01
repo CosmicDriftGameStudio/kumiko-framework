@@ -80,6 +80,8 @@ export type NavDefinition = {
   readonly workspaces?: readonly string[];
   // Admin area this entry belongs to. A workspace with a matching collectAdminArea lists it without naming the QN.
   readonly adminArea?: AdminNavArea;
+  /** Place in an app without workspaces: "administration" is a closed group at the bottom of the menu, "main" a row of its own. Unset follows `adminArea`. Apps with workspaces ignore it. */
+  readonly menuGroup?: "main" | "administration";
   /** Count pill at the right of the row, e.g. open reports. The renderer runs `query` with the viewer's rights and draws the number found in `field` of the answer, only while it is above 0; a failed query or missing rights draws nothing. */
   readonly badge?: NavBadgeDefinition;
   /** Only for a pure group (no `screen`, `target` or `provider`) at any level: draws it as a non-clickable section heading with no chevron, indented by its level, and its children are always visible once the parent is open. Default: a group below the top level is an expandable node. */

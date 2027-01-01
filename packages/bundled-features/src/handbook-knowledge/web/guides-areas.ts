@@ -30,7 +30,8 @@ export function useGuideAreas(processes: readonly GuideEntry[]): {
   return useMemo(() => {
     const slice = buildNavRegistrySliceForApp({ features });
     const tree = resolveNavigation({
-      source: slice,
+      // Without the workspaces every app would look workspace-less and get the Administration group.
+      source: { topLevel: slice.topLevel, byParent: slice.byParent },
       ...(roles !== undefined && { user: { id: "current-user", roles } }),
     });
     return {

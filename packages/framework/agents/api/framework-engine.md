@@ -1326,6 +1326,7 @@ type NavDefinition = {
   access?: AccessRule;
   workspaces?: string[];
   adminArea?: AdminNavArea;
+  menuGroup?: "main" | "administration"; // Place in an app without workspaces: "administration" is a closed group at the bottom of the menu, "main" a row of its own.
   badge?: NavBadgeDefinition; // Count pill at the right of the row, e.g. open reports.
   display?: "heading"; // Only for a pure group (no `screen`, `target` or `provider`) at any level: draws it as a non-clickable section heading with no chevron, indented by its level, and its children are always visible once the parent is open.
   home?: boolean; // Marks this entry (with a `screen`) as a start screen for native shells; the web ignores it.

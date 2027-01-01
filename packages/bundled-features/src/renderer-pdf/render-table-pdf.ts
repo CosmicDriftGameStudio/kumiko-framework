@@ -6,9 +6,10 @@ import {
   BODY_SIZE,
   CELL_PADDING_X,
   CELL_PADDING_Y,
-  fitSingleLine,
+  FOOTER_SIZE,
   lineHeightFor,
   type marginMmSchema,
+  pageLabelFor,
   resolveTableLayout,
   type TableLayout,
   wrapText,
@@ -51,6 +52,8 @@ export const pdfTableDocumentSchema = z
       .array(z.array(z.string().max(PDF_TABLE_MAX_CELL_LENGTH)).readonly())
       .max(PDF_TABLE_MAX_ROWS)
       .readonly(),
+    // Closing line in the header font; never starts a page without the row above it.
+    totalRow: z.array(z.string().max(PDF_TABLE_MAX_CELL_LENGTH)).readonly().optional(),
     emptyText: z.string().max(PDF_TABLE_MAX_TEXT_LENGTH).optional(),
     footerText: z.string().max(PDF_TABLE_MAX_TEXT_LENGTH).optional(),
     // Template with `{page}` and `{pages}`; default `"{page} / {pages}"`.
@@ -70,7 +73,6 @@ export type PdfTableResult = { readonly pdfBytes: Uint8Array; readonly pageCount
 
 const TITLE_SIZE = 16;
 const SUBTITLE_SIZE = 11;
-const FOOTER_SIZE = 8;
 const META_LABEL_GAP = 10;
 const BLOCK_GAP = 10;
 
@@ -80,14 +82,18 @@ const HEADER_FILL = rgb(0.92, 0.93, 0.95);
 const RULE_COLOR = rgb(0.8, 0.8, 0.82);
 
 function assertRowShape(doc: PdfTableDocument): void {
-  doc.rows.forEach((row, index) => {
+  const check = (name: string, row: readonly string[]): void => {
     if (row.length !== doc.columns.length) {
       throw new RendererError(
-        `row ${index} has ${row.length} cells but the table has ${doc.columns.length} columns`,
+        `${name} has ${row.length} cells but the table has ${doc.columns.length} columns`,
         "invalid_payload",
       );
     }
+  };
+  doc.rows.forEach((row, index) => {
+    check(`row ${index}`, row);
   });
+  if (doc.totalRow !== undefined) check("totalRow", doc.totalRow);
 }
 
 type TextStyle = { readonly font: PDFFont; readonly size: number; readonly color?: Color };
@@ -210,42 +216,56 @@ function drawTable(flow: PageFlow, doc: PdfTableDocument, layout: TableLayout): 
     drawHeader();
   }
 
+  function drawRule(y: number, thickness: number, color: Color): void {
+    flow.page.drawLine({
+      start: { x: margin.left, y },
+      end: { x: margin.left + contentWidth, y },
+      thickness,
+      color,
+    });
+  }
+
   function drawRowSlice(
     cellLines: readonly (readonly string[])[],
     from: number,
     count: number,
+    font: PDFFont,
   ): void {
     const height = count * bodyLineHeight + 2 * CELL_PADDING_Y;
     drawCells(
       cellLines.map((lines) => lines.slice(from, from + count)),
-      fonts.regular,
+      font,
     );
-    flow.page.drawLine({
-      start: { x: margin.left, y: flow.y - height },
-      end: { x: margin.left + contentWidth, y: flow.y - height },
-      thickness: 0.5,
-      color: RULE_COLOR,
-    });
+    drawRule(flow.y - height, 0.5, RULE_COLOR);
     flow.y -= height;
   }
 
-  function drawRow(cellLines: readonly (readonly string[])[]): void {
+  const emptyPageSpace = pageSize.height - margin.top - headerHeight - contentBottom;
+  const rowHeightOf = (cellLines: readonly (readonly string[])[]): number =>
+    Math.max(...cellLines.map((lines) => lines.length)) * bodyLineHeight + 2 * CELL_PADDING_Y;
+
+  // `keepBelow` is the height that has to fit on the same page as the row's last line.
+  function drawRow(
+    cellLines: readonly (readonly string[])[],
+    font: PDFFont = fonts.regular,
+    keepBelow = 0,
+  ): void {
     const lineCount = Math.max(...cellLines.map((lines) => lines.length));
-    const rowHeight = lineCount * bodyLineHeight + 2 * CELL_PADDING_Y;
-    const emptyPageSpace = pageSize.height - margin.top - headerHeight - contentBottom;
+    const rowHeight = rowHeightOf(cellLines) + keepBelow;
 
     if (rowHeight > flow.y - contentBottom && rowHeight <= emptyPageSpace) {
       startContinuationPage();
     }
     let drawn = 0;
     while (drawn < lineCount) {
-      const fitting = Math.floor((flow.y - contentBottom - 2 * CELL_PADDING_Y) / bodyLineHeight);
-      if (fitting < 1) {
+      const space = flow.y - contentBottom - 2 * CELL_PADDING_Y;
+      let count = Math.min(Math.floor(space / bodyLineHeight), lineCount - drawn);
+      if (count === lineCount - drawn && space - count * bodyLineHeight < keepBelow) count -= 1;
+      if (count < 1) {
         startContinuationPage();
         continue;
       }
-      const count = Math.min(fitting, lineCount - drawn);
-      drawRowSlice(cellLines, drawn, count);
+      drawRowSlice(cellLines, drawn, count, font);
       drawn += count;
     }
   }
@@ -253,37 +273,42 @@ function drawTable(flow: PageFlow, doc: PdfTableDocument, layout: TableLayout): 
   flow.ensureRoom(headerHeight + bodyLineHeight + 2 * CELL_PADDING_Y);
   drawHeader();
 
-  if (doc.rows.length === 0 && doc.emptyText !== undefined) {
+  let rows = doc.rows.map((row) => layout.wrapCells(row, fonts.regular));
+  if (rows.length === 0 && doc.emptyText !== undefined) {
     const width = contentWidth - 2 * CELL_PADDING_X;
-    drawRow([wrapText(layout.clean(doc.emptyText), fonts.regular, BODY_SIZE, width)]);
+    rows = [[wrapText(layout.clean(doc.emptyText), fonts.regular, BODY_SIZE, width)]];
   }
-  for (const row of doc.rows) {
-    drawRow(layout.wrapCells(row, fonts.regular));
+  const totalLines = doc.totalRow && layout.wrapCells(doc.totalRow, fonts.bold);
+  // A total too tall to share a page with anything is split like a row instead of kept together.
+  let keepTotal = totalLines === undefined ? 0 : rowHeightOf(totalLines);
+  if (keepTotal + bodyLineHeight + 2 * CELL_PADDING_Y > emptyPageSpace) keepTotal = 0;
+
+  rows.forEach((cellLines, index) => {
+    drawRow(cellLines, fonts.regular, index === rows.length - 1 ? keepTotal : 0);
+  });
+  if (totalLines !== undefined) {
+    if (keepTotal === 0) flow.ensureRoom(bodyLineHeight + 2 * CELL_PADDING_Y);
+    drawRule(flow.y, 1.2, TEXT_COLOR);
+    drawRow(totalLines, fonts.bold);
   }
 }
 
 // Runs last: the page label needs the final page count.
 function drawFooters(pages: readonly PDFPage[], doc: PdfTableDocument, layout: TableLayout): void {
-  const { fonts, clean, margin, contentWidth } = layout;
-  const pageLabelTemplate = doc.pageLabel ?? "{page} / {pages}";
-  const style = { y: margin.bottom, size: FOOTER_SIZE, font: fonts.regular, color: MUTED_COLOR };
+  const { fonts, clean, margin, contentWidth, footerLines } = layout;
+  const style = { size: FOOTER_SIZE, font: fonts.regular, color: MUTED_COLOR };
   pages.forEach((page, index) => {
-    const label = clean(
-      pageLabelTemplate
-        .replaceAll("{page}", String(index + 1))
-        .replaceAll("{pages}", String(pages.length)),
-    );
+    const label = clean(pageLabelFor(doc, index + 1, pages.length));
     const labelWidth = fonts.regular.widthOfTextAtSize(label, FOOTER_SIZE);
-    if (doc.footerText !== undefined) {
-      const footerText = fitSingleLine(
-        clean(doc.footerText.replace(/\s+/g, " ")),
-        fonts.regular,
-        FOOTER_SIZE,
-        contentWidth - labelWidth - 2 * CELL_PADDING_X,
-      );
-      page.drawText(footerText, { x: margin.left, ...style });
-    }
-    page.drawText(label, { x: margin.left + contentWidth - labelWidth, ...style });
+    footerLines.forEach((line, lineIndex) => {
+      const y = margin.bottom + (footerLines.length - 1 - lineIndex) * lineHeightFor(FOOTER_SIZE);
+      page.drawText(line, { x: margin.left, y, ...style });
+    });
+    page.drawText(label, {
+      x: margin.left + contentWidth - labelWidth,
+      y: margin.bottom,
+      ...style,
+    });
   });
 }
 

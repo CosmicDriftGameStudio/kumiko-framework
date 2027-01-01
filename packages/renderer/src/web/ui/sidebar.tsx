@@ -194,6 +194,15 @@ function Sidebar({
           className="w-(--sidebar-width) bg-sidebar p-0 text-sidebar-foreground [&>button]:hidden"
           style={{ "--sidebar-width": SIDEBAR_WIDTH_MOBILE }}
           side={side}
+          // Route changes would miss a click on the page that is already open.
+          onClick={(event) => {
+            if (
+              event.target instanceof Element &&
+              event.target.closest("a[href], [data-kumiko-destination]") !== null
+            ) {
+              setOpenMobile(false)
+            }
+          }}
         >
           <SheetHeader className="sr-only">
             <SheetTitle>{mobileTitle}</SheetTitle>

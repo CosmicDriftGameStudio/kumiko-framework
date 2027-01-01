@@ -7,9 +7,11 @@ import { isSafeHttpsUrl } from "@cosmicdrift/kumiko-bundled-features/page-render
 import type { RendererContext } from "@cosmicdrift/kumiko-bundled-features/renderer-foundation";
 import {
   collectDocumentResourceKeys,
+  companyConfigKey,
   flattenParagraphsToLineBreaks,
   isHexColor,
   type LayoutRegions,
+  readTenantConfigText,
   sanitizeDocumentHtml,
   TemplateNotFoundError,
   type TemplateResolverApi,
@@ -234,6 +236,12 @@ export async function readTenantName(ctx: RendererContext): Promise<string> {
   const rows = await selectMany<{ name?: unknown }>(ctx.db, tenantTable, { id: ctx.tenantId });
   const [row] = await decryptTenantNames(rows, "renderer-mail-html:tenant-name");
   return typeof row?.name === "string" ? row.name : "";
+}
+
+// The one name printed on a tenant's documents. Handlers pass the tenant of the acting user.
+export async function readCompanyName(ctx: RendererContext): Promise<string> {
+  const entered = await readTenantConfigText(ctx, companyConfigKey("companyName"));
+  return entered.trim() !== "" ? entered : readTenantName(ctx);
 }
 
 export async function readBrandingAccentColor(ctx: RendererContext): Promise<string | undefined> {

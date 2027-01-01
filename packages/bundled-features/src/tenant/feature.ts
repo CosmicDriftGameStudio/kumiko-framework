@@ -115,7 +115,7 @@ export function createTenantFeature(options?: TenantFeatureOptions): FeatureDefi
     r.config({
       keys: {
         // Core tenant settings — tenant admins can change them; all users can read them.
-        companyName: createTenantConfig("text", { default: "" }),
+        companyName: companyDataConfig("companyName"),
         companyAddress: companyDataConfig("companyAddress"),
         companyPhone: companyDataConfig("companyPhone"),
         companyEmail: companyDataConfig("companyEmail"),
@@ -240,6 +240,7 @@ export function createTenantFeature(options?: TenantFeatureOptions): FeatureDefi
       screen: "tenant:screen:members",
       order: 20,
       adminArea: "tenant",
+      menuGroup: "main",
     });
 
     r.translations({ keys: TENANT_I18N });

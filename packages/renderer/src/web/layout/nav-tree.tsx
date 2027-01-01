@@ -628,6 +628,7 @@ function MenuEntryRow({ node, state: s, onToggle }: EntryRowProps): ReactNode {
         isActive={s.active}
         className={itemClass}
         tooltip={s.displayLabel}
+        data-kumiko-destination=""
         onClick={() => dispatch(target)}
       >
         <EntryContent node={node} state={s} />
@@ -711,6 +712,7 @@ function subEntryRow(
   return (
     <button
       type="button"
+      {...(target !== undefined && { "data-kumiko-destination": "" })}
       onClick={() => {
         if (target !== undefined) dispatch(target);
         else if (s.expandable) onToggle(node.qualifiedName);

@@ -673,7 +673,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
     "EU — DSGVO-Standard",
   "compliance-profiles:entity:__action-form__:field:profileKey:option:swiss-dsg":
     "Schweiz — Bundesgesetz über den Datenschutz (rev. 2023)",
-  "compliance-profiles:nav.profilePicker": "Compliance",
+  "compliance-profiles:nav.profilePicker": "Datenschutz-Regeln",
   "compliance-profiles:profile.actions.save": "Profil speichern",
   "compliance-profiles:profile.catalog.nativeHint":
     "Die verfügbaren Profile vergleichst du im Web.",
@@ -1483,6 +1483,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "kumiko.nav.collapse": "Zuklappen",
   "kumiko.nav.expand": "Aufklappen",
   "kumiko.nav.language": "Sprache",
+  "kumiko.nav.administration": "Verwaltung",
   "kumiko.nav.settings": "Einstellungen",
   "kumiko.nav.search": "Navigation durchsuchen…",
   "kumiko.nav.provider-error": "Dieser Bereich konnte nicht geladen werden.",
@@ -2475,6 +2476,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "screen:tenant-tenant.title": "Firmendaten",
   "screen:tenant-system.title": "Firmendaten aller Mandanten",
   "tenant.settings": "Firmendaten",
+  "tenant.company.companyName": "Firmenname",
   "tenant.company.companyAddress": "Anschrift",
   "tenant.company.companyPhone": "Telefon",
   "tenant.company.companyEmail": "E-Mail",

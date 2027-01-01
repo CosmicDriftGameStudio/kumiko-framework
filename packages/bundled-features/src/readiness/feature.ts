@@ -103,6 +103,7 @@ export function createReadinessFeature(options: ReadinessFeatureOptions = {}) {
           parent: navParent,
           workspaces: navWorkspaces,
           adminArea: navAdminArea,
+          menuGroup: "administration",
         });
       }
 

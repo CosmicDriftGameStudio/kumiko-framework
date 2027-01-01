@@ -14,17 +14,21 @@ export {
 
 /** Sums a numeric/money/decimal column across all rows. Non-numeric or
  *  missing values count as 0. Money columns are minor-unit integers —
- *  the sum stays in minor units, never rounds through a major-unit float. */
+ *  the sum stays in minor units, never rounds through a major-unit float.
+ *  Several fields add up into one total; float noise (1.1 + 2.2) is cut off. */
 export function sumEmbeddedListColumn(
   rows: readonly Readonly<Record<string, unknown>>[],
-  field: string,
+  ...fields: readonly string[]
 ): number {
   let sum = 0;
   for (const row of rows) {
-    const value = row[field];
-    if (typeof value === "number" && Number.isFinite(value)) sum += value;
+    for (const field of fields) {
+      const value = row[field];
+      if (typeof value === "number" && Number.isFinite(value)) sum += value;
+    }
   }
-  return sum;
+  // `+ 0` turns -0 into 0, which Intl would print as "-0".
+  return Number(sum.toFixed(6)) + 0;
 }
 
 export type EmbeddedListIssueGroups = {

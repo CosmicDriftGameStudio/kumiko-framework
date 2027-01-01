@@ -5,6 +5,7 @@ import type { NavIconKey } from "@cosmicdrift/kumiko-types/nav";
 
 // Array order is the order on the settings screen (sections appear in the order of their first key).
 export const COMPANY_DATA_KEYS = [
+  "companyName",
   "companyAddress",
   "companyPhone",
   "companyEmail",
@@ -33,6 +34,7 @@ type CompanyKeyLayout = {
 };
 
 const COMPANY_KEY_LAYOUT: Readonly<Record<CompanyDataKey, CompanyKeyLayout>> = {
+  companyName: { icon: "building", section: "contact" },
   companyAddress: { icon: "map-pin", section: "contact", multiline: true },
   companyPhone: { icon: "phone", section: "contact" },
   companyEmail: { icon: "mail", section: "contact" },
@@ -50,6 +52,7 @@ export const COMPANY_LETTERHEAD_PREVIEW: ConfigEditPreview = {
   title: "tenant.company.preview.title",
   emptyHint: "tenant.company.preview.empty",
   head: [
+    { fields: ["companyName"] },
     { fields: ["companyAddress"] },
     { fields: ["companyPhone", "companyEmail", "companyWebsite"] },
   ],

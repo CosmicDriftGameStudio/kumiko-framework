@@ -29,6 +29,14 @@ describe("company data config", () => {
     }
   });
 
+  test("the company name is the first field and the first letterhead line", () => {
+    expect(COMPANY_DATA_KEYS[0]).toBe("companyName");
+    expect(companyDataConfig("companyName").mask?.section).toBe("tenant.company.section.contact");
+    expect(companyDataConfig("companyAddress").mask?.preview?.head[0]?.fields).toEqual([
+      "companyName",
+    ]);
+  });
+
   test("address and management are multiline, keys form three sections", () => {
     expect(companyDataConfig("companyAddress").mask?.multiline).toBe(true);
     expect(companyDataConfig("companyManagement").mask?.multiline).toBe(true);

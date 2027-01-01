@@ -83,6 +83,7 @@ flat object with those fields.
 
 **Nav.** A sidebar entry: `r.nav({ id, label, screen, parent, order })`.
 Parents may belong to another feature; refer to them by QN.
+In an app without workspaces, entries with an `adminArea` or `menuGroup: "administration"` are folded into a closed "Administration" group at the bottom of the menu; `menuGroup: "main"` keeps an entry out.
 
 **Events.** Declare a domain event with `r.defineEvent(name, schema, { piiFields })`.
 `piiFields` is required: `"none"` when the payload holds no personal data, otherwise a

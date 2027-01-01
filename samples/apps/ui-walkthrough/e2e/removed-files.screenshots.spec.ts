@@ -177,6 +177,7 @@ test("clerk and administrator work with removed attachments", async ({ page }) =
   expect((await page.request.get(`/api/files/${scan}`)).status()).toBe(404);
 
   await page.goto(editUrl(id));
+  await toggle(page, /^Verwaltung$/).click();
   await page.getByRole("link", { name: "Ereignisprotokoll" }).click();
   await expect(page.getByText("Datei endgültig gelöscht").first()).toBeVisible();
   // Record and reason are fields of the event's details, which the row opens.
