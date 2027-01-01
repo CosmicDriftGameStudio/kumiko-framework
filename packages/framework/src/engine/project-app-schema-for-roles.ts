@@ -77,7 +77,7 @@ import { hasAccess } from "./access.ts";
 import { resolveScreenTargetQn } from "./boot-validator/screens.ts";
 import { normalizeAccessEntry, type OwnershipMap, restrictsAccess } from "./ownership.ts";
 import { isValidQn, qualifyEntityName } from "./qualified-name.ts";
-import { isFieldsEditSection } from "./screen-helpers.ts";
+import { isFieldsEditSection, normalizeListColumn } from "./screen-helpers.ts";
 import { isUiAccessGranted } from "./types/handlers.ts";
 import type { NavDefinition } from "./types/nav.ts";
 import type {
@@ -92,6 +92,7 @@ import type {
   EntityListExpandableRow,
   EntityListScreenDefinition,
   ListBulkAction,
+  ListColumnSpec,
   ListPhoneRow,
   MetricNavigate,
   MetricSpec,
@@ -543,6 +544,26 @@ function isRoleLeftOut(map: OwnershipMap | undefined, view: FeatureView): boolea
   return restrictsAccess(map) && !view.roles.some((role) => map[role] !== undefined);
 }
 
+// Fields of the entity that no row shows to these roles.
+function unreadableFields(entity: string, view: FeatureView): ReadonlySet<string> {
+  const fields = Object.entries(view.registry?.getEntity(entity)?.fields ?? {});
+  return new Set(
+    fields
+      .filter(([, field]) => isRoleLeftOut(normalizeAccessEntry(field.access?.read), view))
+      .map(([name]) => name),
+  );
+}
+
+function projectListColumns(
+  screen: EntityListScreenDefinition,
+  view: FeatureView,
+): readonly ListColumnSpec[] {
+  const hidden = unreadableFields(screen.entity, view);
+  return projectEach(screen.columns, (column) =>
+    hidden.has(normalizeListColumn(column).field) ? undefined : column,
+  );
+}
+
 function projectListScreen(
   original: EntityListScreenDefinition | ProjectionListScreenDefinition,
   view: FeatureView,
@@ -552,7 +573,10 @@ function projectListScreen(
     rowActions: projectActionArray(screen.rowActions, view),
     toolbarActions: projectActionArray(screen.toolbarActions, view),
     bulkActions: projectBulkActions(screen.bulkActions, view),
-    ...(screen.type === "entityList" && { phoneRow: projectPhoneRow(screen.phoneRow, view) }),
+    ...(screen.type === "entityList" && {
+      phoneRow: projectPhoneRow(screen.phoneRow, view),
+      columns: projectListColumns(screen, view),
+    }),
   });
   if (projected.type !== "entityList" || projected.expandableRow === undefined) return projected;
   return patched(projected, {
@@ -602,11 +626,8 @@ function projectFieldAccess(
   );
   if (unwritable.length === 0) return screen;
   const excluded = unwritable.map(([name]) => name);
-  const hidden = new Set(
-    unwritable
-      .filter(([, field]) => isRoleLeftOut(normalizeAccessEntry(field.access?.read), view))
-      .map(([name]) => name),
-  );
+  const unreadable = unreadableFields(screen.entity, view);
+  const hidden = new Set(excluded.filter((name) => unreadable.has(name)));
   const isShown = (spec: EditFieldSpec) =>
     !hidden.has(typeof spec === "string" ? spec : spec.field);
   const withExcluded = (declared: readonly string[] | undefined) => [

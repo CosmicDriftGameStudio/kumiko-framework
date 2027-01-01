@@ -63,6 +63,8 @@ export const userEntity = createEntity({
     "A person's platform-wide identity: login email and credentials, display name, locale and time zone, account status and global roles, shared across every tenant they belong to.",
   table: "read_users",
   softDelete: true,
+  // Anyone who lists rows pointing at a person learns the name, not the account.
+  fieldsShownInRefs: ["displayName"],
   // Tenant-independent identity aggregate — its event stream lives on
   // SYSTEM_TENANT_ID instead of whichever tenant happened to create it.
   systemStream: true,

@@ -623,6 +623,8 @@ export function createEntity<const F, const T extends EntityTenancy = "tenant">(
   readonly tenancy?: T;
   /** See EntityDefinition.transferable. */
   readonly transferable?: boolean;
+  /** See EntityDefinition.fieldsShownInRefs. */
+  readonly fieldsShownInRefs?: EntityDefinition["fieldsShownInRefs"];
   /** See EntityDefinition.attachedFileAccess. */
   readonly attachedFileAccess?: EntityDefinition["attachedFileAccess"];
   /** See EntityDefinition.crossTenantFileRead. */

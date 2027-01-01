@@ -77,6 +77,7 @@ type ReferenceFieldEntry = {
   readonly fieldName: string;
   readonly refEntityName: string;
   readonly multiple: boolean;
+  readonly labelField?: string | undefined;
 };
 
 function isReferenceField(field: FieldDefinition): field is ReferenceFieldDef {
@@ -87,7 +88,8 @@ export function collectReferenceFields(entity: EntityDefinition): readonly Refer
   return Object.entries(entity.fields).flatMap(([fieldName, fieldDef]) => {
     if (!isReferenceField(fieldDef)) return [];
     const refEntityName = parseRefTargetEntityName(fieldDef.entity);
-    return [{ fieldName, refEntityName, multiple: fieldDef.multiple === true }];
+    const { labelField } = fieldDef;
+    return [{ fieldName, refEntityName, multiple: fieldDef.multiple === true, labelField }];
   });
 }
 
@@ -144,6 +146,19 @@ async function selectReadableRows(
   return rows.map((row) => coerceRow(row, info));
 }
 
+// What of a referenced row a reference carries: all the viewer may read, unless its entity
+// narrows that to `fieldsShownInRefs`.
+function shownInRef(
+  row: Record<string, unknown>,
+  refEntity: EntityDefinition,
+  labelField: string | undefined,
+): Record<string, unknown> {
+  const shown = refEntity.fieldsShownInRefs;
+  if (shown === undefined) return row;
+  const kept = new Set(["id", ...shown, labelField]);
+  return Object.fromEntries(Object.entries(row).filter(([key]) => kept.has(key)));
+}
+
 // Per-row, not Promise.all: a single legacy/backfilled row without a valid
 // envelope (decryptEntityFieldValues throws hard on malformed ciphertext)
 // must not 500 the whole list request — the main rows the caller asked for
@@ -160,7 +175,7 @@ async function selectReadableRows(
 async function buildRefLookupMap(
   rawRefRows: ReadonlyArray<Record<string, unknown>>,
   refEntity: EntityDefinition,
-  refEntityName: string,
+  rf: ReferenceFieldEntry,
   viewer: EagerLoadViewer,
 ): Promise<Map<string, Record<string, unknown>>> {
   const piiFields = collectPiiSubjectFields(refEntity);
@@ -182,20 +197,22 @@ async function buildRefLookupMap(
       }
     } catch (e) {
       log.warn("failed to read referenced row", {
-        entity: refEntityName,
+        entity: rf.refEntityName,
         id: String(r["id"]),
         err: scrubLogValue(e),
       });
       continue;
     }
     const id = row["id"];
-    if (typeof id === "string") map.set(id, filterReadFields(refEntity, row, viewer.user));
+    if (typeof id !== "string") continue;
+    const readable = filterReadFields(refEntity, row, viewer.user);
+    map.set(id, shownInRef(readable, refEntity, rf.labelField));
   }
   return map;
 }
 
 async function loadRefLookup(
-  refEntityName: string,
+  rf: ReferenceFieldEntry,
   ids: ReadonlySet<string>,
   source: {
     readonly resolveEntity: EagerLoadEntityResolver;
@@ -204,6 +221,7 @@ async function loadRefLookup(
   },
 ): Promise<Map<string, Record<string, unknown>>> {
   const { resolveEntity, db, viewer } = source;
+  const { refEntityName } = rf;
   if (ids.size === 0) return new Map();
   const refEntity = resolveEntity(refEntityName);
   // Authoring error or race condition (the entity was renamed without a
@@ -218,7 +236,7 @@ async function loadRefLookup(
   const idArray = usesUuidIds ? [...ids].filter(isUuid) : [...ids];
   if (idArray.length === 0) return new Map();
   const readableRows = await selectReadableRows(refEntity, refTable, idArray, db, viewer);
-  return buildRefLookupMap(readableRows, refEntity, refEntityName, viewer);
+  return buildRefLookupMap(readableRows, refEntity, rf, viewer);
 }
 
 function refValuesOf(row: Record<string, unknown>, rf: ReferenceFieldEntry): readonly unknown[] {
@@ -266,17 +284,23 @@ export async function enrichWithReferences(
   }
 
   const source = { resolveEntity, db, viewer };
+  // A reference the viewer may not read on a row is neither loaded nor answered for that row.
+  // Every reference field is put on the row first, so that only a read rule takes one away.
+  const unset = Object.fromEntries(refFields.map((rf) => [rf.fieldName, null]));
+  const sources = rows.map((row) => filterReadFields(entity, { ...unset, ...row }, viewer.user));
   const lookups = await Promise.all(
     refFields.map(async (rf) => ({
       rf,
-      rowsById: await loadRefLookup(rf.refEntityName, collectRefIds(rows, rf), source),
+      rowsById: await loadRefLookup(rf, collectRefIds(sources, rf), source),
     })),
   );
 
-  return rows.map((row) => ({
+  return rows.map((row, index) => ({
     ...row,
     _refs: Object.fromEntries(
-      lookups.map(({ rf, rowsById }) => [rf.fieldName, resolvedRefOf(row, rf, rowsById)]),
+      lookups
+        .filter(({ rf }) => rf.fieldName in (sources[index] ?? {}))
+        .map(({ rf, rowsById }) => [rf.fieldName, resolvedRefOf(row, rf, rowsById)]),
     ),
   }));
 }

@@ -4,7 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import { buildAppSchema } from "../build-app-schema.ts";
 import { defineFeature } from "../define-feature.ts";
-import { createEntity, createTextField } from "../index.ts";
+import { createEntity, createTextField, from } from "../index.ts";
 import { projectAppSchemaForRoles } from "../project-app-schema-for-roles.ts";
 import { createRegistry } from "../registry.ts";
 import { featureOf } from "./_schema-fixtures.ts";
@@ -22,6 +22,7 @@ const hours = defineFeature("hours", (r) => {
     rate: createTextField({ ...text, access: { read: ["Office"], write: ["Office"] } }),
     note: createTextField({ ...text, access: { write: { Crew: "all", Office: "all" } } }),
     memo: createTextField({ ...text, access: { write: {} } }),
+    own: createTextField({ ...text, access: { read: { Crew: from("user:id", "owner") } } }),
   };
   r.crud(createEntity({ name: "entry", table: "read_entries", fields }), {
     write: BOTH,
@@ -40,6 +41,7 @@ const hours = defineFeature("hours", (r) => {
   r.screen({ id: "entry-sections", type: "entityEdit", entity: "entry", layout: { sections } });
   r.screen(editScreen("rate-edit", "rate", ["label"]));
   r.screen(listScreen("rates", "rate", ["label"], { createScreen: "rate-edit" }));
+  r.screen(listScreen("entries", "entry", ["label", { field: "rate" }, "own"]));
 });
 
 const registry = createRegistry([hours]);
@@ -65,6 +67,14 @@ describe("projectAppSchemaForRoles with a registry", () => {
   ])("removes sections emptied for %s unless they have buttons", (role, expected) => {
     const { sections } = editFor(role, "entry-sections").layout;
     expect(sections.map((s) => ("title" in s ? s.title : ""))).toEqual(expected);
+  });
+
+  // A row rule keeps the column: which rows show it is decided per row.
+  test.each([
+    ["Crew", ["label", "own"]],
+    ["Office", ["label", { field: "rate" }]],
+  ])("drops the list columns %s may read on no row", (role, columns) => {
+    expect(screenOf(screensFor(role), "entries", "entityList").columns).toEqual(columns);
   });
 
   test.each([

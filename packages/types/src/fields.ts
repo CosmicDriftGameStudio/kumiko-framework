@@ -1204,6 +1204,10 @@ export type EntityDefinition<
   readonly namedFilters?: Readonly<Record<string, NamedListFilterDef>>;
   /** Optional free-text semantics for the AI agent manifest — see TextFieldDef.description. */
   readonly description?: string;
+  /** Fields a row shows to the rows referencing it: their `_refs` carry `id`, these and the
+   *  reference's own `labelField`. Unset: every field the viewer may read. Set it where a row
+   *  holds more than those who list the referencing rows should learn. */
+  readonly fieldsShownInRefs?: readonly string[];
   /** Opts the rows into `tenant-handover`, a grant-legitimated move from an anonymous tenant to the
    *  signed-up account's tenant. An entity reachable from a transfer's root (the root, or one whose
    *  `parentRef` names the root's type) without `transferable: true` fails the whole transfer with
