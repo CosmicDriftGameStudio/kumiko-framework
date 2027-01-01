@@ -6,6 +6,8 @@
 
 Apps without workspaces keep administrative menu entries in a closed "Administration" group at the bottom of the menu.
 
+Tests that click one of these entries have to open the group first.
+
 <!-- kumiko-changes
 feature: renderer
 type: improvement
