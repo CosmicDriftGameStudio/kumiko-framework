@@ -150,7 +150,7 @@ export async function notifyAdminsOfTokenAbuse(
     });
     // The warning must go out even when the token cannot be named; the template says "unknown token".
     if (token === undefined) log.error("token alert for a token that is not found", { tokenId });
-    await ctx.notify(TOKEN_ALERT_NOTIFICATION, {
+    const result = await ctx.notify(TOKEN_ALERT_NOTIFICATION, {
       to: { tenant: tenantId, roles: [...access.admin] },
       channels: ["inApp"],
       idempotencyKey: `token-alert:${tokenId}:${hour}`,
@@ -168,6 +168,12 @@ export async function notifyAdminsOfTokenAbuse(
         }),
       },
     });
+    // A channel error comes back as "failed" instead of throwing; the next run tries again.
+    const statuses =
+      result.kind === "dispatched" ? result.deliveries.map(({ status }) => status) : [];
+    if (statuses.includes("failed") && !statuses.some((s) => s === "sent" || s === "queued")) {
+      continue;
+    }
     await appendAccessLogRow(
       ctx.db,
       { tenantId, actorId: ctx.systemUser.id, occurredAt: now },

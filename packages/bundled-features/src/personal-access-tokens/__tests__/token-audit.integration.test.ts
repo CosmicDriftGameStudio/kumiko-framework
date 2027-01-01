@@ -185,6 +185,7 @@ describe("the check for abuse", () => {
       unreadable = "",
       at = undefined as Temporal.Instant | undefined,
       notifyFails = false,
+      deliveryFails = false,
     } = {},
   ) {
     const sent: SentAlert[] = [];
@@ -195,6 +196,8 @@ describe("the check for abuse", () => {
       ) => {
         if (notifyFails) throw new Error("delivery is down");
         sent.push({ key: idempotencyKey, unknown: data?.unknown });
+        const status = deliveryFails ? "failed" : "sent";
+        return { kind: "dispatched", deliveries: [{ channel: "inApp", status }] };
       },
       systemUser: { ...TestUsers.systemAdmin, tenantId },
       tz: { now: () => at ?? getTemporal().Now.instant().add({ minutes: minutesLater }) },
@@ -266,7 +269,9 @@ describe("the check for abuse", () => {
     const { tenantId } = userOfNewTenant();
     await refuse(25, { tenantId, tokenId: randomUUID() });
     await expect(checkTenant(tenantId, { notifyFails: true })).rejects.toThrow("delivery is down");
+    expect(await checkTenant(tenantId, { deliveryFails: true })).toHaveLength(1);
     expect(await checkTenant(tenantId)).toHaveLength(1);
+    expect(await checkTenant(tenantId)).toEqual([]);
   });
 });
 
