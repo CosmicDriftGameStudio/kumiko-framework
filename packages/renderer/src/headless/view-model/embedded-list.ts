@@ -27,7 +27,8 @@ export function sumEmbeddedListColumn(
       if (typeof value === "number" && Number.isFinite(value)) sum += value;
     }
   }
-  return Number(sum.toFixed(6));
+  // `+ 0` turns -0 into 0, which Intl would print as "-0".
+  return Number(sum.toFixed(6)) + 0;
 }
 
 export type EmbeddedListIssueGroups = {
