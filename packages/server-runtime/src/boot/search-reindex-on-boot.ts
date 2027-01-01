@@ -9,6 +9,7 @@ import {
 } from "@cosmicdrift/kumiko-framework/db";
 import type { Registry } from "@cosmicdrift/kumiko-framework/engine";
 import { createEsOperationsTable, esOperationsTable } from "@cosmicdrift/kumiko-framework/es-ops";
+import { runInSystemRowLevelSecurityScope } from "@cosmicdrift/kumiko-framework/internal/row-level-security";
 import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
 import { reindexEntity, type SearchAdapter } from "@cosmicdrift/kumiko-framework/search";
 import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoint";
@@ -16,8 +17,9 @@ import { compareByCodepoint } from "@cosmicdrift/kumiko-types/compare-by-codepoi
 export const SKIP_SEARCH_REINDEX_ENV = "KUMIKO_SKIP_SEARCH_REINDEX";
 
 // Bump when the way documents are built or stored in the index changes (2: long fields are
-// split into pieces), so every searchable entity is indexed again once.
-export const SEARCH_DOCUMENT_FORMAT_VERSION = 2;
+// split into pieces; 3: reindexes that saw no tenant under row level security), so every
+// searchable entity is indexed again once.
+export const SEARCH_DOCUMENT_FORMAT_VERSION = 3;
 
 export const SEARCH_REINDEX_LOCK_KEY = 0x73_72_63_68; // 'srch'
 
@@ -93,7 +95,13 @@ export async function runSearchReindexOnBoot(opts: {
   const locked = await tryWithSessionAdvisoryLock(db, SEARCH_REINDEX_LOCK_KEY, async () => {
     // A peer may have finished between the check above and the lock.
     const pending = await pendingEntities(db, registry);
-    const tenantIds = pending.length > 0 ? await listEventTenantIds(db) : [];
+    // Without a system scope row level security hides every event, and the run would count as done.
+    const tenantIds =
+      pending.length > 0
+        ? await runInSystemRowLevelSecurityScope("search reindex lists every tenant", () =>
+            listEventTenantIds(db),
+          )
+        : [];
     const reindexed: string[] = [];
     const failed: string[] = [];
     for (const entityName of pending) {

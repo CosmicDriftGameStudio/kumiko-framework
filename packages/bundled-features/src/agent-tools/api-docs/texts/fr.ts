@@ -64,7 +64,7 @@ export const frApiDocsTexts = {
     "tokens.scopes.columns": "Domaine | Niveau | Appels",
     "tokens.rateLimit.heading": "Limite de requêtes",
     "tokens.rateLimit":
-      "Chaque jeton peut envoyer {max} appels par tranche de {windowSeconds} secondes. Au-delà, l'API répond 429 `pat_rate_limited`.",
+      "Cette application autorise {max} appels par jeton par tranche de {windowSeconds} secondes ; la valeur par défaut est de {defaultMax} par tranche de {defaultWindowSeconds}. Au-delà, l'API répond 429 `pat_rate_limited`.",
     "tokens.revoke.heading": "Révoquer un jeton",
     "tokens.revoke.body":
       "Révoquez un jeton dans {menuPath} dès que vous ne l'utilisez plus. Un jeton agit toujours avec vos rôles actuels.",

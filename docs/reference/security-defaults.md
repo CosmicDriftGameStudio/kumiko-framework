@@ -39,7 +39,7 @@ Add `rateLimit: { per, limit, windowSeconds }` to the handler.
 
 ## Row level security
 
-Postgres blocks other tenants' rows even if a query forgets its filter. A query without a tenant scope returns nothing and does not fail.
+Postgres blocks other tenants' rows even if a query forgets its filter. A query without a tenant scope returns nothing and does not fail. To show that your app keeps customers apart, see [Prove tenant isolation](/en/guides/prove-tenant-isolation/).
 
 ```ts illustration {2,3}
 // createTenantDb comes from @cosmicdrift/kumiko-framework/db; scope tenant A

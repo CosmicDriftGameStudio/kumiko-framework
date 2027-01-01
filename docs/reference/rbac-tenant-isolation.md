@@ -26,7 +26,7 @@ A membership can never hold `system`, `SystemAdmin`, `all` or `anonymous`.
 
 ## Work across tenants
 
-Every read or write outside the own tenant has to be declared in code, usually with a reason.
+Every read or write outside the own tenant has to be declared in code, usually with a reason. To show that your app keeps customers apart, see [Prove tenant isolation](/en/guides/prove-tenant-isolation/).
 
 | You want to | Use |
 | --- | --- |

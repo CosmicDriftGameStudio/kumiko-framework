@@ -282,7 +282,7 @@ A primary action with `confirm` stays in the toolbar, so the dialog opens next t
 
 ## Forms
 
-Forms handle unknown records, wizards and redirects for you. With `submitPrefilled`, a row action opens a form that is ready to submit.
+Forms handle unknown records, wizards and redirects for you. With `submitPrefilled`, a row action opens a form that is ready to submit. For a control the field types do not cover, see [Your own input for one field](/en/guides/custom-screen/#one-field).
 
 ```ts illustration {4}
 // projectionList row action

@@ -62,7 +62,7 @@ export const esApiDocsTexts = {
     "tokens.scopes.columns": "Área | Nivel | Llamadas",
     "tokens.rateLimit.heading": "Límite de peticiones",
     "tokens.rateLimit":
-      "Cada token puede enviar {max} llamadas cada {windowSeconds} segundos. Por encima, la API responde 429 `pat_rate_limited`.",
+      "Esta aplicación permite {max} llamadas por token cada {windowSeconds} segundos; el valor predeterminado es {defaultMax} cada {defaultWindowSeconds}. Por encima, la API responde 429 `pat_rate_limited`.",
     "tokens.revoke.heading": "Revocar un token",
     "tokens.revoke.body":
       "Revoca un token en {menuPath} en cuanto dejes de usarlo. Un token actúa siempre con tus roles actuales.",

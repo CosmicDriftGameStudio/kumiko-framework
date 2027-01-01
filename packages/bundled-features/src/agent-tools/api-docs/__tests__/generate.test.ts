@@ -38,7 +38,9 @@ describe("generateApiDocs", () => {
     expect(file("en/tokens.md")).toMatch(
       /\| Tickets \| Read and change `tickets:write` \|[^\n]*Close ticket/,
     );
-    expect(file("en/tokens.md")).toContain("Each token may send 30 calls per 10 seconds.");
+    expect(file("en/tokens.md")).toContain(
+      "This app allows 30 calls per token every 10 seconds; the default is 120 per 60.",
+    );
     expect(file("en/overview.md")).not.toContain("feature_disabled");
   });
 
