@@ -41,7 +41,7 @@ export const joinRequestEntity = createEntity({
   fields: {
     name: createTextField({ required: true, maxLength: 120, personal: "self", find: "none" }),
     email: createTextField({ required: true, maxLength: 320, personal: "self", find: "exact" }),
-    // Set on the request that arrived while none was open: only that one notifies the administrators.
+    // Set on the one request a day that notifies the administrators while others are waiting.
     announces: createBooleanField(),
   },
   indexes: [
@@ -89,7 +89,8 @@ export type JoinRequestRow = {
   readonly version: number;
   readonly name: string;
   readonly email: string;
-  readonly insertedAt: { toString(): string };
+  readonly announces: boolean;
+  readonly insertedAt: Temporal.Instant;
 };
 
 export const READ_REASON = "auth:join-link";

@@ -4,14 +4,16 @@
 import { createSystemUser, defineWriteHandler } from "@cosmicdrift/kumiko-framework/engine";
 import { writeFailure } from "@cosmicdrift/kumiko-framework/errors";
 import { createFallbackLogger } from "@cosmicdrift/kumiko-framework/logging";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import * as z from "zod";
 import { AuthErrors } from "../../auth-email-password/index.ts";
 import { unprocessable } from "../../shared/index.ts";
-import { joinRequestExecutor, joinRequestsTable } from "../join-link.ts";
+import { type JoinRequestRow, joinRequestExecutor, joinRequestsTable } from "../join-link.ts";
 import { invalidJoinLink, openLink, TokenSchema } from "../open-link.ts";
 
 const log = createFallbackLogger("join-link");
 const MAX_OPEN_REQUESTS = 200;
+const NOTICE_INTERVAL = { hours: 24 };
 
 export function createJoinRequestHandler(secret: string) {
   return defineWriteHandler({
@@ -40,14 +42,19 @@ export function createJoinRequestHandler(secret: string) {
       const email = event.payload.email.toLowerCase();
 
       // Before the lookup by address: a full list answers known and unknown addresses alike.
-      const open = (await db.selectMany(joinRequestsTable, { tenantId })).length;
-      if (open >= MAX_OPEN_REQUESTS) {
-        log.warn("join request refused: too many open requests", { tenantId, open });
+      const open = await db.selectMany<JoinRequestRow>(joinRequestsTable, { tenantId });
+      if (open.length >= MAX_OPEN_REQUESTS) {
+        log.warn("join request refused: too many open requests", { tenantId, open: open.length });
         return unprocessable(AuthErrors.joinRequestsFull, "auth.errors.joinRequestsFull");
       }
       if (await db.fetchOne(joinRequestsTable, { tenantId, email })) return requested;
+      const noticeDue = Temporal.Now.instant().subtract(NOTICE_INTERVAL);
+      const announces = !open.some(
+        (request) =>
+          request.announces && Temporal.Instant.compare(request.insertedAt, noticeDue) > 0,
+      );
       const created = await joinRequestExecutor.create(
-        { name: event.payload.name, email, announces: open === 0 },
+        { name: event.payload.name, email, announces },
         createSystemUser(tenantId),
         db,
       );

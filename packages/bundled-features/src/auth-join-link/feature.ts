@@ -103,7 +103,7 @@ export function createAuthJoinLinkFeature(opts: JoinLinkOptions): FeatureDefinit
     });
 
     // The anonymous request cannot address its tenant's administrators itself; this job runs inside
-    // that tenant. Only the request that found none open notifies, so a group joining at once sends one mail.
+    // that tenant. A group joining at once sends one mail, and a request left open does not silence later days.
     r.job({
       name: "notify-join-request",
       trigger: { on: "join-request.created", where: { announces: true } },

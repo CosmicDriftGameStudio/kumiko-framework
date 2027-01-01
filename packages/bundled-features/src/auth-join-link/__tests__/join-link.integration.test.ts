@@ -8,7 +8,9 @@ import { createSystemUser, type SessionUser } from "@cosmicdrift/kumiko-framewor
 import {
   resetBlindIndexKeyForTests,
   subjectKeysForEachTest,
+  updateRows,
 } from "@cosmicdrift/kumiko-testing/helpers";
+import { Temporal } from "@cosmicdrift/kumiko-types/temporal";
 import {
   PASSWORD,
   postAnonymously,
@@ -30,7 +32,7 @@ import { tenantMembershipsTable } from "../../tenant/membership-table.ts";
 import { userTable } from "../../user/schema/user.ts";
 import { createAuthJoinLinkFeature } from "../feature.ts";
 import type { JoinLinkData } from "../handlers/join-link.query.ts";
-import { joinRequestExecutor } from "../join-link.ts";
+import { joinRequestExecutor, joinRequestsTable } from "../join-link.ts";
 
 let inviterMayAssign = true;
 
@@ -186,6 +188,21 @@ describe("asking to join", () => {
 
     expect(sentMails.map((mail) => mail.subject)).toEqual(["New request to join"]);
     expect(sentMails[0]?.text).toContain("Anna Beispiel");
+  });
+
+  test("a request left open for a day does not silence the next one", async () => {
+    const boss = await admin();
+    const token = await newLink(boss);
+    const { id } = await asked(boss, token, unusedEmail());
+    await stack.drainJobs();
+    const insertedAt = Temporal.Now.instant().subtract({ hours: 25 });
+    const backdated = { projectionOnly: "test backdates the insertion time" };
+    await updateRows(stack.db, joinRequestsTable, { insertedAt }, { id }, backdated);
+
+    await ask(token, unusedEmail(), "Bert Beispiel");
+    await stack.drainJobs();
+
+    expect(sentMails.map((mail) => mail.text?.includes("Bert Beispiel"))).toEqual([false, true]);
   });
 });
 
