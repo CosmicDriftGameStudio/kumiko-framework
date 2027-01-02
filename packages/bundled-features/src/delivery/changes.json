@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "Mail delivery loads whichever of its files is imported first"
+  },
+  {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "Collected mail and token warnings no longer wake a sleeping app needlessly"
+  },
+  {
     "version": "0.431.0",
     "type": "improvement",
     "title": "Account mails wear the operator brand and explain why they come"

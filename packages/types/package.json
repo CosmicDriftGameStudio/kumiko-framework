@@ -1,6 +1,6 @@
 {
   "name": "@cosmicdrift/kumiko-types",
-  "version": "0.431.0",
+  "version": "0.432.0",
   "description": "TypeScript types of the Kumiko framework, for packages that do not need the whole framework.",
   "license": "MIT",
   "author": "Marc Frost <marc@cosmicdriftgamestudio.com>",

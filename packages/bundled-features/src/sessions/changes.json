@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "My devices shows the latest sign-in of a device"
+  },
+  {
     "version": "0.431.0",
     "type": "improvement",
     "title": "Signed-in devices show equal sign-ins as one row and mark the current one"

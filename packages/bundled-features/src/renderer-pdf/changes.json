@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "Long PDF footers wrap instead of being cut off"
+  },
+  {
+    "version": "0.432.0",
+    "type": "improvement",
+    "title": "Total row in table PDFs"
+  },
+  {
     "version": "0.388.0",
     "type": "fix",
     "title": "renderTablePdf validates the document for direct callers"

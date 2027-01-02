@@ -1,5 +1,122 @@
 # @cosmicdrift/kumiko-ai-agent
 
+## 0.432.0
+
+### Patch Changes
+
+- aec85ed: The package descriptions on npm say in plain words what each package is for.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Package descriptions on npm say what each package is for
+  detail: Twelve packages have a new `description` in their package.json. No code changes.
+  -->
+- 395f852: A reported stream error no longer shows the app as offline, a form with a preview in its sidebar stays a page, a dialog with a table is wide enough to read it, the assistant's card writes amounts as money, and the invite link button keeps its own width.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: An error inside a running answer no longer shows "No connection to the server"
+  detail: When the server reported an error in the middle of a stream, for example an overloaded AI provider, the client counted it as a network failure and showed the offline banner over the whole app. Only a connection that really drops does that now.
+  -->
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: fix
+  title: The "Create link" button on the team page keeps its own width
+  detail: The button of the open invite link card was stretched across the whole page.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: A dialog that holds a table is wider
+  detail: A form without any input is asked in a dialog. When it showed a preview table, the dialog cut off the right columns; it now grows to 56rem as soon as it holds a table.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: A form without inputs keeps its sidebar
+  detail: Since 0.431.0 an actionForm without any visible input is asked in a dialog, which dropped the components in its slots, such as the preview of a letter that is about to be approved. A form with slots stays a page.
+  -->
+  
+  <!-- kumiko-changes
+  feature: ai-agent
+  type: fix
+  title: The assistant's card shows amounts as money
+  detail: A money field of a proposed step was listed as its raw parts, "amount: 1749000" and "currency: GBP". The card now writes "£17,490.00" in the format of the user's language.
+  -->
+- dc4aa07: The AI service desk sample opens in GitHub Codespaces, without a local install or a model key.
+  
+  <!-- kumiko-changes
+  feature: ai-agent
+  type: improvement
+  title: Open the AI service desk sample in GitHub Codespaces
+  detail: The README of samples/recipes/ai-agent-basic has a button that starts Postgres, Redis and the app in a codespace and opens it in the browser. The demo answers from a mock model, so no key is needed. The approval card names the ticket it is about, and the README says what to change first.
+  -->
+- Updated dependencies [f618d02]
+- Updated dependencies [8051594]
+- Updated dependencies [20c4c0e]
+- Updated dependencies [72ad680]
+- Updated dependencies [0799865]
+- Updated dependencies [8051594]
+- Updated dependencies [dc4aa07]
+- Updated dependencies [c29d58e]
+- Updated dependencies [dc4aa07]
+- Updated dependencies [e8fddbf]
+- Updated dependencies [f1cb54c]
+- Updated dependencies [8e32c03]
+- Updated dependencies [c29d58e]
+- Updated dependencies [cdb251a]
+- Updated dependencies [f618d02]
+- Updated dependencies [f618d02]
+- Updated dependencies [f618d02]
+- Updated dependencies [ead5184]
+- Updated dependencies [097fc11]
+- Updated dependencies [1afe590]
+- Updated dependencies [37861ff]
+- Updated dependencies [d525583]
+- Updated dependencies [a0b91e6]
+- Updated dependencies [51f369b]
+- Updated dependencies [dc4aa07]
+- Updated dependencies [1dfd7b0]
+- Updated dependencies [0799865]
+- Updated dependencies [aec85ed]
+- Updated dependencies [f618d02]
+- Updated dependencies [8051594]
+- Updated dependencies [8051594]
+- Updated dependencies [ca7ff5a]
+- Updated dependencies [8051594]
+- Updated dependencies [395f852]
+- Updated dependencies [cdb251a]
+- Updated dependencies [dc4aa07]
+- Updated dependencies [1dfd7b0]
+- Updated dependencies [f618d02]
+- Updated dependencies [c29d58e]
+- Updated dependencies [8e32c03]
+- Updated dependencies [a171880]
+- Updated dependencies [dc4aa07]
+- Updated dependencies [0799865]
+- Updated dependencies [0799865]
+- Updated dependencies [c29d58e]
+- Updated dependencies [c29d58e]
+- Updated dependencies [cdb251a]
+- Updated dependencies [8051594]
+- Updated dependencies [c29d58e]
+- Updated dependencies [f618d02]
+- Updated dependencies [c29d58e]
+- Updated dependencies [c29d58e]
+- Updated dependencies [865cec8]
+  - @cosmicdrift/kumiko-bundled-features@0.432.0
+  - @cosmicdrift/kumiko-renderer@0.432.0
+  - @cosmicdrift/kumiko-types@0.432.0
+  - @cosmicdrift/kumiko-framework@0.432.0
+  - @cosmicdrift/kumiko-document-designer@0.432.0
+  - @cosmicdrift/kumiko-ai-foundation@0.432.0
+  - @cosmicdrift/kumiko-prompt-store@0.432.0
+
 ## 0.431.0
 
 ### Patch Changes

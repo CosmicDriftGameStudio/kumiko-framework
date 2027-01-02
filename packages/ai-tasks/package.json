@@ -1,6 +1,6 @@
 {
   "name": "@cosmicdrift/kumiko-ai-tasks",
-  "version": "0.431.0",
+  "version": "0.432.0",
   "description": "Reads data out of documents and sorts incoming messages in your Kumiko app, with one AI call each.",
   "license": "MIT",
   "author": "Marc Frost <marc@cosmicdriftgamestudio.com>",

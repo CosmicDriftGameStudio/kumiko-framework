@@ -1,0 +1,12 @@
+[
+  {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "The invite option is checked when the server starts"
+  },
+  {
+    "version": "0.432.0",
+    "type": "improvement",
+    "title": "Open invite link for a whole group"
+  }
+]

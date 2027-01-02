@@ -1,5 +1,135 @@
 [
   {
+    "version": "0.432.0",
+    "type": "improvement",
+    "title": "Administration entries grouped in apps without workspaces"
+  },
+  {
+    "version": "0.432.0",
+    "type": "improvement",
+    "title": "Clearer charts, with a tooltip and reference lines on SignedBarChart"
+  },
+  {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "A long field name no longer overlaps date and time on the phone"
+  },
+  {
+    "version": "0.432.0",
+    "type": "improvement",
+    "title": "The tests of renderer and bundled-features also pass on Bun 1.5.0"
+  },
+  {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "The info bar of an editor stays readable in a narrow column"
+  },
+  {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "No empty lines for secondary columns on a row's detail page"
+  },
+  {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "An empty row at the end of a list no longer blocks saving"
+  },
+  {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "Invoice-like lists fit into the form without sideways scrolling"
+  },
+  {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "A custom screen without a component says which file and key to add"
+  },
+  {
+    "version": "0.432.0",
+    "type": "improvement",
+    "title": "Locale packages can load their texts on demand"
+  },
+  {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "No \"New\" button or form field the role would be refused"
+  },
+  {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "Dashboard lists keep the contact on phones"
+  },
+  {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "Phone menu closes after picking a page"
+  },
+  {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "An error inside a running answer no longer shows \"No connection to the server\""
+  },
+  {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "A dialog that holds a table is wider"
+  },
+  {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "A form without inputs keeps its sidebar"
+  },
+  {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "A reference can be removed from a record again"
+  },
+  {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "Fields nobody can change have no required mark"
+  },
+  {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "A single measurement stands at its time"
+  },
+  {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "Long field labels can be read in full on a phone"
+  },
+  {
+    "version": "0.432.0",
+    "type": "improvement",
+    "title": "Custom screens can load their code when they are opened"
+  },
+  {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "The native start page shows the new state after coming back"
+  },
+  {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "The suggested date of an empty native field stays within its bounds"
+  },
+  {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "Table totals without float noise"
+  },
+  {
+    "version": "0.432.0",
+    "type": "improvement",
+    "title": "A timestamp field can name the field it must not precede"
+  },
+  {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "A form submit without an answer says how to send it again safely"
+  },
+  {
     "version": "0.431.0",
     "type": "improvement",
     "title": "\"createKumikoApp({ adaptSchema }) changes the schema for the web only\""

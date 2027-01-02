@@ -1,6 +1,6 @@
 {
   "name": "@cosmicdrift/kumiko-ai-agent",
-  "version": "0.431.0",
+  "version": "0.432.0",
   "description": "AI assistant for Kumiko apps. It works with your app's records, shows what it is going to change and, by default, waits for approval.",
   "license": "MIT",
   "author": "Marc Frost <marc@cosmicdriftgamestudio.com>",

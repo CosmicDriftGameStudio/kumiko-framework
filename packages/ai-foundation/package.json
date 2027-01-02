@@ -1,6 +1,6 @@
 {
   "name": "@cosmicdrift/kumiko-ai-foundation",
-  "version": "0.431.0",
+  "version": "0.432.0",
   "description": "Connects your Kumiko app to AI models and records what each call costs.",
   "license": "MIT",
   "author": "Marc Frost <marc@cosmicdriftgamestudio.com>",

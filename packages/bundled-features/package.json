@@ -1,6 +1,6 @@
 {
   "name": "@cosmicdrift/kumiko-bundled-features",
-  "version": "0.431.0",
+  "version": "0.432.0",
   "description": "Ready-made features for Kumiko apps: sign-in, tenants, billing, files, mail, audit log and an MCP server for AI clients such as Claude.",
   "license": "MIT",
   "author": "Marc Frost <marc@cosmicdriftgamestudio.com>",

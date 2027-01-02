@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "No user query returns the password hash"
+  },
+  {
+    "version": "0.432.0",
+    "type": "breaking",
+    "title": "References to a user carry only id and display name",
+    "detail": "`_refs` for a reference to `user` holds `id` and `displayName`, no longer the whole account (email, status, locale, global roles). A further field comes along only when the reference field names it as `labelField`. Other entities are unchanged; any entity can narrow its references with `fieldsShownInRefs`.",
+    "migration": "An app whose own code reads another field of a referenced user from `_refs`, for example `row._refs.assigneeId.email`, names that field as `labelField` on the reference field or loads the user through a query with its own access rule. Generated lists and forms change nothing.",
+    "affects": ["_refs"]
+  },
+  {
     "version": "0.425.0",
     "type": "breaking",
     "title": "User email lookups and writes are case-insensitive",

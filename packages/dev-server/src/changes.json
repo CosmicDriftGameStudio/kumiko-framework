@@ -1,5 +1,41 @@
 [
   {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "The list of a feature made with `kumiko add feature` opens"
+  },
+  {
+    "version": "0.432.0",
+    "type": "improvement",
+    "title": "Managed workflows pin the infra reusables 3.8.0",
+    "migration": "After the bump run `kumiko sync-managed --write` and commit the result. Raise BUN_VERSION in the deploy Dockerfile and `bun-types` with it, so CI and image run the same Bun."
+  },
+  {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "Apps with MCP sign-in start with bun dev"
+  },
+  {
+    "version": "0.432.0",
+    "type": "improvement",
+    "title": "A new app has a user menu with sign-out in the header"
+  },
+  {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "Style changes are picked up when the dev server runs without a terminal"
+  },
+  {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "kumiko-dev refuses a flag in place of the server file"
+  },
+  {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "A new app registers the client plugins its screens need"
+  },
+  {
     "version": "0.431.0",
     "type": "fix",
     "title": "A new app carries an upgrade marker from the start"

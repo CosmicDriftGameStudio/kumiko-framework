@@ -1,5 +1,48 @@
 # @cosmicdrift/kumiko-gaming-payment
 
+## 0.432.0
+
+### Patch Changes
+
+- 5052b08: One credit message per purchase, and no false alarm when a consumable was confirmed in parallel.
+  
+  <!-- kumiko-changes
+  feature: gaming-payment
+  type: fix
+  title: One credit message per purchase, no false confirmation errors
+  detail: `onUnattendedPurchase` reports `credited` once per account and purchase token. A consume that Google rejects because a parallel redeem already consumed the purchase counts as settled and logs no error.
+  -->
+- fe1012e: A purchase the store does not confirm, and a confirmation Google Play does not take, are logged at error level.
+  
+  <!-- kumiko-changes
+  feature: gaming-payment
+  type: fix
+  title: A purchase the store does not confirm is logged as an error
+  detail: When the App Store or Google Play rejected a receipt, the server answered "refused" and logged nothing, so an alert on error lines never saw a player who may have paid. Such a refusal is now logged at error level with platform, product and reason, never with the token. A confirmation Google Play does not take was a warning and is an error now, because Google refunds an unconfirmed purchase after three days. Refunds, cancelled payments, lapsed subscriptions, test purchases and receipts of another account stay quiet.
+  -->
+- Updated dependencies [8051594]
+- Updated dependencies [20c4c0e]
+- Updated dependencies [0799865]
+- Updated dependencies [cdb251a]
+- Updated dependencies [f618d02]
+- Updated dependencies [ead5184]
+- Updated dependencies [1afe590]
+- Updated dependencies [a0b91e6]
+- Updated dependencies [dc4aa07]
+- Updated dependencies [1dfd7b0]
+- Updated dependencies [0799865]
+- Updated dependencies [aec85ed]
+- Updated dependencies [dc4aa07]
+- Updated dependencies [1dfd7b0]
+- Updated dependencies [c29d58e]
+- Updated dependencies [dc4aa07]
+- Updated dependencies [0799865]
+- Updated dependencies [c29d58e]
+- Updated dependencies [c29d58e]
+- Updated dependencies [865cec8]
+  - @cosmicdrift/kumiko-types@0.432.0
+  - @cosmicdrift/kumiko-framework@0.432.0
+
 ## 0.431.0
 
 ### Patch Changes

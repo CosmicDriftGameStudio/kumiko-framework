@@ -2,7 +2,7 @@
 title: Migration Guide
 description: Breaking changes and migration hints for Kumiko upgrades
 status: reference
-verified: 2026-12-28
+verified: 2027-01-02
 ---
 
 # Migration Guide
@@ -14,6 +14,7 @@ Use `kumiko upgrade` to check what's new since your current version.
 
 | Version | Breaking entries |
 | --- | --- |
+| 0.432.0 | 2 |
 | 0.431.0 | 16 |
 | 0.430.0 | 55 |
 | 0.429.0 | 11 |
@@ -23,7 +24,24 @@ Use `kumiko upgrade` to check what's new since your current version.
 | 0.426.0 | 2 |
 | 0.425.1 | 0 |
 | 0.425.0 | 153 |
-| 0.424.1 | 0 |
+
+## 0.432.0
+
+### auth-email-password
+
+**A second factor that is never asked for stops the start**
+
+With auth-mfa and auth-email-password mounted by hand and no mfaStatusChecker, users could set up a second factor, but sign-in never asked for it. The app now refuses to start and names the missing option. Apps that use composeFeatures or runProdApp are wired already. The rule replaces auth-email-password/login-link-without-mfa-checker, which covered the sign-in link only.
+
+**Migration:** An app that calls createAuthEmailPasswordFeature itself next to auth-mfa passes mfaStatusChecker: mfaStatusCheckerFromFeature(mfaFeature) to it. Apps on composeFeatures with includeBundled, runProdApp or runDevApp change nothing.
+
+### user
+
+**References to a user carry only id and display name**
+
+`_refs` for a reference to `user` holds `id` and `displayName`, no longer the whole account (email, status, locale, global roles). A further field comes along only when the reference field names it as `labelField`. Other entities are unchanged; any entity can narrow its references with `fieldsShownInRefs`.
+
+**Migration:** An app whose own code reads another field of a referenced user from `_refs`, for example `row._refs.assigneeId.email`, names that field as `labelField` on the reference field or loads the user through a query with its own access rule. Generated lists and forms change nothing.
 
 ## 0.431.0
 

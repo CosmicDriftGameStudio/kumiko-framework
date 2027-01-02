@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "The API guide describes unknown_field correctly"
+  },
+  {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "The API docs name the token limit of this app and the default"
+  },
+  {
     "version": "0.431.0",
     "type": "fix",
     "title": "API docs explain query-batch and aggregate"

@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "The on-demand entry of the locale packages passes the runtime-isolation guard"
+  },
+  {
     "version": "0.415.0",
     "type": "fix",
     "title": "Informal German bundle says du throughout"

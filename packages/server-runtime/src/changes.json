@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.432.0",
+    "type": "improvement",
+    "title": "Scripts and styles reach the browser compressed"
+  },
+  {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "Search switched on later finds the older records"
+  },
+  {
     "version": "0.430.0",
     "type": "fix",
     "title": "Boot waits for Redis before serving",

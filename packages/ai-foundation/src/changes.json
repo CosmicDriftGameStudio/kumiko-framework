@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "The price table knows the current Claude models"
+  },
+  {
     "version": "0.431.0",
     "type": "fix",
     "title": "German AI calls screen says Firma"

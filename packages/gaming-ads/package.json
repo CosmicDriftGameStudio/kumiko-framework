@@ -1,6 +1,6 @@
 {
   "name": "@cosmicdrift/kumiko-gaming-ads",
-  "version": "0.431.0",
+  "version": "0.432.0",
   "description": "Rewarded video ads for games and apps — the reward is granted only after AdMob server-side verification.",
   "license": "MIT",
   "author": "Marc Frost <marc@cosmicdriftgamestudio.com>",
