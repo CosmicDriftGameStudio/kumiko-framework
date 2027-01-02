@@ -428,7 +428,10 @@ describe("NativeField required mark", () => {
 describe("a set reference", () => {
   test("can be emptied through its None row", async () => {
     const assignee = fieldOf(
-      { fields: { assignee: { type: "reference", entity: "shop:widget", labelField: "name" } } },
+      {
+        name: "task",
+        fields: { assignee: { type: "reference", entity: "shop:widget", labelField: "name" } },
+      },
       "assignee",
       { assignee: "w1" },
     );
