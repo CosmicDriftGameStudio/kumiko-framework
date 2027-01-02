@@ -157,17 +157,18 @@ describe("parse limits", () => {
   });
 
   test("truncated tags inside dropped iframes do not lower the depth count", () => {
-    const html = `${"<iframe><b </iframe>".repeat(2000)}${"<div>".repeat(1001)}x`;
+    const html = `${"<iframe><b </iframe>".repeat(2000)}${"<div>".repeat(INBOUND_HTML_MAX_NESTING_DEPTH + 1)}x`;
     expect(sanitizeInboundHtml(html)).toBeNull();
   });
 
-  test("a few iframes and 1000 levels are kept", () => {
-    const html = `${"<iframe><b </iframe>".repeat(50)}${"<div>".repeat(1000)}x`;
+  test("a few iframes and the full depth are kept", () => {
+    const html = `${"<iframe><b </iframe>".repeat(50)}${"<div>".repeat(INBOUND_HTML_MAX_NESTING_DEPTH)}x`;
     expect(sanitizeInboundHtml(html)).not.toBeNull();
   });
 
-  test("999 levels with many unmatched end tags are kept", () => {
-    const html = `${"<div>".repeat(999)}${"</p></br></x>".repeat(2000)}x`;
+  test("one level below the limit with many unmatched end tags is kept", () => {
+    // An unmatched </p> opens and closes a <p> of its own, one level down.
+    const html = `${"<div>".repeat(INBOUND_HTML_MAX_NESTING_DEPTH - 1)}${"</p></br></x>".repeat(2000)}x`;
     expect(sanitizeInboundHtml(html)).not.toBeNull();
   });
 

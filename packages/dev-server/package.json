@@ -99,7 +99,7 @@
     "bun-types": "^1.4.5"
   },
   "devDependencies": {
-    "bun-types": "^1.4.5"
+    "bun-types": "^1.5.0"
   },
   "publishConfig": {
     "registry": "https://registry.npmjs.org",

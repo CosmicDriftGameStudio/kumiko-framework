@@ -6,7 +6,11 @@ import { SCHEMA_ENV_DEFAULTS } from "../preload/schema-env-defaults-values";
 import { SERVICE_ENV_DEFAULTS } from "../preload/service-env-defaults-values";
 import { PROVIDER_ENV_KEYS, scrubProviderEnv } from "../provider-env-keys";
 
-type PreloadRun = { readonly exitCode: number; readonly stdout: string; readonly stderr: string };
+type PreloadRun = {
+  readonly exitCode: number | null;
+  readonly stdout: string;
+  readonly stderr: string;
+};
 
 const PROBE = "console.log(JSON.stringify(process.env))";
 

@@ -434,7 +434,7 @@ Lists, forms, sheets, dialogs, record pages and dark mode run natively. A hand-b
 
 ### Try what's next
 
-Every merge to `main` ships as a pre-release on the `next` channel: Help Center, the `timeline` screen type, sign-in with a mail code, mail as a second factor and passkeys. Bump all Kumiko packages together:
+Every merge to `main` ships as a pre-release on the `next` channel. Bump all Kumiko packages together:
 
 ```bash
 bun add \

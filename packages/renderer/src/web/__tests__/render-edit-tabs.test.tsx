@@ -14,7 +14,7 @@ import {
   submitForm,
   toggleUrgent,
 } from "./_render-edit-stage.tsx";
-import { act, fireEvent, type MockWriteHandler, screen, typeInto } from "./test-utils.tsx";
+import { fireEvent, type MockWriteHandler, screen, typeInto } from "./test-utils.tsx";
 
 const tab = (title: string, ...fields: EditFieldSpec[]) => ({
   id: title.toLowerCase(),
@@ -29,14 +29,9 @@ const mountTabs = (
 ) => mount({ screen: editScreen({ mode: "tabs", sections }), ...props }, { write });
 const tabOf = (id: string) => screen.queryByTestId(`render-edit-tabs-${id}`);
 
-// Radix Tabs default to activationMode "automatic": the trigger activates on focus, and a
-// synthetic click never moves focus in happy-dom.
+// Radix Tabs activate on mousedown, not on click.
 function selectTab(id: string): void {
-  const trigger = screen.getByTestId(`render-edit-tabs-${id}`);
-  act(() => {
-    trigger.focus();
-    fireEvent.focus(trigger);
-  });
+  fireEvent.mouseDown(screen.getByTestId(`render-edit-tabs-${id}`), { button: 0 });
 }
 
 describe("RenderEdit tabs mode", () => {

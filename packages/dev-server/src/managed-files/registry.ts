@@ -54,13 +54,13 @@ export function isAppAtGitRoot(appRoot: string): boolean {
 }
 
 /** Infra tag the managed workflows pin while kumiko.deploy.infraRef is unset; Renovate keeps it current via the reusables-v* rule. */
-export const CURRENT_INFRA_REF = "reusables-v3.3.1";
+export const CURRENT_INFRA_REF = "reusables-v3.8.0";
 
 // The image build writes packages with inherited secrets, so a moved tag must not reach it.
 // ponytail: Renovate does not follow this pin; bump sha and tag together, an older build workflow stays valid.
 export const INFRA_BUILD_PIN = {
-  sha: "bb1967d50cc1f019f68a61326f77ea755d81a388",
-  tag: "reusables-v3.3.0",
+  sha: "95ca939bd81dae1bd187bbbf50f503b6ef6159c1",
+  tag: "reusables-v3.8.0",
 } as const;
 
 /** Byte-compared after the marker lines are stripped. */

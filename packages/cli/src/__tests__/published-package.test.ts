@@ -139,7 +139,7 @@ afterAll(() => {
   rmSync(installRoot, { recursive: true, force: true });
 });
 
-function runKumiko(args: readonly string[], cwd: string): { code: number; out: string } {
+function runKumiko(args: readonly string[], cwd: string): { code: number | null; out: string } {
   const p = Bun.spawnSync([KUMIKO_BIN, ...args], { cwd, stdout: "pipe", stderr: "pipe" });
   return { code: p.exitCode, out: `${p.stdout.toString()}${p.stderr.toString()}` };
 }

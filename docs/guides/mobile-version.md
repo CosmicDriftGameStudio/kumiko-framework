@@ -10,7 +10,7 @@ Your Kumiko app gets a native iPhone, iPad and Android app from the server you a
 
 ```bash {8}
 # use the version your server app has in package.json
-git clone --depth 1 --branch @cosmicdrift/kumiko-framework@0.431.0 \
+git clone --depth 1 --branch @cosmicdrift/kumiko-framework@0.432.0 \
   https://github.com/CosmicDriftGameStudio/kumiko-framework
 cd kumiko-framework && bun install
 cd samples/native-shell && bun install
@@ -115,12 +115,12 @@ The shell signs in against your server, fetches the schema and builds menu and s
    - Inside the framework checkout, `metro.config.js` takes the `@cosmicdrift/*` packages from that checkout. In a copy elsewhere, change two files. Add the packages to `dependencies` in `package.json`, in the same version as your server app, then run `bun install`:
 
      ```json
-     "@cosmicdrift/kumiko-bundled-features": "0.431.0",
-     "@cosmicdrift/kumiko-locale-de": "0.431.0",
-     "@cosmicdrift/kumiko-locale-es": "0.431.0",
-     "@cosmicdrift/kumiko-locale-fr": "0.431.0",
-     "@cosmicdrift/kumiko-locale-it": "0.431.0",
-     "@cosmicdrift/kumiko-renderer": "0.431.0"
+     "@cosmicdrift/kumiko-bundled-features": "0.432.0",
+     "@cosmicdrift/kumiko-locale-de": "0.432.0",
+     "@cosmicdrift/kumiko-locale-es": "0.432.0",
+     "@cosmicdrift/kumiko-locale-fr": "0.432.0",
+     "@cosmicdrift/kumiko-locale-it": "0.432.0",
+     "@cosmicdrift/kumiko-renderer": "0.432.0"
      ```
 
      And replace the content of `metro.config.js`:
