@@ -13,8 +13,9 @@ export const ENTITY_STRUCTURE_RULES = {
   },
   notBeforeTarget: {
     id: "entity/not-before-target",
-    summary: "A timestamp notBefore names another timestamp field of the same entity or form.",
-    fix: "Point notBefore at another field of type timestamp.",
+    summary:
+      "A timestamp notBefore names another timestamp field of the same entity or form, neither of them with locatedBy.",
+    fix: "Point notBefore at another field of type timestamp, and drop it for located times.",
   },
   indexColumnsEmpty: {
     id: "entity-index/columns-empty",

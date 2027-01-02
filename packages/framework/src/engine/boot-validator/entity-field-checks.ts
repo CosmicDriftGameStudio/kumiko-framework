@@ -188,11 +188,18 @@ export function validateNotBefore(feature: FeatureDefinition): void {
   for (const [where, fields] of forms) {
     for (const [fieldName, field] of Object.entries(fields)) {
       if (field.type !== "timestamp" || field.notBefore === undefined) continue;
-      if (field.notBefore !== fieldName && fields[field.notBefore]?.type === "timestamp") continue;
+      const start = fields[field.notBefore];
+      // Wall-clock times of different places cannot be compared as instants.
+      const comparable =
+        start?.type === "timestamp" &&
+        field.locatedBy === undefined &&
+        start.locatedBy === undefined;
+      if (field.notBefore !== fieldName && comparable) continue;
       throw bootRuleError(ENTITY_STRUCTURE_RULES.notBeforeTarget, {
         message:
           `Feature "${feature.name}", ${where}: field "${fieldName}" has notBefore: ` +
-          `"${field.notBefore}", which is not another timestamp field there.`,
+          `"${field.notBefore}", which is not another timestamp field there, ` +
+          "or one of the two has locatedBy.",
       });
     }
   }

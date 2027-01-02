@@ -100,13 +100,24 @@ function addBeforeStartIssue(
   name: string,
   field: FieldDefinition,
   record: Record<string, unknown>,
+  unchangedFrom: Readonly<Record<string, unknown>> | undefined,
 ): void {
   if (field.type !== "timestamp" || field.notBefore === undefined) return;
   const value = record[name];
   const start = record[field.notBefore];
   if (typeof value !== "string" || typeof start !== "string") return;
-  // An unparsable or empty value compares false and stays with the other checks.
-  if (!(Date.parse(value) < Date.parse(start))) return;
+  // A stored pair the user left alone is not written, so it must not block the save.
+  if (
+    unchangedFrom !== undefined &&
+    isUnchangedValue(value, unchangedFrom[name]) &&
+    isUnchangedValue(start, unchangedFrom[field.notBefore])
+  ) {
+    return;
+  }
+  // The inputs have no seconds. An unparsable or empty value compares false and stays with the
+  // other checks.
+  const startMinute = Math.floor(Date.parse(start) / 60_000) * 60_000;
+  if (!(Date.parse(value) < startMinute)) return;
   ctx.addIssue({
     code: "custom",
     path: [name],
@@ -215,7 +226,7 @@ export function buildFormSchema(
           continue;
         }
         selectFieldsToCheck[spec.field] = field;
-        addBeforeStartIssue(ctx, spec.field, field, record);
+        addBeforeStartIssue(ctx, spec.field, field, record, unchangedFrom);
         // On insert the server turns an empty select into its default, so a presence
         // error would block a value the user may leave empty.
         if (verb === "create" && isSelectWithDefault(field)) continue;

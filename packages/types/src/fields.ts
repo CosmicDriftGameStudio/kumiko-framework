@@ -788,7 +788,8 @@ export type TimestampFieldDef = {
    * — prefer `createLocatedTimestampField()` instead.
    */
   readonly locatedBy?: string;
-  /** Name of another timestamp field of the same form this value must not precede. */
+  /** Name of another timestamp field of the same form this value must not precede. Not for
+   *  fields with `locatedBy`: wall-clock times of different places are not comparable. */
   readonly notBefore?: string;
   /** Permitted bounds as ISO datetime values. The picker is limited to day
    *  granularity; the Zod schema enforces the exact time bound on write. */

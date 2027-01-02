@@ -182,11 +182,19 @@ export function networkAnswering(data: unknown) {
   };
 }
 
-/** Whether the app is in front; `set("hidden")` sends it to the background. */
+/** Whether the app is in front; `set("hidden")` sends it to the background, `comeBack` returns to the screen. */
 export function switchableVisibility() {
   let state: PageVisibilityState = "visible";
   const listeners = new Set<() => void>();
+  const returns = new Set<() => void>();
   return {
+    onReturn: (reload: () => void) => {
+      returns.add(reload);
+      return () => void returns.delete(reload);
+    },
+    comeBack: () => {
+      for (const reload of [...returns]) reload();
+    },
     getSnapshot: () => state,
     subscribe: (listener: () => void) => {
       listeners.add(listener);

@@ -59,6 +59,9 @@ export type ActionFormScreenDefinition = ScreenFrame &
      *  user's intent. Every required field the layout hides with `visible: false` must hold a
      *  value, otherwise submit stays disabled (boot-checked against navigate `params`). */
     readonly submitPrefilled?: boolean;
+    /** Derived by buildAppSchema from the called `handler`: its answer is not kept long enough
+     *  to promise a safe resend after a lost one. */
+    readonly returnsSecret?: true;
     /** Write-handler QN called on submit. The form object lands 1:1 as the
      *  payload — the handler schema (Zod) keeps validating. */
     readonly handler: string;
@@ -523,6 +526,8 @@ export type SecretMintScreenDefinition = ScreenFrame & {
    *  user's intent. Every required field the layout hides with `visible: false` must hold a
    *  value, otherwise submit stays disabled (boot-checked against navigate `params`). */
   readonly submitPrefilled?: boolean;
+  /** Derived by buildAppSchema — see ActionFormScreenDefinition.returnsSecret. */
+  readonly returnsSecret?: true;
   /** Write-handler QN dispatched on submit. */
   readonly handler: string;
   readonly fields: Readonly<Record<string, FormFieldDefinition>>;

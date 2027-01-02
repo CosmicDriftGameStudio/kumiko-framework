@@ -93,16 +93,16 @@ function valueExpression(
   }
 }
 
-// Never interpolated as text: its value is a list of file ids.
-function isImagesVariable(def: TemplateVariableDef | undefined): boolean {
-  return def?.type === "images";
+// Never interpolated as text: its value is a list of file ids or stage keys.
+function isBlockOnlyVariable(def: TemplateVariableDef | undefined): boolean {
+  return def?.type === "images" || def?.type === "steps";
 }
 
 function variableExpression(element: ScanElement, state: CompileState): string {
   const name = element.getAttribute("data-variable") ?? "";
   if (!isDocumentReferenceName(name)) return "";
   const { path, def } = resolveReference(name, element, state);
-  if (isImagesVariable(def)) return "";
+  if (isBlockOnlyVariable(def)) return "";
   const isWholeBlock = state.blockRichTextSpans.has(element);
   return marker(state, valueExpression(path, def, isWholeBlock, readDocumentDateStyle(element)));
 }
@@ -153,8 +153,8 @@ function wrapVariableOnlyBlock(block: ScanElement, state: CompileState): void {
   // skip: a line with static content or several placeholders stays as it is
   if (name === null) return;
   const { path, def } = resolveReference(name, block, state);
-  // skip: images blocks are rewritten by rewriteImagesBlock
-  if (isImagesVariable(def)) return;
+  // skip: only its own block renders it
+  if (isBlockOnlyVariable(def)) return;
   const host =
     def?.type === "richText" && block.tagName === "P" ? richTextBlockHost(block, state) : block;
   surroundWithCondition(host, state, path);
@@ -178,7 +178,7 @@ function richTextBlockHost(paragraph: ScanElement, state: CompileState): ScanEle
 function placeholderHref(name: string, element: ScanElement, state: CompileState): string {
   if (!isDocumentReferenceName(name)) return "#";
   const { path, def } = resolveReference(name, element, state);
-  return isImagesVariable(def) ? "#" : marker(state, `{{link ${path}}}`);
+  return isBlockOnlyVariable(def) ? "#" : marker(state, `{{link ${path}}}`);
 }
 
 function rewriteLink(element: ScanElement, state: CompileState): void {
@@ -348,7 +348,7 @@ function rewriteImagesBlock(
 ): void {
   const name = element.getAttribute("data-images") ?? "";
   const declared =
-    isDocumentReferenceName(name) && isImagesVariable(ownVariable(state.variables, name));
+    isDocumentReferenceName(name) && ownVariable(state.variables, name)?.type === "images";
   if (!declared) {
     element.remove();
     // skip: an images block bound to anything but a declared images variable renders nothing

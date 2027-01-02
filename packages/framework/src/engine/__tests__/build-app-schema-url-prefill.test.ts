@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { RelatedListToolbarAction } from "@cosmicdrift/kumiko-types/screen";
+import * as z from "zod";
 import { defineFeature } from "../define-feature.ts";
 import type { ActionFormScreenDefinition, ScreenDefinition } from "../types/screen.ts";
 import { appSchemaOf, featureOf } from "./_schema-fixtures.ts";
@@ -205,5 +206,34 @@ describe("buildAppSchema — urlPrefillFields", () => {
     expect(prefillOf(listScreen("target", "lease", ["name"]), [])).not.toHaveProperty(
       "urlPrefillFields",
     );
+  });
+});
+
+describe("the app schema tells a screen that its handler returns a secret", () => {
+  test.each<["actionForm" | "secretMint", true | undefined]>([
+    ["actionForm", true],
+    ["actionForm", undefined],
+    ["secretMint", true],
+  ])("%s with returnsSecret %s", (type, returnsSecret) => {
+    const feature = defineFeature("leases", (r) => {
+      r.writeHandler({
+        name: "check",
+        schema: z.object({}),
+        access: { openToAll: true },
+        ...(returnsSecret && { returnsSecret }),
+        handler: async () => ({ isSuccess: true, data: {} }),
+      });
+      r.screen(
+        type === "actionForm"
+          ? actionForm("mint", ["name"])
+          : {
+              ...actionForm("mint", ["name"]),
+              type,
+              reveal: { fields: [{ field: "token", label: "Token" }] },
+            },
+      );
+    });
+    const screen = appSchemaOf([feature]).features[0]?.screens[0];
+    expect(screen && "returnsSecret" in screen).toBe(returnsSecret === true);
   });
 });

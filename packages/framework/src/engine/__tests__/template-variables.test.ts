@@ -51,6 +51,16 @@ describe("templateVariablesToZod", () => {
     expect(schema.safeParse({ ...valid, dueOn: "15.10.2026" }).success).toBe(false);
   });
 
+  test("steps accepts one stage key or a non-empty list of them", () => {
+    const steps = templateVariablesToZod({ stage: templateVariable.steps({ required: true }) });
+    for (const stage of ["resolved", ["reported", "resolved"]]) {
+      expect(steps.safeParse({ stage }).success).toBe(true);
+    }
+    for (const stage of [[], [1], 2]) {
+      expect(steps.safeParse({ stage }).success).toBe(false);
+    }
+  });
+
   test("list validates every row against the item schema", () => {
     expect(
       schema.safeParse({ ...valid, lines: [{ title: "A", price: 100 }, { title: "B" }] }).success,

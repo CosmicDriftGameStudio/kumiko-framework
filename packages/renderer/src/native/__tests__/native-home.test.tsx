@@ -155,17 +155,9 @@ function renderHome({ menuOnly, list, notice, providers }: HomeSetup = {}) {
   const header = recordedHeader();
   const server = ticketServer();
   const visibility = switchableVisibility();
-  const returns: (() => void)[] = [];
-  const onReturn = (reload: () => void) => {
-    returns.push(reload);
-    return () => {};
-  };
-  const comeBack = () => {
-    for (const reload of returns) reload();
-  };
   const homeDashboard = homeDashboardOf(menuNodes, { features: [feature] }, (label) => label);
   const page = (
-    <ScreenReturnContext value={onReturn}>
+    <ScreenReturnContext value={visibility.onReturn}>
       <PageVisibilityProvider value={visibility}>
         <GapBoardContext value={createGapBoard()}>
           <HomeNoticeContext value={notice}>
@@ -190,17 +182,7 @@ function renderHome({ menuOnly, list, notice, providers }: HomeSetup = {}) {
   });
   const plus = () => header.specs.at(-1)?.buttons?.[0];
   const search = (text: string) => header.specs.at(-1)?.search?.onChangeText(text);
-  return {
-    view,
-    page,
-    navigations,
-    specs: header.specs,
-    server,
-    visibility,
-    comeBack,
-    plus,
-    search,
-  };
+  return { view, page, navigations, specs: header.specs, server, visibility, plus, search };
 }
 
 function Notice(): ReactElement {
@@ -261,10 +243,10 @@ describe("the start page", () => {
   });
 
   test("coming back to it reloads the counters and keeps the old ones meanwhile", async () => {
-    const { server, comeBack } = renderHome({ menuOnly: true });
+    const { server, visibility } = renderHome({ menuOnly: true });
     await shows(TICKET_COUNT, "7");
     const loaded = server.batches.length;
-    act(comeBack);
+    act(visibility.comeBack);
     expect(screen.getByTestId(TICKET_COUNT).textContent).toBe("7");
     await waitFor(() => expect(server.batches.length).toBeGreaterThan(loaded));
   });

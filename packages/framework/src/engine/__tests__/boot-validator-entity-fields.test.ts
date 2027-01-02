@@ -78,6 +78,18 @@ describe("validateBoot — notBefore bounds", () => {
     ["a missing field", { endsAt }],
     ["a field of another type", { startsAt: plaintextText, endsAt }],
     ["the field itself", { startsAt: createTimestampField({ notBefore: "startsAt" }) }],
+    [
+      "a located start",
+      { tz: { type: "tz" }, startsAt: createTimestampField({ locatedBy: "tz" }), endsAt },
+    ],
+    [
+      "a located end",
+      {
+        tz: { type: "tz" },
+        startsAt,
+        endsAt: createTimestampField({ locatedBy: "tz", notBefore: "startsAt" }),
+      },
+    ],
   ])("rejects %s", (_name, fields) => {
     expect(entity(fields)).toThrow(/not another timestamp field/);
   });

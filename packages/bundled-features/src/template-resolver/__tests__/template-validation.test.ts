@@ -130,6 +130,21 @@ describe("validateTemplatePlaceholders", () => {
     ]);
   });
 
+  test("a steps variable belongs to data-steps only", () => {
+    const check = (body: string, subject = "S") =>
+      validateTemplatePlaceholders({
+        kind: "mail",
+        body,
+        meta: { subject },
+        variables: { stage: templateVariable.steps({ required: true }) },
+      });
+    expect(check('<div data-steps="stage"><span data-step="a">A</span></div>').used).toEqual([
+      "stage",
+    ]);
+    expect(check('<span data-variable="stage"></span>').unknown).toEqual(["stage"]);
+    expect(check("<p>x</p>", "{{stage}}").unknown).toEqual(["stage"]);
+  });
+
   test("prototype names are not declared variables", () => {
     expect(validate('<span data-variable="constructor"></span>').unknown).toEqual(["constructor"]);
   });

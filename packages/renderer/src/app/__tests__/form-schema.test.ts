@@ -336,4 +336,22 @@ describe("buildFormSchema — notBefore", () => {
   ])("an end %s", (_name, to, paths) => {
     expect(issuePaths(schema.safeParse({ from, to }))).toEqual(paths);
   });
+
+  test("seconds of the start do not reject the same minute", () => {
+    const value = { from: "2026-05-01T23:00:42Z", to: from };
+    expect(issuePaths(schema.safeParse(value))).toEqual([]);
+  });
+
+  test("a stored wrong pair blocks only once one of the two is edited", () => {
+    const stored = { from, to: "2026-05-01T01:00:00Z" };
+    const update = buildFormSchema(
+      entityWith(window),
+      screenWith(["from", "to"]),
+      "update",
+      stored,
+    );
+    expect(issuePaths(update.safeParse(stored))).toEqual([]);
+    const edited = { ...stored, to: "2026-05-01T02:00:00Z" };
+    expect(issuePaths(update.safeParse(edited))).toEqual([["to"]]);
+  });
 });

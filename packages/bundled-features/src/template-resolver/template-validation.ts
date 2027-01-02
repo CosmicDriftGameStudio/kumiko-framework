@@ -77,6 +77,11 @@ const variableDefSchema = z.union([
   z.object({ ...variableCommon, type: z.literal("images") }),
   z.object({
     ...variableCommon,
+    type: z.literal("steps"),
+    example: z.union([z.string(), z.array(z.string())]).optional(),
+  }),
+  z.object({
+    ...variableCommon,
     type: z.literal("list"),
     item: z.record(z.string(), scalarVariableSchema),
     example: z.array(z.record(z.string(), z.unknown())).optional(),
@@ -133,20 +138,24 @@ function listItemFields(
   return def?.type === "list" ? def.item : {};
 }
 
-// An images variable holds file ids: as text it would leak them, so only an images block
-// (and a condition on its presence) may name it.
+// File ids and stage keys must not render as text, so only their own block (and a condition on
+// their presence) may name such a variable.
+const BLOCK_ONLY_TYPES: ReadonlySet<TemplateVariableDef["type"]> = new Set(["images", "steps"]);
+
 function recordName(
   name: string,
   itemFields: Readonly<Record<string, unknown>>,
   scope: PlaceholderScope,
-  allowImages = false,
+  allowed: readonly TemplateVariableDef["type"][] = [],
 ): void {
   // Declared variables and item fields are scalars: a dotted path under one never renders a value.
   const isBuiltIn = Object.hasOwn(itemFields, name) || scope.systemPlaceholders.has(rootName(name));
   // skip: built-in names count neither as used nor as unknown
   if (isBuiltIn) return;
   const def = ownPropertyOf(scope.variables, name);
-  if (def === undefined || (def.type === "images" && !allowImages)) scope.unknown.add(name);
+  const isRefused =
+    def === undefined || (BLOCK_ONLY_TYPES.has(def.type) && !allowed.includes(def.type));
+  if (isRefused) scope.unknown.add(name);
   else if (name !== "") scope.used.add(name);
 }
 
@@ -165,7 +174,10 @@ function recordCondition(element: ScanElement, scope: PlaceholderScope): void {
     scope.variables,
     enclosingEachName(conditionScopeElement(element)),
   );
-  recordName(element.getAttribute(DOCUMENT_CONDITION_ATTRIBUTE) ?? "", itemFields, scope, true);
+  recordName(element.getAttribute(DOCUMENT_CONDITION_ATTRIBUTE) ?? "", itemFields, scope, [
+    "images",
+    "steps",
+  ]);
 }
 
 function recordReference(element: ScanElement, scope: PlaceholderScope): void {
@@ -177,7 +189,7 @@ function recordReference(element: ScanElement, scope: PlaceholderScope): void {
   } else if (tag === "div" && element.hasAttribute("data-images")) {
     recordTypedName(attribute("data-images"), "images", scope);
   } else if (tag === "div") {
-    recordName(attribute("data-steps"), itemFields, scope);
+    recordName(attribute("data-steps"), itemFields, scope, ["steps"]);
   } else if (tag === "a") {
     const href = attribute("href");
     if (isDocumentPlaceholderHref(href)) recordName(href.slice(2, -2), itemFields, scope);
