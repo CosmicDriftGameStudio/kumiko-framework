@@ -78,5 +78,14 @@ describe("errorDocs over HTTP", () => {
     expect(res.status).toBe(403);
     const body = (await res.json()) as ErrorBody; // @cast-boundary http-response
     expect(body.error.docsUrl).toBe(page);
+
+    const rejected = await stack.app.request("/api/query", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer not-a-token" },
+      body: JSON.stringify({ type: "docsdemo:query:none", payload: {} }),
+    });
+    expect(rejected.status).toBe(401);
+    const rejectedBody = (await rejected.json()) as ErrorBody; // @cast-boundary http-response
+    expect(rejectedBody.error.docsUrl).toBe(page);
   });
 });

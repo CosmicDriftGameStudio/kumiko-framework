@@ -198,8 +198,19 @@ export type MiddlewareRejectCode =
 
 function middlewareReject(c: Context, rejection: RejectArgs): Response {
   const { code, status, message, i18nKey, details } = rejection;
+  const errorDocs = requestContext.get()?.errorDocs;
+  const docsUrl = errorDocs && "page" in errorDocs ? errorDocs.page : undefined;
   return c.json(
-    { error: { code, httpStatus: status, message, i18nKey, ...(details ? { details } : {}) } },
+    {
+      error: {
+        code,
+        httpStatus: status,
+        message,
+        i18nKey,
+        ...(details ? { details } : {}),
+        ...(docsUrl !== undefined && { docsUrl }),
+      },
+    },
     status,
   );
 }

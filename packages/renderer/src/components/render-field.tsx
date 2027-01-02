@@ -275,7 +275,12 @@ export function RenderField({
     <Field
       id={id}
       label={field.label}
-      required={field.required && !field.readOnly && field.type !== "boolean" && !allFieldsRequired}
+      required={
+        field.required &&
+        (!field.readOnly || field.fillAction !== undefined) &&
+        field.type !== "boolean" &&
+        !allFieldsRequired
+      }
       {...fieldOptionalProps({
         issues: shownIssues,
         printsIssues: !listPrintsOwnIssues(field),

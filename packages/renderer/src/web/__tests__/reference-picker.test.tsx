@@ -10,7 +10,15 @@ import { showForm } from "./_action-form-stage.tsx";
 import { liveEvents } from "./_kumiko-screen-helpers.tsx";
 import { pick, picker, pickerShows } from "./_picker-stage.tsx";
 import { editScreen, entityWith, mount, save } from "./_render-edit-stage.tsx";
-import { act, click, createMockDispatcher, render, screen, waitFor } from "./test-utils.tsx";
+import {
+  act,
+  click,
+  createMockDispatcher,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "./test-utils.tsx";
 
 const LIST = "catalog:query:widget:list";
 const OPTIONS = "catalog:query:widget-options";
@@ -136,6 +144,29 @@ describe("detaching a reference", () => {
     await save();
     expect(sent.at(-1)?.payload).toMatchObject({ assignee: null });
   });
+
+  test("while searching, no row empties the field, so Enter on the first row cannot", async () => {
+    const { dispatcher } = widgetServer();
+    const { sent } = mount(
+      {
+        entity: entityWith({ assignee: widget }),
+        screen: editScreen({ sections: [{ fields: ["assignee"] }] }),
+        initial: { assignee: "widget-1" },
+        entityId: "1",
+      },
+      { dispatcher },
+    );
+    await pickerShows("assignee", "Widget 1");
+    await click(picker("assignee"));
+    expect(await screen.findByRole("option", { name: "None" })).toBeTruthy();
+    const search = document.querySelector("[cmdk-input]");
+    if (search === null) throw new Error("expected the search field");
+    fireEvent.change(search, { target: { value: "Widget 2" } });
+    await waitFor(() => expect(screen.queryByRole("option", { name: "None" })).toBeNull());
+    await click(screen.getByRole("option", { name: "Widget 2" }));
+    await save();
+    expect(sent.at(-1)?.payload).toMatchObject({ assignee: "widget-2" });
+  });
 });
 
 function NameProbe(): ReactNode {
@@ -162,14 +193,14 @@ describe("a linked record renamed by someone else", () => {
     await click(picker("assignee"));
     const optionLabels = () =>
       screen.getAllByRole("option").map((option) => option.textContent?.trim());
-    await waitFor(() => expect(optionLabels()).toEqual(["None", "Alpha", "Beta", "Gamma"]));
+    await waitFor(() => expect(optionLabels()).toEqual(["Alpha", "Beta", "Gamma", "None"]));
 
     page = page.map((row) => (row.id === "w2" ? { ...row, name: "Beta renamed" } : row)).reverse();
     act(() => live.emit("widget"));
 
     await pickerShows("assignee", "Beta renamed");
     expect(picker("assignee").getAttribute("aria-expanded")).toBe("true");
-    expect(optionLabels()).toEqual(["None", "Alpha", "Beta renamed", "Gamma"]);
+    expect(optionLabels()).toEqual(["Alpha", "Beta renamed", "Gamma", "None"]);
   });
 
   test("useReferenceLookup resolves the new name", async () => {

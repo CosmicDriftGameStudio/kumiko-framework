@@ -9,7 +9,6 @@ import {
   type EditFieldViewModel,
   EMPTY_VALUE_PLACEHOLDER,
 } from "../headless/index.ts";
-import { withEmptyOption } from "../headless/with-empty-option.ts";
 import { REFERENCE_COMBOBOX_LIMIT } from "../hooks/reference-limits.ts";
 import { useQuery } from "../hooks/use-query.ts";
 import {
@@ -110,11 +109,12 @@ export function ReferenceInput({
     );
   }
   const stringValue = field.value === undefined || field.value === null ? "" : String(field.value);
-  // A set value needs a row that takes it back; an empty field already shows the placeholder.
-  const singleOptions =
-    stringValue === ""
-      ? options
-      : withEmptyOption(options, field.emptyLabel ?? t("kumiko.field.none"), field.required);
+  // A set value needs a row that takes it back. It stands last and leaves while searching: Enter
+  // picks the first row, which must never be the one that empties the field.
+  const canClear = stringValue !== "" && field.required !== true && !state.isSearching;
+  const singleOptions = canClear
+    ? [...options, { value: "", label: field.emptyLabel ?? t("kumiko.field.none") }]
+    : options;
   return (
     <>
       <Input
