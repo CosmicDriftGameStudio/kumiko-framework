@@ -716,7 +716,7 @@ export function ActionFormBody({
         })}
         {...(labelAppendix !== undefined && { labelAppendix })}
         writeCommand={submitThrough?.handler ?? screen.handler}
-        {...(screen.returnsSecret && { answerHoldsSecret: true })}
+        answerHoldsSecret={screen.returnsSecret === true}
         payloadMode="values"
         {...(submitThrough !== undefined && {
           buildPayload: buildSubmitThroughPayload,
