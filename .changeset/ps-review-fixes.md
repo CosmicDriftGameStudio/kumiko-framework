@@ -29,3 +29,9 @@ type: fix
 title: The API guide describes unknown_field correctly
 detail: unknown_field only comes from the fields list of a list query; other unknown keys are ignored.
 -->
+<!-- kumiko-changes
+feature: renderer
+type: fix
+title: Long field labels can be read in full on a phone
+detail: Below 640 px a label above its field wraps instead of being cut off.
+-->
