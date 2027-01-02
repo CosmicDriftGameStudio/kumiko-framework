@@ -114,7 +114,7 @@ function withoutIdUnlessQuoteMarker(attribs: Record<string, string>): Record<str
 
 // htmlparser2 keeps its element stack in an array with the top at the front; opening and every
 // unmatched end tag cost time linear in the depth. Chrome flattens at 512. sanitize-html stops at 1000
-// and silently drops the rest of the mail, so this limit stays below it and rejects such a mail first.
+// and silently drops the rest of the mail, so this limit stays below it and drops the HTML body as a whole.
 export const INBOUND_HTML_MAX_NESTING_DEPTH = 999;
 
 // Every tag token starts with '<'. Counting '<' instead of characters keeps long data: URLs and prose
