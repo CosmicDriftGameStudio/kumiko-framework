@@ -220,7 +220,7 @@ export type CreateKumikoServerOptions = {
    *  `ServerOptions.trustedProxyHops`. Dev usually runs unproxied, so this
    *  is normally left unset (default 0). */
   readonly trustedProxyHops?: number;
-  /** Links the app's own error reasons to its own docs (`docsUrl` in error responses); framework reasons keep the framework docs link. */
+  /** Links the app's own error reasons to its own docs (`docsUrl` in error responses); framework reasons keep the framework docs link. `{ page }` links every error to that page. */
   readonly errorDocs?: ErrorDocsConfig;
   /** Hook for app-wired co-running components that need the system-write
    *  dispatcher — runs after buildServer, before onAfterSetup (seeds), with

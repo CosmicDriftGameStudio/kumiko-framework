@@ -68,7 +68,7 @@ Ein gescheiterter Aufruf antwortet mit Status 4xx oder 5xx. Bei 5xx liegt der Fe
 
 | Code | HTTP-Status | Bedeutung |
 | --- | --- | --- |
-| `validation_error` | 400 | Die Daten in `payload` passen nicht zu den Feldern des Aufrufs. `details` nennt die Felder. `unknown_field` heißt dort: Das Feld gibt es nicht. |
+| `validation_error` | 400 | Die Daten in `payload` passen nicht zu den Feldern des Aufrufs. `details` nennt die Felder. `unknown_field` kommt nur, wenn die Liste `fields` einer Listenabfrage ein Feld nennt, das sie nicht liefern kann. Sonst wird ein unbekannter Schlüssel in `payload` ohne Fehler ignoriert, auch beim Schreiben: Prüfe die Schreibweise. |
 | `invalid_token` | 401 | Der Token ist unbekannt, widerrufen oder abgelaufen. |
 | `missing_token` | 401 | Der Header `Authorization` fehlt. |
 | `access_denied` | 403 | Dem Token fehlt das Recht für diesen Aufruf, oder es gibt den Aufruf nur in der App. Welches Recht nötig ist, steht bei jedem Aufruf in der Zeile „Recht“. |

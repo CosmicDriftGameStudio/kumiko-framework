@@ -68,7 +68,7 @@ A failed call answers with status 4xx or 5xx. With a 5xx the fault is on our sid
 
 | Code | HTTP status | Meaning |
 | --- | --- | --- |
-| `validation_error` | 400 | The payload does not match the call's fields. `details` names the fields. `unknown_field` there means that the field does not exist. |
+| `validation_error` | 400 | The payload does not match the call's fields. `details` names the fields. `unknown_field` only appears when the `fields` list of a list query names a field it cannot return. Otherwise an unknown key in `payload` is ignored without an error, in write calls too, so check the spelling. |
 | `invalid_token` | 401 | The token is unknown, revoked or expired. |
 | `missing_token` | 401 | The `Authorization` header is missing. |
 | `access_denied` | 403 | The token lacks the right for this call, or the call only exists in the app. Each call names it in its line “Right”. |

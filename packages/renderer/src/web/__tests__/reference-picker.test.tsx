@@ -8,8 +8,8 @@ import { useReferenceLookup } from "../../hooks/use-reference-lookup.ts";
 import { DispatcherProvider } from "../../index.ts";
 import { showForm } from "./_action-form-stage.tsx";
 import { liveEvents } from "./_kumiko-screen-helpers.tsx";
-import { picker, pickerShows } from "./_picker-stage.tsx";
-import { editScreen, entityWith, mount } from "./_render-edit-stage.tsx";
+import { pick, picker, pickerShows } from "./_picker-stage.tsx";
+import { editScreen, entityWith, mount, save } from "./_render-edit-stage.tsx";
 import { act, click, createMockDispatcher, render, screen, waitFor } from "./test-utils.tsx";
 
 const LIST = "catalog:query:widget:list";
@@ -117,6 +117,27 @@ describe("reference label of a stored record", () => {
   });
 });
 
+describe("detaching a reference", () => {
+  test("the emptyLabel row clears the field and saves null", async () => {
+    const { dispatcher } = widgetServer();
+    const { sent } = mount(
+      {
+        entity: entityWith({ assignee: widget }),
+        screen: editScreen({
+          sections: [{ fields: [{ field: "assignee", emptyLabel: "Nobody" }] }],
+        }),
+        initial: { assignee: "widget-1" },
+        entityId: "1",
+      },
+      { dispatcher },
+    );
+    await pickerShows("assignee", "Widget 1");
+    await pick("assignee", "Nobody");
+    await save();
+    expect(sent.at(-1)?.payload).toMatchObject({ assignee: null });
+  });
+});
+
 function NameProbe(): ReactNode {
   const { map } = useReferenceLookup("crm", "contact", "name", ["c1"]);
   return <span data-testid="name">{map.get("c1")}</span>;
@@ -141,14 +162,14 @@ describe("a linked record renamed by someone else", () => {
     await click(picker("assignee"));
     const optionLabels = () =>
       screen.getAllByRole("option").map((option) => option.textContent?.trim());
-    await waitFor(() => expect(optionLabels()).toEqual(["Alpha", "Beta", "Gamma"]));
+    await waitFor(() => expect(optionLabels()).toEqual(["None", "Alpha", "Beta", "Gamma"]));
 
     page = page.map((row) => (row.id === "w2" ? { ...row, name: "Beta renamed" } : row)).reverse();
     act(() => live.emit("widget"));
 
     await pickerShows("assignee", "Beta renamed");
     expect(picker("assignee").getAttribute("aria-expanded")).toBe("true");
-    expect(optionLabels()).toEqual(["Alpha", "Beta renamed", "Gamma"]);
+    expect(optionLabels()).toEqual(["None", "Alpha", "Beta renamed", "Gamma"]);
   });
 
   test("useReferenceLookup resolves the new name", async () => {

@@ -18,8 +18,8 @@ export type StepsCompileHooks = {
 
 // Inline-styled table in every output (mail, PDF, preview): mail clients ignore
 // document CSS, and one rendering keeps the three outputs identical. The labels
-// stay static text; only the reached/current switch is a Handlebars block, and
-// its arguments are a validated path and validated keys.
+// stay static text; only the shown/reached/current switches are Handlebars blocks, and
+// their arguments are a validated path and validated keys.
 export function rewriteStepsBlock(element: ScanElement, hooks: StepsCompileHooks): void {
   const name = element.getAttribute("data-steps") ?? "";
   const steps = readDocumentSteps(element);
@@ -32,8 +32,11 @@ export function rewriteStepsBlock(element: ScanElement, hooks: StepsCompileHooks
   const keys = steps.map((step) => step.key).join(",");
   const color =
     hooks.color !== undefined && isHexColor(hooks.color) ? hooks.color : DEFAULT_STEPS_COLOR;
+  const open = (index: number, state: "shown" | "reached" | "current"): string =>
+    hooks.expression(`{{#stepIs ${path} ${index} "${keys}" "${state}"}}`);
+  const close = (): string => hooks.expression("{{/stepIs}}");
   const when = (index: number, state: "reached" | "current", yes: string, no: string): string =>
-    `${hooks.expression(`{{#stepIs ${path} ${index} "${keys}" "${state}"}}`)}${yes}${hooks.expression("{{else}}")}${no}${hooks.expression("{{/stepIs}}")}`;
+    `${open(index, state)}${yes}${hooks.expression("{{else}}")}${no}${close()}`;
 
   const document = element.ownerDocument;
   const table = document.createElement("table");
@@ -61,7 +64,11 @@ export function rewriteStepsBlock(element: ScanElement, hooks: StepsCompileHooks
     );
     label.textContent = step.label;
     cell.append(bar, label);
-    row.append(cell);
+    row.append(
+      document.createTextNode(open(index, "shown")),
+      cell,
+      document.createTextNode(close()),
+    );
   });
   table.append(row);
   element.replaceWith(table);

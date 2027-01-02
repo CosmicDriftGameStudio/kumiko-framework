@@ -64,7 +64,7 @@ Status: 200
 
 | Code | HTTP status | Meaning |
 | --- | --- | --- |
-| `validation_error` | 400 | The payload does not match the call's fields. `details` names the fields. `unknown_field` there means that the field does not exist. |
+| `validation_error` | 400 | The payload does not match the call's fields. `details` names the fields. `unknown_field` only appears when the `fields` list of a list query names a field it cannot return. Otherwise an unknown key in `payload` is ignored without an error, in write calls too, so check the spelling. |
 | `not_found` | 404 | The record does not exist or you cannot see it. |
 | `unprocessable` | 422 | The data is valid, but a business rule rejects the change. `details.reason` names the rule. |
 
@@ -145,7 +145,7 @@ Status: 200
 
 | Code | HTTP status | Meaning |
 | --- | --- | --- |
-| `validation_error` | 400 | The payload does not match the call's fields. `details` names the fields. `unknown_field` there means that the field does not exist. |
+| `validation_error` | 400 | The payload does not match the call's fields. `details` names the fields. `unknown_field` only appears when the `fields` list of a list query names a field it cannot return. Otherwise an unknown key in `payload` is ignored without an error, in write calls too, so check the spelling. |
 
 [Plus the errors of every call](#errors-every-call)
 
@@ -239,7 +239,7 @@ Status: 200
 
 | Code | HTTP status | Meaning |
 | --- | --- | --- |
-| `validation_error` | 400 | The payload does not match the call's fields. `details` names the fields. `unknown_field` there means that the field does not exist. |
+| `validation_error` | 400 | The payload does not match the call's fields. `details` names the fields. `unknown_field` only appears when the `fields` list of a list query names a field it cannot return. Otherwise an unknown key in `payload` is ignored without an error, in write calls too, so check the spelling. |
 | `not_found` | 404 | The record does not exist or you cannot see it. |
 | `version_conflict` | 409 | The record changed after you read it. Read it again and retry with the new `version`. |
 | `unprocessable` | 422 | The data is valid, but a business rule rejects the change. `details.reason` names the rule. |
@@ -302,7 +302,7 @@ Status: 200
 
 | Code | HTTP status | Meaning |
 | --- | --- | --- |
-| `validation_error` | 400 | The payload does not match the call's fields. `details` names the fields. `unknown_field` there means that the field does not exist. |
+| `validation_error` | 400 | The payload does not match the call's fields. `details` names the fields. `unknown_field` only appears when the `fields` list of a list query names a field it cannot return. Otherwise an unknown key in `payload` is ignored without an error, in write calls too, so check the spelling. |
 | `not_found` | 404 | The record does not exist or you cannot see it. |
 
 [Plus the errors of every call](#errors-every-call)
@@ -364,7 +364,7 @@ Status: 200
 
 | Code | HTTP status | Meaning |
 | --- | --- | --- |
-| `validation_error` | 400 | The payload does not match the call's fields. `details` names the fields. `unknown_field` there means that the field does not exist. |
+| `validation_error` | 400 | The payload does not match the call's fields. `details` names the fields. `unknown_field` only appears when the `fields` list of a list query names a field it cannot return. Otherwise an unknown key in `payload` is ignored without an error, in write calls too, so check the spelling. |
 
 [Plus the errors of every call](#errors-every-call)
 

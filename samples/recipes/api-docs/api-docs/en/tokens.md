@@ -90,7 +90,7 @@ On failure the HTTP status is 4xx or 5xx and the body contains `error`. Write ca
 | Code | HTTP status | Meaning |
 | --- | --- | --- |
 | `ambiguous_auth` | 400 | The request carried both a session cookie and a token. Send only one. |
-| `validation_error` | 400 | The payload does not match the call's fields. `details` names the fields. `unknown_field` there means that the field does not exist. |
+| `validation_error` | 400 | The payload does not match the call's fields. `details` names the fields. `unknown_field` only appears when the `fields` list of a list query names a field it cannot return. Otherwise an unknown key in `payload` is ignored without an error, in write calls too, so check the spelling. |
 | `invalid_token` | 401 | The token is unknown, revoked or expired. |
 | `missing_token` | 401 | The `Authorization` header is missing. |
 | `unauthenticated` | 401 | No valid credentials were sent. |

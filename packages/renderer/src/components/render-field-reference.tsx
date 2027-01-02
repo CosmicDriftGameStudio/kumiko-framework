@@ -9,6 +9,7 @@ import {
   type EditFieldViewModel,
   EMPTY_VALUE_PLACEHOLDER,
 } from "../headless/index.ts";
+import { withEmptyOption } from "../headless/with-empty-option.ts";
 import { REFERENCE_COMBOBOX_LIMIT } from "../hooks/reference-limits.ts";
 import { useQuery } from "../hooks/use-query.ts";
 import {
@@ -109,11 +110,17 @@ export function ReferenceInput({
     );
   }
   const stringValue = field.value === undefined || field.value === null ? "" : String(field.value);
+  // A set value needs a row that takes it back; an empty field already shows the placeholder.
+  const singleOptions =
+    stringValue === ""
+      ? options
+      : withEmptyOption(options, field.emptyLabel ?? t("kumiko.field.none"), field.required);
   return (
     <>
       <Input
         kind="combobox"
         {...baseInputProps}
+        options={singleOptions}
         value={stringValue}
         onChange={(v) => onChange(v === "" ? null : v)}
       />

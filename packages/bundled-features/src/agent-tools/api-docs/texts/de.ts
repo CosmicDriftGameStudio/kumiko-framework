@@ -139,7 +139,7 @@ export const deApiDocsTexts = {
   },
   errorMeanings: {
     validation_error:
-      "Die Daten in `payload` passen nicht zu den Feldern des Aufrufs. `details` nennt die Felder. `unknown_field` heißt dort: Das Feld gibt es nicht.",
+      "Die Daten in `payload` passen nicht zu den Feldern des Aufrufs. `details` nennt die Felder. `unknown_field` kommt nur, wenn die Liste `fields` einer Listenabfrage ein Feld nennt, das sie nicht liefern kann. Sonst wird ein unbekannter Schlüssel in `payload` ohne Fehler ignoriert, auch beim Schreiben: Prüfe die Schreibweise.",
     unauthenticated: "Es wurden keine gültigen Zugangsdaten gesendet.",
     missing_token: "Der Header `Authorization` fehlt.",
     invalid_token: "Der Token ist unbekannt, widerrufen oder abgelaufen.",

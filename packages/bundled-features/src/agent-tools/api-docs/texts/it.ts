@@ -135,7 +135,7 @@ export const itApiDocsTexts = {
   },
   errorMeanings: {
     validation_error:
-      "Il payload non corrisponde ai campi della chiamata. `details` indica i campi. `unknown_field` significa che il campo non esiste.",
+      "Il payload non corrisponde ai campi della chiamata. `details` indica i campi. `unknown_field` compare solo quando l’elenco `fields` di una query di elenco nomina un campo che non può restituire. Negli altri casi una chiave sconosciuta in `payload` viene ignorata senza errore, anche in scrittura: controlla come è scritta.",
     unauthenticated: "Non sono state inviate credenziali valide.",
     missing_token: "Manca l'header `Authorization`.",
     invalid_token: "Il token è sconosciuto, revocato o scaduto.",

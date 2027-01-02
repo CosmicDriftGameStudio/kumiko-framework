@@ -138,7 +138,7 @@ export const frApiDocsTexts = {
   },
   errorMeanings: {
     validation_error:
-      "Le payload ne correspond pas aux champs de l'appel. `details` nomme les champs. `unknown_field` signifie que le champ n'existe pas.",
+      "Le payload ne correspond pas aux champs de l'appel. `details` nomme les champs. `unknown_field` n’apparaît que si la liste `fields` d’une requête de liste nomme un champ qu’elle ne peut pas renvoyer. Sinon, une clé inconnue dans `payload` est ignorée sans erreur, y compris en écriture : vérifiez l’orthographe.",
     unauthenticated: "Aucun identifiant valide n'a été envoyé.",
     missing_token: "L'en-tête `Authorization` est absent.",
     invalid_token: "Le jeton est inconnu, révoqué ou expiré.",

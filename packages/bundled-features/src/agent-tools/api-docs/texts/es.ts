@@ -134,7 +134,7 @@ export const esApiDocsTexts = {
   },
   errorMeanings: {
     validation_error:
-      "El payload no coincide con los campos de la llamada. `details` nombra los campos. `unknown_field` significa que el campo no existe.",
+      "El payload no coincide con los campos de la llamada. `details` nombra los campos. `unknown_field` solo aparece cuando la lista `fields` de una consulta de lista nombra un campo que no puede devolver. En los demás casos, una clave desconocida en `payload` se ignora sin error, también al escribir: revisa cómo está escrita.",
     unauthenticated: "No se enviaron credenciales válidas.",
     missing_token: "Falta la cabecera `Authorization`.",
     invalid_token: "El token es desconocido, está revocado o ha caducado.",

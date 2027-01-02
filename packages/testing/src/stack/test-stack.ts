@@ -256,7 +256,7 @@ export type TestStackOptions = {
   /** Forwarded to buildServer's top-level `ServerOptions.trustedProxyHops`
    *  — see there. Default 0. */
   trustedProxyHops?: number;
-  /** Links the app's own error reasons to its own docs (`docsUrl` in error responses); framework reasons keep the framework docs link. Passed to buildServer's `ServerOptions.errorDocs`. */
+  /** Links the app's own error reasons to its own docs (`docsUrl` in error responses); framework reasons keep the framework docs link, `{ page }` links every error to that page. Passed to buildServer's `ServerOptions.errorDocs`. */
   errorDocs?: ErrorDocsConfig;
   /** Second stack on the Redis namespace of `owner`: own connection, same
    *  keyPrefix, so rate-limit buckets, locks, idempotency keys and the

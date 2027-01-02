@@ -69,4 +69,14 @@ describe("errorDocs over HTTP", () => {
     const body = await failingWrite(stack);
     expect(body.error.docsUrl).toBe(`https://docs.acme.example/errors/${APP_REASON}`);
   });
+
+  test("errorDocs page: a framework error links to the app's guide", async () => {
+    const page = "https://app.example/docs/api#errors";
+    const stack = await setupTestStack({ features: [feature], errorDocs: { page } });
+    stacks.push(stack);
+    const res = await stack.http.writeWithHeaders("docsdemo:write:fail", {}, TestUsers.user, {});
+    expect(res.status).toBe(403);
+    const body = (await res.json()) as ErrorBody; // @cast-boundary http-response
+    expect(body.error.docsUrl).toBe(page);
+  });
 });
