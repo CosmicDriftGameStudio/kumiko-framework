@@ -7,6 +7,8 @@
 
 A repeated `requestId` now gets the first result back for 15 minutes instead of 60 seconds. Handlers marked `returnsSecret` stay at 60 seconds.
 
+Existing options: returnsSecret on a screen is no option an app sets; buildAppSchema derives it from the handler, so a form can tell which retry window the server keeps.
+
 <!-- kumiko-changes
 feature: framework
 type: fix

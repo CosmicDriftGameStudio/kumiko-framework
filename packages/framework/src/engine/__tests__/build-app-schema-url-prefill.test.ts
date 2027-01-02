@@ -219,19 +219,14 @@ describe("the app schema tells a screen that its handler returns a secret", () =
       r.writeHandler({
         name: "check",
         schema: z.object({}),
-        access: { openToAll: true },
+        access: { roles: ["Admin"] },
         ...(returnsSecret && { returnsSecret }),
         handler: async () => ({ isSuccess: true, data: {} }),
       });
-      r.screen(
-        type === "actionForm"
-          ? actionForm("mint", ["name"])
-          : {
-              ...actionForm("mint", ["name"]),
-              type,
-              reveal: { fields: [{ field: "token", label: "Token" }] },
-            },
-      );
+      const { id, handler, fields, layout } = actionForm("mint", ["name"]);
+      const reveal = { fields: [{ field: "token", label: "Token" }] };
+      const base = { id, handler, fields, layout };
+      r.screen(type === "actionForm" ? { ...base, type } : { ...base, type, reveal });
     });
     const screen = appSchemaOf([feature]).features[0]?.screens[0];
     expect(screen && "returnsSecret" in screen).toBe(returnsSecret === true);
