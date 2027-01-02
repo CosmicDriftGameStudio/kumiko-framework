@@ -1,6 +1,6 @@
 {
   "name": "@cosmicdrift/kumiko-ai-provider-openai-compat",
-  "version": "0.431.0",
+  "version": "0.432.0",
   "description": "Use models from OpenAI, OpenRouter, Ollama, vLLM or llama.cpp in your Kumiko app.",
   "license": "MIT",
   "author": "Marc Frost <marc@cosmicdriftgamestudio.com>",

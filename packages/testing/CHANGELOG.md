@@ -1,5 +1,51 @@
 # @cosmicdrift/kumiko-testing
 
+## 0.432.0
+
+### Patch Changes
+
+- 51f369b: When `bun dev` stops on a missing required column, the message now shows how to migrate the dev database and keep its data.
+  
+  <!-- kumiko-changes
+  feature: testing
+  type: fix
+  title: A renamed required field no longer sends you to drop the dev database
+  detail: bun dev stops when a required column without a default is missing in its database, for example after a rename. The message used to name only dropdb. It now shows first how to keep the data (a default, or an eventMigrations step plus a migration applied to the dev database), and names dropdb as the way out when the data does not matter.
+  -->
+- dc4aa07: A dev start prints far fewer lines: unreachable nav entries share one line, and debug messages appear only when asked for.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: A dev start prints a short, English log
+  detail: Nav entries that no workspace shows are listed in one line instead of one warning each; the returned boot warnings stay the same. Without a configured logger, debug messages reach the console only with LOG_LEVEL=debug or trace. runDevApp uses the fixed instance id "dev" unless KUMIKO_INSTANCE_ID is set, so restarts no longer leave orphaned cursors behind. The remaining German messages of the dev server and the bundle build, and the comments in scaffolded features, are English. kumiko-dev passes Bun flags such as --preload and --env-file on to the server process, and after an edit that breaks the server it waits for the next save instead of exiting.
+  -->
+- Updated dependencies [8051594]
+- Updated dependencies [20c4c0e]
+- Updated dependencies [0799865]
+- Updated dependencies [cdb251a]
+- Updated dependencies [f618d02]
+- Updated dependencies [ead5184]
+- Updated dependencies [097fc11]
+- Updated dependencies [1afe590]
+- Updated dependencies [d525583]
+- Updated dependencies [a0b91e6]
+- Updated dependencies [dc4aa07]
+- Updated dependencies [1dfd7b0]
+- Updated dependencies [0799865]
+- Updated dependencies [aec85ed]
+- Updated dependencies [dc4aa07]
+- Updated dependencies [1dfd7b0]
+- Updated dependencies [c29d58e]
+- Updated dependencies [dc4aa07]
+- Updated dependencies [0799865]
+- Updated dependencies [c29d58e]
+- Updated dependencies [c29d58e]
+- Updated dependencies [865cec8]
+  - @cosmicdrift/kumiko-types@0.432.0
+  - @cosmicdrift/kumiko-framework@0.432.0
+  - @cosmicdrift/kumiko-guards@0.432.0
+
 ## 0.431.0
 
 ### Patch Changes

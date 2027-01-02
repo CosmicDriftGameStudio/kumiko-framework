@@ -1,5 +1,224 @@
 # @cosmicdrift/kumiko-dev-server
 
+## 0.432.0
+
+### Patch Changes
+
+- 51f369b: `kumiko add feature` creates a feature whose list works.
+  
+  <!-- kumiko-changes
+  feature: dev-server
+  type: fix
+  title: The list of a feature made with `kumiko add feature` opens
+  detail: The scaffold registered the entity without its handlers, so the new sidebar entry answered "Not found". It now uses r.crud, readable and writable for the role TenantAdmin.
+  -->
+- 20c4c0e: New apps start on Bun 1.5.0. The framework and its tests run on Bun 1.5.0, and its libraries are on their newest minor versions. An inbound mail whose HTML is nested deeper than 999 levels is stored without `bodyHtml`, text and original stay; the limit was 1000, where sanitize-html 2.19 now cuts a mail off without a report.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Scaffolded apps pin Bun 1.5.0
+  detail: The framework builds and tests on Bun 1.5.0. Bun 1.4.5 stays the minimum for existing apps.
+  migration: Optional. Raise BUN_VERSION in an existing deploy Dockerfile to 1.5.0 and bun-types to ^1.5.0 by hand. On Bun 1.5.0 a module mock ends with the test file that made it, and mocking a module again drops importers that are already loaded; move mocks shared by several test files into a preload.
+  -->
+  
+  <!-- kumiko-changes
+  feature: dev-server
+  type: improvement
+  title: Managed workflows pin the infra reusables 3.8.0
+  detail: The reusable workflows install and build with Bun 1.5.0.
+  migration: After the bump run `kumiko sync-managed --write` and commit the result. Raise BUN_VERSION in the deploy Dockerfile and `bun-types` with it, so CI and image run the same Bun.
+  -->
+- 51f369b: `runDevApp` takes `auth.publicOrigin`, so an app with MCP OAuth sign-in starts with `bun dev`.
+  
+  <!-- kumiko-changes
+  feature: dev-server
+  type: fix
+  title: Apps with MCP sign-in start with bun dev
+  detail: The mcp-server feature with oauth needs auth.publicOrigin, which only runProdApp accepted, so bun dev stopped with an error. runDevApp now takes the same option. Unsubscribe links in development use it too.
+  -->
+- 097fc11: Fixes found while following the guides in fresh apps.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: An empty row at the end of a list no longer blocks saving
+  detail: Tab in the last cell adds a row. Rows at the end with nothing typed in them are now dropped on save.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: Invoice-like lists fit into the form without sideways scrolling
+  detail: A screen form with a list wider than the default column widens to 896px, unless the screen sets layout.width or has a sidebar.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: A custom screen without a component says which file and key to add
+  detail: The message names clientFeatures in src/client.tsx and, for a feature of your own, components in src/features/<name>/web/index.ts, keyed by the screen id.
+  -->
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: fix
+  title: Reading a table built inside a query factory no longer fails the check
+  detail: A table built from a factory parameter in an app with r.crud or r.entity counts as an entity table. Reads pass, direct writes are findings.
+  -->
+  
+  <!-- kumiko-changes
+  feature: managed-pages
+  type: fix
+  title: A new page can be saved without a description or preview image
+  detail: The form sent null for empty fields, which the create handler rejects. managedPagesClient now also brings the labels of the document editor.
+  -->
+  
+  <!-- kumiko-changes
+  feature: dev-server
+  type: improvement
+  title: A new app has a user menu with sign-out in the header
+  detail: The generated src/client.tsx renders UserMenu next to the assistant button.
+  -->
+  
+  <!-- kumiko-changes
+  feature: dev-server
+  type: fix
+  title: Style changes are picked up when the dev server runs without a terminal
+  detail: The Tailwind watcher ended at once when stdin was closed, for example under a process manager or in CI, so changes to styles.css showed up only after a restart.
+  -->
+- aec85ed: `kumiko-dev` takes a server file as its first argument and refuses a flag there.
+  
+  <!-- kumiko-changes
+  feature: dev-server
+  type: fix
+  title: kumiko-dev refuses a flag in place of the server file
+  detail: `kumiko-dev --eval=…` used to hand the flag to bun. It now prints the usage and exits with code 2. Flags for bun still go before the script (`bun --preload ./x.ts kumiko-dev src/server.ts`), flags for the server after the file.
+  -->
+- dc4aa07: The dev server reloads the page only after a file was saved. On Linux it also reacted to changed file permissions, so a page in a fresh codespace kept reloading.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: The dev page reloads only after a save
+  detail: On Linux the file watcher also reports a changed owner or mode. For server code the dev server already ignored that; for client code every such file cost a rebuild and a page reload, in a fresh codespace for minutes. Now both need a save that was not seen before.
+  -->
+- 1dfd7b0: One open invite link per company: whoever opens it asks to join, an administrator lets them in.
+  
+  <!-- kumiko-changes
+  feature: auth-join-link
+  type: improvement
+  title: Open invite link for a whole group
+  detail: Mount `createAuthJoinLinkFeature({ hmacSecret })` next to auth-email-password with `invite` (from `@cosmicdrift/kumiko-bundled-features/auth-join-link`). Apps that mount tenant themselves also set `createTenantFeature({ joinLink: true })`. The app needs `anonymousAccess`. The public page `/join` takes a name and an email address; "let in" sends an ordinary invitation. Open requests are deleted after 30 days. The role rules of `invite` (`canAssignRole`, `additionalAssignableRoles`) apply to the link, and a server does not start with the feature but without `invite`. `join-request-admit` takes an optional `role` for this one person. The name from the request becomes the display name of the new account. Without the feature nothing changes.
+  -->
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: improvement
+  title: Invitations without a password where the code login is on
+  detail: With `"code"` in `loginMethods`, an invitation is accepted without setting a password, also next to `"password"`; a password that is sent along is still checked and stored, and one can be set later through "forgot password". The sign-in page follows the order of `loginMethods`: with `"code"` first the mailed code is the main way.
+  -->
+  
+  <!-- kumiko-changes
+  feature: tenant
+  type: improvement
+  title: Invitations can carry the invitee's name
+  detail: `invite-create` takes an optional `name`, used as the display name when accepting creates the account. Invitations get a new column (`invitee_name`, personal data, same erasure and retention as the address), so existing apps run `kumiko schema generate` and apply the migration.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: No "New" button or form field the role would be refused
+  detail: The client schema follows write handlers and `field.access`: "New" appears only for roles that may call the create handler, a field the role may not read or write is left out of forms, a readable but not writable one is read-only.
+  -->
+  
+  <!-- kumiko-changes
+  feature: tenant
+  type: improvement
+  title: Member names for roles without administrator rights
+  detail: `additionalMemberDirectoryRoles` (on the tenant feature, `composeFeatures` and the run-app options) names roles that may resolve the members of their own tenant to id and display name. Nothing else is returned and the default is unchanged; the boot refuses anonymous and unknown roles. A member without a readable name shows as "—" instead of the raw id.
+  -->
+- dc4aa07: A dev start prints far fewer lines: unreachable nav entries share one line, and debug messages appear only when asked for.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: A dev start prints a short, English log
+  detail: Nav entries that no workspace shows are listed in one line instead of one warning each; the returned boot warnings stay the same. Without a configured logger, debug messages reach the console only with LOG_LEVEL=debug or trace. runDevApp uses the fixed instance id "dev" unless KUMIKO_INSTANCE_ID is set, so restarts no longer leave orphaned cursors behind. The remaining German messages of the dev server and the bundle build, and the comments in scaffolded features, are English. kumiko-dev passes Bun flags such as --preload and --env-file on to the server process, and after an edit that breaks the server it waits for the next save instead of exiting.
+  -->
+- f618d02: A freshly scaffolded app registers the client plugin of every feature it mounts that ships screens needing one (user profile, data rights, sessions, delivery, compliance profiles, prompt store, audit). Without it `/profile` showed "not registered" errors instead of the password and e-mail forms. Existing apps add the missing plugins to `clientFeatures` in `src/client.tsx`.
+  
+  <!-- kumiko-changes
+  feature: dev-server
+  type: fix
+  title: A new app registers the client plugins its screens need
+  detail: /profile and other bundled screens showed "not registered" in a freshly scaffolded app. Existing apps add the missing plugins (e.g. userProfileClient, sessionsClient) to clientFeatures in src/client.tsx.
+  -->
+- Updated dependencies [f618d02]
+- Updated dependencies [8051594]
+- Updated dependencies [9433779]
+- Updated dependencies [20c4c0e]
+- Updated dependencies [72ad680]
+- Updated dependencies [0799865]
+- Updated dependencies [8051594]
+- Updated dependencies [c29d58e]
+- Updated dependencies [dc4aa07]
+- Updated dependencies [51f369b]
+- Updated dependencies [51f369b]
+- Updated dependencies [e8fddbf]
+- Updated dependencies [f1cb54c]
+- Updated dependencies [8e32c03]
+- Updated dependencies [c29d58e]
+- Updated dependencies [cdb251a]
+- Updated dependencies [f618d02]
+- Updated dependencies [f618d02]
+- Updated dependencies [f618d02]
+- Updated dependencies [ead5184]
+- Updated dependencies [097fc11]
+- Updated dependencies [1afe590]
+- Updated dependencies [37861ff]
+- Updated dependencies [d525583]
+- Updated dependencies [a0b91e6]
+- Updated dependencies [51f369b]
+- Updated dependencies [dc4aa07]
+- Updated dependencies [1dfd7b0]
+- Updated dependencies [0799865]
+- Updated dependencies [aec85ed]
+- Updated dependencies [f618d02]
+- Updated dependencies [8051594]
+- Updated dependencies [8051594]
+- Updated dependencies [ca7ff5a]
+- Updated dependencies [8051594]
+- Updated dependencies [395f852]
+- Updated dependencies [cdb251a]
+- Updated dependencies [dc4aa07]
+- Updated dependencies [1dfd7b0]
+- Updated dependencies [f618d02]
+- Updated dependencies [c29d58e]
+- Updated dependencies [8e32c03]
+- Updated dependencies [a171880]
+- Updated dependencies [dc4aa07]
+- Updated dependencies [0799865]
+- Updated dependencies [0799865]
+- Updated dependencies [c29d58e]
+- Updated dependencies [c29d58e]
+- Updated dependencies [cdb251a]
+- Updated dependencies [8051594]
+- Updated dependencies [c29d58e]
+- Updated dependencies [f618d02]
+- Updated dependencies [c29d58e]
+- Updated dependencies [c29d58e]
+- Updated dependencies [865cec8]
+  - @cosmicdrift/kumiko-bundled-features@0.432.0
+  - @cosmicdrift/kumiko-renderer@0.432.0
+  - @cosmicdrift/kumiko-types@0.432.0
+  - @cosmicdrift/kumiko-server-runtime@0.432.0
+  - @cosmicdrift/kumiko-framework@0.432.0
+  - @cosmicdrift/kumiko-testing@0.432.0
+  - @cosmicdrift/kumiko-guards@0.432.0
+  - @cosmicdrift/kumiko-feature-ast@0.432.0
+
 ## 0.431.0
 
 ### Patch Changes

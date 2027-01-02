@@ -1,5 +1,107 @@
 # create-kumiko-app
 
+## 0.432.0
+
+### Patch Changes
+
+- 097fc11: Fixes found while following the guides in fresh apps.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: An empty row at the end of a list no longer blocks saving
+  detail: Tab in the last cell adds a row. Rows at the end with nothing typed in them are now dropped on save.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: Invoice-like lists fit into the form without sideways scrolling
+  detail: A screen form with a list wider than the default column widens to 896px, unless the screen sets layout.width or has a sidebar.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: A custom screen without a component says which file and key to add
+  detail: The message names clientFeatures in src/client.tsx and, for a feature of your own, components in src/features/<name>/web/index.ts, keyed by the screen id.
+  -->
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: fix
+  title: Reading a table built inside a query factory no longer fails the check
+  detail: A table built from a factory parameter in an app with r.crud or r.entity counts as an entity table. Reads pass, direct writes are findings.
+  -->
+  
+  <!-- kumiko-changes
+  feature: managed-pages
+  type: fix
+  title: A new page can be saved without a description or preview image
+  detail: The form sent null for empty fields, which the create handler rejects. managedPagesClient now also brings the labels of the document editor.
+  -->
+  
+  <!-- kumiko-changes
+  feature: dev-server
+  type: improvement
+  title: A new app has a user menu with sign-out in the header
+  detail: The generated src/client.tsx renders UserMenu next to the assistant button.
+  -->
+  
+  <!-- kumiko-changes
+  feature: dev-server
+  type: fix
+  title: Style changes are picked up when the dev server runs without a terminal
+  detail: The Tailwind watcher ended at once when stdin was closed, for example under a process manager or in CI, so changes to styles.css showed up only after a restart.
+  -->
+- aec85ed: The package descriptions on npm say in plain words what each package is for.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Package descriptions on npm say what each package is for
+  detail: Twelve packages have a new `description` in their package.json. No code changes.
+  -->
+- Updated dependencies [51f369b]
+- Updated dependencies [9433779]
+- Updated dependencies [20c4c0e]
+- Updated dependencies [0799865]
+- Updated dependencies [dc4aa07]
+- Updated dependencies [51f369b]
+- Updated dependencies [51f369b]
+- Updated dependencies [ca7ff5a]
+- Updated dependencies [cdb251a]
+- Updated dependencies [f618d02]
+- Updated dependencies [ead5184]
+- Updated dependencies [097fc11]
+- Updated dependencies [1afe590]
+- Updated dependencies [aec85ed]
+- Updated dependencies [a0b91e6]
+- Updated dependencies [dc4aa07]
+- Updated dependencies [1dfd7b0]
+- Updated dependencies [0799865]
+- Updated dependencies [aec85ed]
+- Updated dependencies [395f852]
+- Updated dependencies [dc4aa07]
+- Updated dependencies [1dfd7b0]
+- Updated dependencies [c29d58e]
+- Updated dependencies [f618d02]
+- Updated dependencies [a171880]
+- Updated dependencies [dc4aa07]
+- Updated dependencies [0799865]
+- Updated dependencies [c29d58e]
+- Updated dependencies [c29d58e]
+- Updated dependencies [865cec8]
+  - @cosmicdrift/kumiko-dev-server@0.432.0
+  - @cosmicdrift/kumiko-server-runtime@0.432.0
+  - @cosmicdrift/kumiko-framework@0.432.0
+  - @cosmicdrift/kumiko-ai-foundation@0.432.0
+  - @cosmicdrift/kumiko-testing@0.432.0
+  - @cosmicdrift/kumiko-ai-provider-openai-compat@0.432.0
+  - @cosmicdrift/kumiko-ai-agent@0.432.0
+  - @cosmicdrift/kumiko-ai-provider-anthropic@0.432.0
+  - @cosmicdrift/kumiko-prompt-store@0.432.0
+
 ## 0.431.0
 
 ### Patch Changes

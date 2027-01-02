@@ -1,5 +1,318 @@
 # @cosmicdrift/kumiko-renderer
 
+## 0.432.0
+
+### Patch Changes
+
+- 8051594: Apps without workspaces keep administrative menu entries in a closed "Administration" group at the bottom of the menu.
+  
+  Tests that click one of these entries have to open the group first.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Administration entries grouped in apps without workspaces
+  detail: Audit, sessions, delivery, data-protection rules, cap and system-check entries and everything else with an `adminArea` are folded into one group once there are at least two of them. The members entry stays in the main menu (`menuGroup`). On phones the bottom bar keeps the own pages and gets one entry that opens the drawer. Apps with workspaces are unchanged.
+  -->
+- 72ad680: The web charts read better: exact amounts in tooltips, round y-axis steps, and a tooltip and reference lines on SignedBarChart.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Clearer charts, with a tooltip and reference lines on SignedBarChart
+  detail: SignedBarChart takes `referenceLines` and opens a tooltip on hover or tap; its per-segment `<title>` elements are gone. NumericLineChart draws thicker series lines and opens its tooltip on tap. StackedAreaChart shows `formatValue` instead of `formatAxisValue` amounts in its tooltip, which now lies above the marker labels, and labels its y axis in round steps. `ChartMarker` takes `solid`. With `markerLabels` and a marker legend, narrow charts list each marker once; an entry whose `legendLabel` differs from a marker's `label` stays. The today line and label are left out when the visible window does not contain today, and a range preset with today outside the data keeps its length from the first or up to the last point.
+  -->
+- c29d58e: Native date and time rows wrap when the name and the value do not fit side by side.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: A long field name no longer overlaps date and time on the phone
+  detail: When name, date, time and clear button do not fit in one row, date and time move under the name.
+  -->
+- e8fddbf: The tests of both packages also pass on Bun 1.5.0. Nothing changes for apps.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: The tests of renderer and bundled-features also pass on Bun 1.5.0
+  detail: Bun 1.5.0 ends module mocks with the test file that made them and evicts loaded importers when a module is mocked again. The react-native alias of the native tests is now a preload and the safe-area mock is registered once. Only test files changed; apps need to do nothing.
+  -->
+- f1cb54c: The info bar of an editor moves its links below the text when the bar is narrow. In the mail editor's "More settings" the text no longer breaks after every word.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: The info bar of an editor stays readable in a narrow column
+  detail: The links kept their full width and squeezed the text to one word per line, visible in the mail editor under "More settings" on a template with its own version. The links now wrap below the text.
+  -->
+- c29d58e: A row's detail page on the phone leaves out empty `hideOnNarrow` columns.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: No empty lines for secondary columns on a row's detail page
+  detail: A column with hideOnNarrow and no value gets no line on the native detail page of a list row. Other empty columns still show the placeholder.
+  -->
+- 097fc11: Fixes found while following the guides in fresh apps.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: An empty row at the end of a list no longer blocks saving
+  detail: Tab in the last cell adds a row. Rows at the end with nothing typed in them are now dropped on save.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: Invoice-like lists fit into the form without sideways scrolling
+  detail: A screen form with a list wider than the default column widens to 896px, unless the screen sets layout.width or has a sidebar.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: A custom screen without a component says which file and key to add
+  detail: The message names clientFeatures in src/client.tsx and, for a feature of your own, components in src/features/<name>/web/index.ts, keyed by the screen id.
+  -->
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: fix
+  title: Reading a table built inside a query factory no longer fails the check
+  detail: A table built from a factory parameter in an app with r.crud or r.entity counts as an entity table. Reads pass, direct writes are findings.
+  -->
+  
+  <!-- kumiko-changes
+  feature: managed-pages
+  type: fix
+  title: A new page can be saved without a description or preview image
+  detail: The form sent null for empty fields, which the create handler rejects. managedPagesClient now also brings the labels of the document editor.
+  -->
+  
+  <!-- kumiko-changes
+  feature: dev-server
+  type: improvement
+  title: A new app has a user menu with sign-out in the header
+  detail: The generated src/client.tsx renders UserMenu next to the assistant button.
+  -->
+  
+  <!-- kumiko-changes
+  feature: dev-server
+  type: fix
+  title: Style changes are picked up when the dev server runs without a terminal
+  detail: The Tailwind watcher ended at once when stdin was closed, for example under a process manager or in CI, so changes to styles.css showed up only after a restart.
+  -->
+- d525583: Locale packages can load their texts on demand. A web app opts in with `localeDeOnDemandClient()` from `@cosmicdrift/kumiko-locale-de/on-demand` (likewise `es`, `fr`, `it`); `/web` is unchanged.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Locale packages can load their texts on demand
+  detail: New entry `@cosmicdrift/kumiko-locale-<x>/on-demand` with `locale<X>OnDemandClient()` for web surfaces. The texts arrive as their own chunk once the language is active, and the first render waits for that chunk. `/web` is unchanged and remains the way for React Native.
+  -->
+- 1dfd7b0: One open invite link per company: whoever opens it asks to join, an administrator lets them in.
+  
+  <!-- kumiko-changes
+  feature: auth-join-link
+  type: improvement
+  title: Open invite link for a whole group
+  detail: Mount `createAuthJoinLinkFeature({ hmacSecret })` next to auth-email-password with `invite` (from `@cosmicdrift/kumiko-bundled-features/auth-join-link`). Apps that mount tenant themselves also set `createTenantFeature({ joinLink: true })`. The app needs `anonymousAccess`. The public page `/join` takes a name and an email address; "let in" sends an ordinary invitation. Open requests are deleted after 30 days. The role rules of `invite` (`canAssignRole`, `additionalAssignableRoles`) apply to the link, and a server does not start with the feature but without `invite`. `join-request-admit` takes an optional `role` for this one person. The name from the request becomes the display name of the new account. Without the feature nothing changes.
+  -->
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: improvement
+  title: Invitations without a password where the code login is on
+  detail: With `"code"` in `loginMethods`, an invitation is accepted without setting a password, also next to `"password"`; a password that is sent along is still checked and stored, and one can be set later through "forgot password". The sign-in page follows the order of `loginMethods`: with `"code"` first the mailed code is the main way.
+  -->
+  
+  <!-- kumiko-changes
+  feature: tenant
+  type: improvement
+  title: Invitations can carry the invitee's name
+  detail: `invite-create` takes an optional `name`, used as the display name when accepting creates the account. Invitations get a new column (`invitee_name`, personal data, same erasure and retention as the address), so existing apps run `kumiko schema generate` and apply the migration.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: No "New" button or form field the role would be refused
+  detail: The client schema follows write handlers and `field.access`: "New" appears only for roles that may call the create handler, a field the role may not read or write is left out of forms, a readable but not writable one is read-only.
+  -->
+  
+  <!-- kumiko-changes
+  feature: tenant
+  type: improvement
+  title: Member names for roles without administrator rights
+  detail: `additionalMemberDirectoryRoles` (on the tenant feature, `composeFeatures` and the run-app options) names roles that may resolve the members of their own tenant to id and display name. Nothing else is returned and the default is unchanged; the boot refuses anonymous and unknown roles. A member without a readable name shows as "—" instead of the raw id.
+  -->
+- ca7ff5a: Phone dashboard lists keep the contact when the narrow detail field has nothing to add.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: Dashboard lists keep the contact on phones
+  detail: The contact line of a phone list row uses `narrowDetailField` only when no column shows that field and the row has a value; otherwise it shows `detailField`.
+  -->
+- 8051594: On phones the menu drawer now closes when a menu entry opens a page, also when that page is already open.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: Phone menu closes after picking a page
+  detail: Menu entries, the settings link and actions that open something close the drawer; opening a group or typing in the menu search keeps it open.
+  -->
+- 395f852: A reported stream error no longer shows the app as offline, a form with a preview in its sidebar stays a page, a dialog with a table is wide enough to read it, the assistant's card writes amounts as money, and the invite link button keeps its own width.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: An error inside a running answer no longer shows "No connection to the server"
+  detail: When the server reported an error in the middle of a stream, for example an overloaded AI provider, the client counted it as a network failure and showed the offline banner over the whole app. Only a connection that really drops does that now.
+  -->
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: fix
+  title: The "Create link" button on the team page keeps its own width
+  detail: The button of the open invite link card was stretched across the whole page.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: A dialog that holds a table is wider
+  detail: A form without any input is asked in a dialog. When it showed a preview table, the dialog cut off the right columns; it now grows to 56rem as soon as it holds a table.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: A form without inputs keeps its sidebar
+  detail: Since 0.431.0 an actionForm without any visible input is asked in a dialog, which dropped the components in its slots, such as the preview of a letter that is about to be approved. A form with slots stays a page.
+  -->
+  
+  <!-- kumiko-changes
+  feature: ai-agent
+  type: fix
+  title: The assistant's card shows amounts as money
+  detail: A money field of a proposed step was listed as its raw parts, "amount: 1749000" and "currency: GBP". The card now writes "£17,490.00" in the format of the user's language.
+  -->
+- cdb251a: Fixes for reference fields, required marks, single chart values and the API guide.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: A reference can be removed from a record again
+  detail: An optional reference field with a value offers a row with its emptyLabel (or None) that empties it.
+  -->
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: Fields nobody can change have no required mark
+  detail: Read-only fields no longer show the asterisk.
+  -->
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: A single measurement stands at its time
+  detail: A time series with one value no longer draws it in the middle of the chart.
+  -->
+  <!-- kumiko-changes
+  feature: agent-tools
+  type: fix
+  title: The API guide describes unknown_field correctly
+  detail: unknown_field only comes from the fields list of a list query; other unknown keys are ignored.
+  -->
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: Long field labels can be read in full on a phone
+  detail: Below 640 px a label above its field wraps instead of being cut off.
+  -->
+- c29d58e: A repeated `requestId` now gets the first result back for 15 minutes instead of 60 seconds. Handlers marked `returnsSecret` stay at 60 seconds.
+  
+  Existing options: returnsSecret on a screen is no option an app sets; buildAppSchema derives it from the handler, so a form can tell which retry window the server keeps.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: A write can be safely repeated for 15 minutes
+  detail: IDEMPOTENCY_TTL_SECONDS is 900 instead of 60. A write handler whose answer holds a token, code, key or signed link declares returnsSecret true, then a batch containing it is cached for SECRET_RESULT_TTL_SECONDS (60). Set it on your own handlers that return such values, including handlers that pass one on from a nested dispatch. The generated API docs name the window per call. secretMint and actionForm screens of such a handler keep the plain network error text.
+  -->
+- 8e32c03: A custom screen registered with `lazyScreen` shows the loading banner until its code has arrived.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Custom screens can load their code when they are opened
+  detail: Register a custom screen as lazyScreen(() => import("./my-screen")) in clientFeatures.components and its code leaves the start bundle. The renderer shows the usual loading banner until the code has arrived; if loading it fails, the reload button of the error card reloads the page. Screens registered as plain components behave as before.
+  -->
+- c29d58e: The native start page reloads when the user comes back to it.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: The native start page shows the new state after coming back
+  detail: Every query on the start page, including app cards registered with useRegisterRefetch, reloads on return from another page or a sheet. The old content stays visible meanwhile.
+  -->
+- c29d58e: The start value of an empty native date or time field respects `min` and `max`.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: The suggested date of an empty native field stays within its bounds
+  detail: Choosing a value in an empty date or time field suggested today or the next full hour even when that was before the minimum or after the maximum of the field.
+  -->
+- 8051594: The total below an embedded table no longer shows float noise: 1.1 + 2.2 reads 3.3 instead of 3.3000000000000003.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: Table totals without float noise
+  detail: `sumEmbeddedListColumn` cuts the sum to six decimals and takes several fields, so a labelled total over more than one column is rounded as well.
+  -->
+- c29d58e: A timestamp field can name its start field with `notBefore`.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: A timestamp field can name the field it must not precede
+  detail: notBefore on a timestamp field names another timestamp field of the same entity or actionForm. The picker gets that value as its lower bound and submitting an earlier value shows an error at the field. Boot fails on a wrong name and on fields with locatedBy. An unchanged stored pair does not block a save. The server does not check it, the write handler still has to.
+  -->
+- c29d58e: A form submit that got no answer from the server shows its own message (`dispatcher.errors.submit-unanswered`) instead of the network error. Apps that override `dispatcher.errors.network` override this key too.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: A form submit without an answer says how to send it again safely
+  detail: The message was the plain network error, so nobody could tell whether the entry had arrived. It now says it may have arrived and that sending it again unchanged from the same form within 15 minutes does not save it twice.
+  -->
+- Updated dependencies [8051594]
+- Updated dependencies [20c4c0e]
+- Updated dependencies [0799865]
+- Updated dependencies [cdb251a]
+- Updated dependencies [f618d02]
+- Updated dependencies [ead5184]
+- Updated dependencies [1afe590]
+- Updated dependencies [a0b91e6]
+- Updated dependencies [dc4aa07]
+- Updated dependencies [1dfd7b0]
+- Updated dependencies [0799865]
+- Updated dependencies [aec85ed]
+- Updated dependencies [dc4aa07]
+- Updated dependencies [1dfd7b0]
+- Updated dependencies [c29d58e]
+- Updated dependencies [dc4aa07]
+- Updated dependencies [0799865]
+- Updated dependencies [c29d58e]
+- Updated dependencies [c29d58e]
+- Updated dependencies [865cec8]
+  - @cosmicdrift/kumiko-types@0.432.0
+  - @cosmicdrift/kumiko-framework@0.432.0
+
 ## 0.431.0
 
 ### Minor Changes

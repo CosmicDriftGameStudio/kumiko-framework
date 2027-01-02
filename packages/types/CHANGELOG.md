@@ -1,5 +1,79 @@
 # @cosmicdrift/kumiko-types
 
+## 0.432.0
+
+### Patch Changes
+
+- 8051594: Apps without workspaces keep administrative menu entries in a closed "Administration" group at the bottom of the menu.
+  
+  Tests that click one of these entries have to open the group first.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Administration entries grouped in apps without workspaces
+  detail: Audit, sessions, delivery, data-protection rules, cap and system-check entries and everything else with an `adminArea` are folded into one group once there are at least two of them. The members entry stays in the main menu (`menuGroup`). On phones the bottom bar keeps the own pages and gets one entry that opens the drawer. Apps with workspaces are unchanged.
+  -->
+- 1afe590: An app with the open invite link passes `kumiko check` and schema generation without mail settings; a missing `invite` option now stops the server start instead.
+  
+  <!-- kumiko-changes
+  feature: auth-join-link
+  type: fix
+  title: The invite option is checked when the server starts
+  detail: `createAuthJoinLinkFeature` needs the `invite` option of auth-email-password, which usually depends on the mail settings of the server. The check ran in `validateBoot` and so failed in schema generation and CI. It is a start check now. `r.startCheck` hands its function the mounted features, as `r.bootCheck` does.
+  -->
+- aec85ed: The package descriptions on npm say in plain words what each package is for.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Package descriptions on npm say what each package is for
+  detail: Twelve packages have a new `description` in their package.json. No code changes.
+  -->
+- 1dfd7b0: A reference gives away no more than the reader may see: no `_refs` for a reference field the role may not read, only id and name for a reference to a user.
+  
+  <!-- kumiko-changes
+  feature: user
+  type: breaking
+  title: References to a user carry only id and display name
+  detail: `_refs` for a reference to `user` holds `id` and `displayName`, no longer the whole account (email, status, locale, global roles). A further field comes along only when the reference field names it as `labelField`. Other entities are unchanged; any entity can narrow its references with `fieldsShownInRefs`.
+  affects: _refs
+  migration: An app whose own code reads another field of a referenced user from `_refs`, for example `row._refs.assigneeId.email`, names that field as `labelField` on the reference field or loads the user through a query with its own access rule. Generated lists and forms change nothing.
+  -->
+  
+  <!-- kumiko-changes
+  feature: tenant
+  type: fix
+  title: A reference field that may not be read leads nowhere
+  detail: Where `field.access.read` (role or row rule) refuses a reference field, the list and detail answer has no `_refs` entry for it, and list screens drop the column for roles that may read it on no row.
+  -->
+- c29d58e: A repeated `requestId` now gets the first result back for 15 minutes instead of 60 seconds. Handlers marked `returnsSecret` stay at 60 seconds.
+  
+  Existing options: returnsSecret on a screen is no option an app sets; buildAppSchema derives it from the handler, so a form can tell which retry window the server keeps.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: A write can be safely repeated for 15 minutes
+  detail: IDEMPOTENCY_TTL_SECONDS is 900 instead of 60. A write handler whose answer holds a token, code, key or signed link declares returnsSecret true, then a batch containing it is cached for SECRET_RESULT_TTL_SECONDS (60). Set it on your own handlers that return such values, including handlers that pass one on from a nested dispatch. The generated API docs name the window per call. secretMint and actionForm screens of such a handler keep the plain network error text.
+  -->
+- c29d58e: `templateVariable.steps()` declares the list of reached steps a `data-steps` block reads.
+  
+  <!-- kumiko-changes
+  feature: template-resolver
+  type: improvement
+  title: Notifications can pass the list of reached steps
+  detail: A steps variable takes one stage key or a non-empty list of them, the last one being the current step. Only data-steps may use it, {{name}} as text is a validation error. Text variables keep working in data-steps.
+  -->
+- c29d58e: A timestamp field can name its start field with `notBefore`.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: A timestamp field can name the field it must not precede
+  detail: notBefore on a timestamp field names another timestamp field of the same entity or actionForm. The picker gets that value as its lower bound and submitting an earlier value shows an error at the field. Boot fails on a wrong name and on fields with locatedBy. An unchanged stored pair does not block a save. The server does not check it, the write handler still has to.
+  -->
+
 ## 0.431.0
 
 ### Patch Changes

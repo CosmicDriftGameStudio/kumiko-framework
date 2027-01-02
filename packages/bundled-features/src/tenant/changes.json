@@ -1,5 +1,30 @@
 [
   {
+    "version": "0.432.0",
+    "type": "improvement",
+    "title": "Company name in the company data screen"
+  },
+  {
+    "version": "0.432.0",
+    "type": "improvement",
+    "title": "Invitations can carry the invitee's name"
+  },
+  {
+    "version": "0.432.0",
+    "type": "improvement",
+    "title": "Member names for roles without administrator rights"
+  },
+  {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "A reference field that may not be read leads nowhere"
+  },
+  {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "A SystemAdmin can remove a member from the members screen"
+  },
+  {
     "version": "0.431.0",
     "type": "breaking",
     "title": "The member list needs no client cell components; `MemberStatusCell` and `MemberRolesCell` are removed",

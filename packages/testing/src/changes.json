@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "A renamed required field no longer sends you to drop the dev database"
+  },
+  {
     "version": "0.430.0",
     "type": "improvement",
     "title": "The Playwright config no longer loads the whole app for its port",

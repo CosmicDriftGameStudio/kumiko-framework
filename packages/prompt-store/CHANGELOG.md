@@ -1,5 +1,75 @@
 # @cosmicdrift/kumiko-prompt-store
 
+## 0.432.0
+
+### Patch Changes
+
+- aec85ed: The package descriptions on npm say in plain words what each package is for.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Package descriptions on npm say what each package is for
+  detail: Twelve packages have a new `description` in their package.json. No code changes.
+  -->
+- Updated dependencies [f618d02]
+- Updated dependencies [8051594]
+- Updated dependencies [20c4c0e]
+- Updated dependencies [72ad680]
+- Updated dependencies [0799865]
+- Updated dependencies [8051594]
+- Updated dependencies [dc4aa07]
+- Updated dependencies [c29d58e]
+- Updated dependencies [dc4aa07]
+- Updated dependencies [e8fddbf]
+- Updated dependencies [f1cb54c]
+- Updated dependencies [8e32c03]
+- Updated dependencies [c29d58e]
+- Updated dependencies [cdb251a]
+- Updated dependencies [f618d02]
+- Updated dependencies [f618d02]
+- Updated dependencies [f618d02]
+- Updated dependencies [ead5184]
+- Updated dependencies [097fc11]
+- Updated dependencies [1afe590]
+- Updated dependencies [37861ff]
+- Updated dependencies [d525583]
+- Updated dependencies [a0b91e6]
+- Updated dependencies [51f369b]
+- Updated dependencies [dc4aa07]
+- Updated dependencies [1dfd7b0]
+- Updated dependencies [0799865]
+- Updated dependencies [aec85ed]
+- Updated dependencies [f618d02]
+- Updated dependencies [8051594]
+- Updated dependencies [8051594]
+- Updated dependencies [ca7ff5a]
+- Updated dependencies [8051594]
+- Updated dependencies [395f852]
+- Updated dependencies [cdb251a]
+- Updated dependencies [dc4aa07]
+- Updated dependencies [1dfd7b0]
+- Updated dependencies [f618d02]
+- Updated dependencies [c29d58e]
+- Updated dependencies [8e32c03]
+- Updated dependencies [a171880]
+- Updated dependencies [dc4aa07]
+- Updated dependencies [0799865]
+- Updated dependencies [0799865]
+- Updated dependencies [c29d58e]
+- Updated dependencies [c29d58e]
+- Updated dependencies [cdb251a]
+- Updated dependencies [8051594]
+- Updated dependencies [c29d58e]
+- Updated dependencies [f618d02]
+- Updated dependencies [c29d58e]
+- Updated dependencies [c29d58e]
+- Updated dependencies [865cec8]
+  - @cosmicdrift/kumiko-bundled-features@0.432.0
+  - @cosmicdrift/kumiko-renderer@0.432.0
+  - @cosmicdrift/kumiko-framework@0.432.0
+  - @cosmicdrift/kumiko-ai-foundation@0.432.0
+
 ## 0.431.0
 
 ### Minor Changes

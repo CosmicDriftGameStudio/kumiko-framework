@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "The assistant's card shows amounts as money"
+  },
+  {
+    "version": "0.432.0",
+    "type": "improvement",
+    "title": "Open the AI service desk sample in GitHub Codespaces"
+  },
+  {
     "version": "0.431.0",
     "type": "fix",
     "title": "\"Run without asking from now on\" appears only where it works"

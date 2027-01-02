@@ -1,5 +1,20 @@
 [
   {
+    "version": "0.432.0",
+    "type": "improvement",
+    "title": "The document editor is no longer part of your app's start bundle"
+  },
+  {
+    "version": "0.432.0",
+    "type": "improvement",
+    "title": "Steps blocks can leave out steps that never happened"
+  },
+  {
+    "version": "0.432.0",
+    "type": "improvement",
+    "title": "Notifications can pass the list of reached steps"
+  },
+  {
     "version": "0.430.0",
     "type": "fix",
     "title": "Seeding a text block again applies a changed content format"

@@ -1,6 +1,6 @@
 {
   "name": "@cosmicdrift/kumiko-prompt-store",
-  "version": "0.431.0",
+  "version": "0.432.0",
   "description": "Keeps the prompts of your Kumiko app versioned and editable without a deploy.",
   "license": "MIT",
   "author": "Marc Frost <marc@cosmicdriftgamestudio.com>",

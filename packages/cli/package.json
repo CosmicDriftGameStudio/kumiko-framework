@@ -1,6 +1,6 @@
 {
   "name": "@cosmicdrift/kumiko-cli",
-  "version": "0.431.0",
+  "version": "0.432.0",
   "description": "Command line for Kumiko apps: create an app, add features and check the app before you ship it. Start with: bunx @cosmicdrift/kumiko-cli new app my-app",
   "license": "MIT",
   "author": "Marc Frost <marc@cosmicdriftgamestudio.com>",

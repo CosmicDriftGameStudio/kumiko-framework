@@ -1,5 +1,218 @@
 # @cosmicdrift/kumiko-framework
 
+## 0.432.0
+
+### Patch Changes
+
+- 20c4c0e: New apps start on Bun 1.5.0. The framework and its tests run on Bun 1.5.0, and its libraries are on their newest minor versions. An inbound mail whose HTML is nested deeper than 999 levels is stored without `bodyHtml`, text and original stay; the limit was 1000, where sanitize-html 2.19 now cuts a mail off without a report.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Scaffolded apps pin Bun 1.5.0
+  detail: The framework builds and tests on Bun 1.5.0. Bun 1.4.5 stays the minimum for existing apps.
+  migration: Optional. Raise BUN_VERSION in an existing deploy Dockerfile to 1.5.0 and bun-types to ^1.5.0 by hand. On Bun 1.5.0 a module mock ends with the test file that made it, and mocking a module again drops importers that are already loaded; move mocks shared by several test files into a preload.
+  -->
+  
+  <!-- kumiko-changes
+  feature: dev-server
+  type: improvement
+  title: Managed workflows pin the infra reusables 3.8.0
+  detail: The reusable workflows install and build with Bun 1.5.0.
+  migration: After the bump run `kumiko sync-managed --write` and commit the result. Raise BUN_VERSION in the deploy Dockerfile and `bun-types` with it, so CI and image run the same Bun.
+  -->
+- 0799865: The start warning about a missing SearchAdapter says what users actually see.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Clearer start warning when no search adapter is wired
+  detail: The search boxes of the affected entities stay hidden; only direct API calls with `search` get a 422 (search_adapter_not_wired).
+  -->
+- cdb251a: `errorDocs: { page }` links every API error to the app's own guide.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: API errors can link to one page of the app
+  detail: Set errorDocs: { page: "https://app.example/docs/api#errors" } and the docsUrl of every error response, framework codes included, is that URL.
+  -->
+- f618d02: `hooks.preDelete` of a registrar extension (`r.extendsRegistrar(name, { hooks })`) now runs. It was registered for a phase the delete pipeline never reads, so a delete guard built as an extension silently let the row go. It runs in the delete's transaction like every other `preDelete` hook: throwing keeps the row, also on a cascading delete.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: preDelete hooks of registrar extensions now run
+  detail: A preDelete hook contributed through r.extendsRegistrar was never executed. It now runs in the delete transaction, and a throw keeps the row, also when the delete cascades from a parent.
+  -->
+- ead5184: Four examples an app developer copies now pass the full boot check.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Four examples now start in a real app
+  detail: The login methods example combined the code by mail with the mail factor, which boot refuses, and did not wire mfaStatusChecker and mfaVerifier, so a copied app would not have asked for the second factor. golden-path names its screen title, columns and default sort, relations registers the lists its reference fields read, and session-exchange limits anonymous requests per IP. Their tests run the boot check of a production start.
+  -->
+- 1afe590: An app with the open invite link passes `kumiko check` and schema generation without mail settings; a missing `invite` option now stops the server start instead.
+  
+  <!-- kumiko-changes
+  feature: auth-join-link
+  type: fix
+  title: The invite option is checked when the server starts
+  detail: `createAuthJoinLinkFeature` needs the `invite` option of auth-email-password, which usually depends on the mail settings of the server. The check ran in `validateBoot` and so failed in schema generation and CI. It is a start check now. `r.startCheck` hands its function the mounted features, as `r.bootCheck` does.
+  -->
+- a0b91e6: The sign-in page shows "Forgot password?" and the other offered sign-in ways in an app without `anonymousAccess`.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: The sign-in page learns its options without anonymousAccess
+  detail: The sign-in page asks the server which ways to sign in exist. In an app without anonymousAccess that query was refused with 401, so the "Forgot password?" link stayed hidden although the reset flow was mounted. The server now answers this one query without a session, also when the browser still sends an expired session cookie. Every other handler of such an app keeps requiring a session.
+  -->
+- dc4aa07: The dev server reloads the page only after a file was saved. On Linux it also reacted to changed file permissions, so a page in a fresh codespace kept reloading.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: The dev page reloads only after a save
+  detail: On Linux the file watcher also reports a changed owner or mode. For server code the dev server already ignored that; for client code every such file cost a rebuild and a page reload, in a fresh codespace for minutes. Now both need a save that was not seen before.
+  -->
+- 1dfd7b0: One open invite link per company: whoever opens it asks to join, an administrator lets them in.
+  
+  <!-- kumiko-changes
+  feature: auth-join-link
+  type: improvement
+  title: Open invite link for a whole group
+  detail: Mount `createAuthJoinLinkFeature({ hmacSecret })` next to auth-email-password with `invite` (from `@cosmicdrift/kumiko-bundled-features/auth-join-link`). Apps that mount tenant themselves also set `createTenantFeature({ joinLink: true })`. The app needs `anonymousAccess`. The public page `/join` takes a name and an email address; "let in" sends an ordinary invitation. Open requests are deleted after 30 days. The role rules of `invite` (`canAssignRole`, `additionalAssignableRoles`) apply to the link, and a server does not start with the feature but without `invite`. `join-request-admit` takes an optional `role` for this one person. The name from the request becomes the display name of the new account. Without the feature nothing changes.
+  -->
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: improvement
+  title: Invitations without a password where the code login is on
+  detail: With `"code"` in `loginMethods`, an invitation is accepted without setting a password, also next to `"password"`; a password that is sent along is still checked and stored, and one can be set later through "forgot password". The sign-in page follows the order of `loginMethods`: with `"code"` first the mailed code is the main way.
+  -->
+  
+  <!-- kumiko-changes
+  feature: tenant
+  type: improvement
+  title: Invitations can carry the invitee's name
+  detail: `invite-create` takes an optional `name`, used as the display name when accepting creates the account. Invitations get a new column (`invitee_name`, personal data, same erasure and retention as the address), so existing apps run `kumiko schema generate` and apply the migration.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: No "New" button or form field the role would be refused
+  detail: The client schema follows write handlers and `field.access`: "New" appears only for roles that may call the create handler, a field the role may not read or write is left out of forms, a readable but not writable one is read-only.
+  -->
+  
+  <!-- kumiko-changes
+  feature: tenant
+  type: improvement
+  title: Member names for roles without administrator rights
+  detail: `additionalMemberDirectoryRoles` (on the tenant feature, `composeFeatures` and the run-app options) names roles that may resolve the members of their own tenant to id and display name. Nothing else is returned and the default is unchanged; the boot refuses anonymous and unknown roles. A member without a readable name shows as "—" instead of the raw id.
+  -->
+- 0799865: Cron and maintenance runs that fell due while the app was down or asleep now run after the start.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: Overdue cron runs are no longer lost at start
+  detail: Re-creating a job scheduler at start dropped its overdue run unless the worker had already picked it up. A scheduler with an unchanged schedule and a waiting overdue run is now left as it is; the worker plans the next run.
+  -->
+- aec85ed: The package descriptions on npm say in plain words what each package is for.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Package descriptions on npm say what each package is for
+  detail: Twelve packages have a new `description` in their package.json. No code changes.
+  -->
+- dc4aa07: A dev start prints far fewer lines: unreachable nav entries share one line, and debug messages appear only when asked for.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: A dev start prints a short, English log
+  detail: Nav entries that no workspace shows are listed in one line instead of one warning each; the returned boot warnings stay the same. Without a configured logger, debug messages reach the console only with LOG_LEVEL=debug or trace. runDevApp uses the fixed instance id "dev" unless KUMIKO_INSTANCE_ID is set, so restarts no longer leave orphaned cursors behind. The remaining German messages of the dev server and the bundle build, and the comments in scaffolded features, are English. kumiko-dev passes Bun flags such as --preload and --env-file on to the server process, and after an edit that breaks the server it waits for the next save instead of exiting.
+  -->
+- 1dfd7b0: A reference gives away no more than the reader may see: no `_refs` for a reference field the role may not read, only id and name for a reference to a user.
+  
+  <!-- kumiko-changes
+  feature: user
+  type: breaking
+  title: References to a user carry only id and display name
+  detail: `_refs` for a reference to `user` holds `id` and `displayName`, no longer the whole account (email, status, locale, global roles). A further field comes along only when the reference field names it as `labelField`. Other entities are unchanged; any entity can narrow its references with `fieldsShownInRefs`.
+  affects: _refs
+  migration: An app whose own code reads another field of a referenced user from `_refs`, for example `row._refs.assigneeId.email`, names that field as `labelField` on the reference field or loads the user through a query with its own access rule. Generated lists and forms change nothing.
+  -->
+  
+  <!-- kumiko-changes
+  feature: tenant
+  type: fix
+  title: A reference field that may not be read leads nowhere
+  detail: Where `field.access.read` (role or row rule) refuses a reference field, the list and detail answer has no `_refs` entry for it, and list screens drop the column for roles that may read it on no row.
+  -->
+- c29d58e: A repeated `requestId` now gets the first result back for 15 minutes instead of 60 seconds. Handlers marked `returnsSecret` stay at 60 seconds.
+  
+  Existing options: returnsSecret on a screen is no option an app sets; buildAppSchema derives it from the handler, so a form can tell which retry window the server keeps.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: A write can be safely repeated for 15 minutes
+  detail: IDEMPOTENCY_TTL_SECONDS is 900 instead of 60. A write handler whose answer holds a token, code, key or signed link declares returnsSecret true, then a batch containing it is cached for SECRET_RESULT_TTL_SECONDS (60). Set it on your own handlers that return such values, including handlers that pass one on from a nested dispatch. The generated API docs name the window per call. secretMint and actionForm screens of such a handler keep the plain network error text.
+  -->
+- dc4aa07: The AI service desk sample opens in GitHub Codespaces, without a local install or a model key.
+  
+  <!-- kumiko-changes
+  feature: ai-agent
+  type: improvement
+  title: Open the AI service desk sample in GitHub Codespaces
+  detail: The README of samples/recipes/ai-agent-basic has a button that starts Postgres, Redis and the app in a codespace and opens it in the browser. The demo answers from a mock model, so no key is needed. The approval card names the ticket it is about, and the README says what to change first.
+  -->
+- 0799865: A job that only waits for a point in time no longer counts as pending work.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Standby jobs do not block draining
+  detail: A delayed job whose id starts with `STANDBY_JOB_ID_PREFIX` is left out of `countPendingJobs`, so `stack.drainJobs()` does not wait for a job that is only due later.
+  -->
+- c29d58e: `templateVariable.steps()` declares the list of reached steps a `data-steps` block reads.
+  
+  <!-- kumiko-changes
+  feature: template-resolver
+  type: improvement
+  title: Notifications can pass the list of reached steps
+  detail: A steps variable takes one stage key or a non-empty list of them, the last one being the current step. Only data-steps may use it, {{name}} as text is a validation error. Text variables keep working in data-steps.
+  -->
+- c29d58e: A timestamp field can name its start field with `notBefore`.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: A timestamp field can name the field it must not precede
+  detail: notBefore on a timestamp field names another timestamp field of the same entity or actionForm. The picker gets that value as its lower bound and submitting an earlier value shows an error at the field. Boot fails on a wrong name and on fields with locatedBy. An unchanged stored pair does not block a save. The server does not check it, the write handler still has to.
+  -->
+- 865cec8: `kumiko-upgrade --apply` no longer marks a step as not applicable when its `affects` entry is a phrase such as "apps mounting x together with y".
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: kumiko-upgrade keeps steps open that name affected apps in words
+  detail: In 0.431.0 several breaking entries describe the affected apps in words. The scan searched for that text, found it in no file and recorded the step as not applicable, among them mounting aiProviderOpenAICompatTenantDataFeature and promptStoreTenantDataFeature, the removal of the raw prompt-template-version list and detail queries (prompt-store), a color input that can no longer be marked required (renderer), sensitive fields that can no longer be mailed or auto-filled (framework) and triage/extract prompts that are set in the prompt-store only (ai-tasks). Such a step now stays open until you resolve it. Entries an earlier run already recorded are not reopened. If you ran --apply on 0.431.0, check `resolvedManual` in `.kumiko/upgrade-state.json` for `not-applicable` entries whose `reason` quotes a description in words (`no file in the app mentions "apps mounting ..."`).
+  -->
+- Updated dependencies [8051594]
+- Updated dependencies [1afe590]
+- Updated dependencies [aec85ed]
+- Updated dependencies [1dfd7b0]
+- Updated dependencies [c29d58e]
+- Updated dependencies [c29d58e]
+- Updated dependencies [c29d58e]
+  - @cosmicdrift/kumiko-types@0.432.0
+
 ## 0.431.0
 
 ### Minor Changes

@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "File rows stay when their files cannot be deleted"
+  },
+  {
     "version": "0.430.0",
     "type": "fix",
     "title": "The address of a forgotten person can no longer be decrypted from their pseudonymized tenant invitations",

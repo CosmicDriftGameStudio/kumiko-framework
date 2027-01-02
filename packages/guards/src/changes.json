@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "Reading a table built inside a query factory no longer fails the check"
+  },
+  {
     "version": "0.430.0",
     "type": "breaking",
     "title": "Complexity guard reports from 25 branches on, the hard cap of 40 stays",

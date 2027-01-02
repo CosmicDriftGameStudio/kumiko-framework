@@ -1,5 +1,69 @@
 # @cosmicdrift/kumiko-ai-foundation
 
+## 0.432.0
+
+### Patch Changes
+
+- dc4aa07: Calls to the current Claude models get a cost instead of an empty column.
+  
+  <!-- kumiko-changes
+  feature: ai-foundation
+  type: fix
+  title: The price table knows the current Claude models
+  detail: Calls to claude-opus-5-6, claude-sonnet-5-6, claude-fable-5-2, claude-opus-5, claude-opus-4-8 and claude-fable-5 were stored without a cost, so the AI calls screen showed nothing and spending looked lower than it was. claude-haiku-5-5 stays without a price, because its rate depends on the length of each prompt.
+  -->
+- aec85ed: The package descriptions on npm say in plain words what each package is for.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Package descriptions on npm say what each package is for
+  detail: Twelve packages have a new `description` in their package.json. No code changes.
+  -->
+- Updated dependencies [f618d02]
+- Updated dependencies [8051594]
+- Updated dependencies [20c4c0e]
+- Updated dependencies [0799865]
+- Updated dependencies [8051594]
+- Updated dependencies [dc4aa07]
+- Updated dependencies [e8fddbf]
+- Updated dependencies [8e32c03]
+- Updated dependencies [cdb251a]
+- Updated dependencies [f618d02]
+- Updated dependencies [f618d02]
+- Updated dependencies [f618d02]
+- Updated dependencies [ead5184]
+- Updated dependencies [097fc11]
+- Updated dependencies [1afe590]
+- Updated dependencies [37861ff]
+- Updated dependencies [a0b91e6]
+- Updated dependencies [51f369b]
+- Updated dependencies [dc4aa07]
+- Updated dependencies [1dfd7b0]
+- Updated dependencies [0799865]
+- Updated dependencies [aec85ed]
+- Updated dependencies [f618d02]
+- Updated dependencies [8051594]
+- Updated dependencies [8051594]
+- Updated dependencies [395f852]
+- Updated dependencies [cdb251a]
+- Updated dependencies [dc4aa07]
+- Updated dependencies [1dfd7b0]
+- Updated dependencies [f618d02]
+- Updated dependencies [c29d58e]
+- Updated dependencies [a171880]
+- Updated dependencies [dc4aa07]
+- Updated dependencies [0799865]
+- Updated dependencies [0799865]
+- Updated dependencies [cdb251a]
+- Updated dependencies [c29d58e]
+- Updated dependencies [f618d02]
+- Updated dependencies [c29d58e]
+- Updated dependencies [865cec8]
+  - @cosmicdrift/kumiko-bundled-features@0.432.0
+  - @cosmicdrift/kumiko-types@0.432.0
+  - @cosmicdrift/kumiko-framework@0.432.0
+
 ## 0.431.0
 
 ### Patch Changes

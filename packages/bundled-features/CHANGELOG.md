@@ -1,5 +1,437 @@
 # @cosmicdrift/kumiko-bundled-features
 
+## 0.432.0
+
+### Minor Changes
+
+- 51f369b: An app that mounts auth-mfa next to auth-email-password without mfaStatusChecker no longer starts.
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: breaking
+  title: A second factor that is never asked for stops the start
+  detail: With auth-mfa and auth-email-password mounted by hand and no mfaStatusChecker, users could set up a second factor, but sign-in never asked for it. The app now refuses to start and names the missing option. Apps that use composeFeatures or runProdApp are wired already. The rule replaces auth-email-password/login-link-without-mfa-checker, which covered the sign-in link only.
+  affects: createAuthEmailPasswordFeature
+  migration: An app that calls createAuthEmailPasswordFeature itself next to auth-mfa passes mfaStatusChecker: mfaStatusCheckerFromFeature(mfaFeature) to it. Apps on composeFeatures with includeBundled, runProdApp or runDevApp change nothing.
+  -->
+- 1dfd7b0: A reference gives away no more than the reader may see: no `_refs` for a reference field the role may not read, only id and name for a reference to a user.
+  
+  <!-- kumiko-changes
+  feature: user
+  type: breaking
+  title: References to a user carry only id and display name
+  detail: `_refs` for a reference to `user` holds `id` and `displayName`, no longer the whole account (email, status, locale, global roles). A further field comes along only when the reference field names it as `labelField`. Other entities are unchanged; any entity can narrow its references with `fieldsShownInRefs`.
+  affects: _refs
+  migration: An app whose own code reads another field of a referenced user from `_refs`, for example `row._refs.assigneeId.email`, names that field as `labelField` on the reference field or loads the user through a query with its own access rule. Generated lists and forms change nothing.
+  -->
+  
+  <!-- kumiko-changes
+  feature: tenant
+  type: fix
+  title: A reference field that may not be read leads nowhere
+  detail: Where `field.access.read` (role or row rule) refuses a reference field, the list and detail answer has no `_refs` entry for it, and list screens drop the column for roles that may read it on no row.
+  -->
+
+### Patch Changes
+
+- f618d02: When an admin requests the deletion of a member (`request-deletion-for-user`), all sessions and access tokens of that person end at once, in the same transaction. The mailed cancel link keeps working. Without that mail (no `deletionCancelUrl` and `deletionTokenSecret`, no mail delivery, or a failed send) the sessions stay open, because they are the only way to cancel; remove the person from the team to lock them out. A self request leaves the sessions alone, so the person can cancel signed in.
+  
+  <!-- kumiko-changes
+  feature: user-data-rights
+  type: fix
+  title: A deletion requested by an admin signs the member out at once
+  detail: All sessions and access tokens of the person end with the request once the mail with the cancel link went out. Without that mail they stay open.
+  -->
+- 8051594: Apps without workspaces keep administrative menu entries in a closed "Administration" group at the bottom of the menu.
+  
+  Tests that click one of these entries have to open the group first.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: Administration entries grouped in apps without workspaces
+  detail: Audit, sessions, delivery, data-protection rules, cap and system-check entries and everything else with an `adminArea` are folded into one group once there are at least two of them. The members entry stays in the main menu (`menuGroup`). On phones the bottom bar keeps the own pages and gets one entry that opens the drawer. Apps with workspaces are unchanged.
+  -->
+- 20c4c0e: New apps start on Bun 1.5.0. The framework and its tests run on Bun 1.5.0, and its libraries are on their newest minor versions. An inbound mail whose HTML is nested deeper than 999 levels is stored without `bodyHtml`, text and original stay; the limit was 1000, where sanitize-html 2.19 now cuts a mail off without a report.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Scaffolded apps pin Bun 1.5.0
+  detail: The framework builds and tests on Bun 1.5.0. Bun 1.4.5 stays the minimum for existing apps.
+  migration: Optional. Raise BUN_VERSION in an existing deploy Dockerfile to 1.5.0 and bun-types to ^1.5.0 by hand. On Bun 1.5.0 a module mock ends with the test file that made it, and mocking a module again drops importers that are already loaded; move mocks shared by several test files into a preload.
+  -->
+  
+  <!-- kumiko-changes
+  feature: dev-server
+  type: improvement
+  title: Managed workflows pin the infra reusables 3.8.0
+  detail: The reusable workflows install and build with Bun 1.5.0.
+  migration: After the bump run `kumiko sync-managed --write` and commit the result. Raise BUN_VERSION in the deploy Dockerfile and `bun-types` with it, so CI and image run the same Bun.
+  -->
+- 8051594: The company data screen has a field for the company name, and documents print it.
+  
+  <!-- kumiko-changes
+  feature: tenant
+  type: improvement
+  title: Company name in the company data screen
+  detail: First field of the contact section and first letterhead line. `{{tenantName}}` in document PDFs prints it when set and the tenant's name otherwise. `readCompanyName` from `renderer-mail-html` returns the same name for table PDFs.
+  -->
+- dc4aa07: Mail delivery loads whichever of its files is imported first.
+  
+  <!-- kumiko-changes
+  feature: delivery
+  type: fix
+  title: Mail delivery loads whichever of its files is imported first
+  detail: delivery and template-resolver imported each other through their index files. When a delivery file was loaded before the index, the start failed with "Cannot access … before initialization". The shared constants now come from a file without further imports.
+  -->
+- e8fddbf: The tests of both packages also pass on Bun 1.5.0. Nothing changes for apps.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: improvement
+  title: The tests of renderer and bundled-features also pass on Bun 1.5.0
+  detail: Bun 1.5.0 ends module mocks with the test file that made them and evicts loaded importers when a module is mocked again. The react-native alias of the native tests is now a preload and the safe-area mock is registered once. Only test files changed; apps need to do nothing.
+  -->
+- 8e32c03: Importing `template-resolver/web` no longer loads the document editor libraries at app start.
+  
+  <!-- kumiko-changes
+  feature: template-resolver
+  type: improvement
+  title: The document editor is no longer part of your app's start bundle
+  detail: Importing template-resolver/web pulled tiptap and prosemirror into the first download, although the editor itself loads on demand. They now arrive only when an editor is opened. You do not need to change anything.
+  -->
+- f618d02: Forgetting a user without a resolvable file storage no longer purges their `fileRef` rows while leaving the files behind: the rows stay and the delete hook reports `incomplete` with `missing_file_storage`. In the nightly forget cleanup the account is still set to `Deleted` and not picked up again; the rows remain as the trace of the files, and `forget-subject` removes them once the storage is configured. `forget-subject` still fails as a whole without a storage when the person has a file in a personal file field or an open upload for one.
+  
+  <!-- kumiko-changes
+  feature: user-data-rights-defaults
+  type: fix
+  title: File rows stay when their files cannot be deleted
+  detail: Without a file storage the rows are kept and reported as incomplete (missing_file_storage) instead of being purged, which orphaned the files.
+  -->
+- f618d02: `forget-subject` on a user account now does the whole Art. 17 erasure when `user-data-rights` is mounted: it runs every `EXT_USER_DATA` delete hook in all current and former tenants and removes the user's export bundles, in the same transaction and before the key is erased. Until now it only closed the account, and the forget cleanup never picked a `Deleted` account up again, so everything not encrypted under the user's key stayed.
+  
+  Across several tenants only a SystemAdmin erases: for anyone else, a user who is or was in another tenant than the caller's is refused with `target_user_in_other_tenants` before anything changes.
+  
+  To repair an account forgotten earlier, run `forget-subject` on it again. This heals the data that is found through the user id. Data that is only found through the e-mail address (e.g. invitations sent to the user) cannot be located once the key is erased.
+  
+  The response has a new `incomplete` list (`tenantId`, `entityName`, `reason`), empty when nothing was left over; `email_already_erased` marks a run on an account whose e-mail was no longer readable.
+  
+  <!-- kumiko-changes
+  feature: crypto-shredding
+  type: fix
+  title: forget-subject erases all data of a user account
+  detail: forget-subject on a user account now also runs the delete hooks of every feature and removes the export bundles; across several tenants only SystemAdmin may. Run it again on accounts you forgot earlier to remove leftovers found through the user id. The response lists incomplete items, including email_already_erased.
+  -->
+- 097fc11: Fixes found while following the guides in fresh apps.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: An empty row at the end of a list no longer blocks saving
+  detail: Tab in the last cell adds a row. Rows at the end with nothing typed in them are now dropped on save.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: Invoice-like lists fit into the form without sideways scrolling
+  detail: A screen form with a list wider than the default column widens to 896px, unless the screen sets layout.width or has a sidebar.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: A custom screen without a component says which file and key to add
+  detail: The message names clientFeatures in src/client.tsx and, for a feature of your own, components in src/features/<name>/web/index.ts, keyed by the screen id.
+  -->
+  
+  <!-- kumiko-changes
+  feature: guards
+  type: fix
+  title: Reading a table built inside a query factory no longer fails the check
+  detail: A table built from a factory parameter in an app with r.crud or r.entity counts as an entity table. Reads pass, direct writes are findings.
+  -->
+  
+  <!-- kumiko-changes
+  feature: managed-pages
+  type: fix
+  title: A new page can be saved without a description or preview image
+  detail: The form sent null for empty fields, which the create handler rejects. managedPagesClient now also brings the labels of the document editor.
+  -->
+  
+  <!-- kumiko-changes
+  feature: dev-server
+  type: improvement
+  title: A new app has a user menu with sign-out in the header
+  detail: The generated src/client.tsx renders UserMenu next to the assistant button.
+  -->
+  
+  <!-- kumiko-changes
+  feature: dev-server
+  type: fix
+  title: Style changes are picked up when the dev server runs without a terminal
+  detail: The Tailwind watcher ended at once when stdin was closed, for example under a process manager or in CI, so changes to styles.css showed up only after a restart.
+  -->
+- 1afe590: An app with the open invite link passes `kumiko check` and schema generation without mail settings; a missing `invite` option now stops the server start instead.
+  
+  <!-- kumiko-changes
+  feature: auth-join-link
+  type: fix
+  title: The invite option is checked when the server starts
+  detail: `createAuthJoinLinkFeature` needs the `invite` option of auth-email-password, which usually depends on the mail settings of the server. The check ran in `validateBoot` and so failed in schema generation and CI. It is a start check now. `r.startCheck` hands its function the mounted features, as `r.bootCheck` does.
+  -->
+- 37861ff: Sign-ins, form drafts and join requests are ordered by their time, no longer by its text.
+  
+  <!-- kumiko-changes
+  feature: sessions
+  type: fix
+  title: My devices shows the latest sign-in of a device
+  detail: Several sign-ins from one device are one row. Times were compared as text, so when two sign-ins fell within the same second an older one could be shown. The same comparison is fixed in the order of form drafts and join requests.
+  -->
+- 1dfd7b0: One open invite link per company: whoever opens it asks to join, an administrator lets them in.
+  
+  <!-- kumiko-changes
+  feature: auth-join-link
+  type: improvement
+  title: Open invite link for a whole group
+  detail: Mount `createAuthJoinLinkFeature({ hmacSecret })` next to auth-email-password with `invite` (from `@cosmicdrift/kumiko-bundled-features/auth-join-link`). Apps that mount tenant themselves also set `createTenantFeature({ joinLink: true })`. The app needs `anonymousAccess`. The public page `/join` takes a name and an email address; "let in" sends an ordinary invitation. Open requests are deleted after 30 days. The role rules of `invite` (`canAssignRole`, `additionalAssignableRoles`) apply to the link, and a server does not start with the feature but without `invite`. `join-request-admit` takes an optional `role` for this one person. The name from the request becomes the display name of the new account. Without the feature nothing changes.
+  -->
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: improvement
+  title: Invitations without a password where the code login is on
+  detail: With `"code"` in `loginMethods`, an invitation is accepted without setting a password, also next to `"password"`; a password that is sent along is still checked and stored, and one can be set later through "forgot password". The sign-in page follows the order of `loginMethods`: with `"code"` first the mailed code is the main way.
+  -->
+  
+  <!-- kumiko-changes
+  feature: tenant
+  type: improvement
+  title: Invitations can carry the invitee's name
+  detail: `invite-create` takes an optional `name`, used as the display name when accepting creates the account. Invitations get a new column (`invitee_name`, personal data, same erasure and retention as the address), so existing apps run `kumiko schema generate` and apply the migration.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: No "New" button or form field the role would be refused
+  detail: The client schema follows write handlers and `field.access`: "New" appears only for roles that may call the create handler, a field the role may not read or write is left out of forms, a readable but not writable one is read-only.
+  -->
+  
+  <!-- kumiko-changes
+  feature: tenant
+  type: improvement
+  title: Member names for roles without administrator rights
+  detail: `additionalMemberDirectoryRoles` (on the tenant feature, `composeFeatures` and the run-app options) names roles that may resolve the members of their own tenant to id and display name. Nothing else is returned and the default is unchanged; the boot refuses anonymous and unknown roles. A member without a readable name shows as "—" instead of the raw id.
+  -->
+- aec85ed: The package descriptions on npm say in plain words what each package is for.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: improvement
+  title: Package descriptions on npm say what each package is for
+  detail: Twelve packages have a new `description` in their package.json. No code changes.
+  -->
+- f618d02: The user field `passwordHash` is readable by the system role only. `user:query:user:me`, `detail` and `list` returned the hash to a SystemAdmin over HTTP; they no longer do. Writing it is unchanged.
+  
+  <!-- kumiko-changes
+  feature: user
+  type: fix
+  title: No user query returns the password hash
+  detail: me, detail and list handed the password hash to a SystemAdmin. The field is now readable by the system role only.
+  -->
+- 8051594: Table PDF footers can have up to three lines.
+  
+  <!-- kumiko-changes
+  feature: renderer-pdf
+  type: fix
+  title: Long PDF footers wrap instead of being cut off
+  detail: Line breaks in `footerText` are kept, long lines wrap, and the table area shrinks by the extra lines. Anything beyond three lines is cut with an ellipsis.
+  -->
+- 8051594: `PdfTableDocument` takes an optional `totalRow`.
+  
+  <!-- kumiko-changes
+  feature: renderer-pdf
+  type: improvement
+  title: Total row in table PDFs
+  detail: Drawn in bold below the last row with a stronger line above it, and never moved to a new page on its own. Documents without it render as before.
+  -->
+- 395f852: A reported stream error no longer shows the app as offline, a form with a preview in its sidebar stays a page, a dialog with a table is wide enough to read it, the assistant's card writes amounts as money, and the invite link button keeps its own width.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: An error inside a running answer no longer shows "No connection to the server"
+  detail: When the server reported an error in the middle of a stream, for example an overloaded AI provider, the client counted it as a network failure and showed the offline banner over the whole app. Only a connection that really drops does that now.
+  -->
+  
+  <!-- kumiko-changes
+  feature: auth-email-password
+  type: fix
+  title: The "Create link" button on the team page keeps its own width
+  detail: The button of the open invite link card was stretched across the whole page.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: A dialog that holds a table is wider
+  detail: A form without any input is asked in a dialog. When it showed a preview table, the dialog cut off the right columns; it now grows to 56rem as soon as it holds a table.
+  -->
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: A form without inputs keeps its sidebar
+  detail: Since 0.431.0 an actionForm without any visible input is asked in a dialog, which dropped the components in its slots, such as the preview of a letter that is about to be approved. A form with slots stays a page.
+  -->
+  
+  <!-- kumiko-changes
+  feature: ai-agent
+  type: fix
+  title: The assistant's card shows amounts as money
+  detail: A money field of a proposed step was listed as its raw parts, "amount: 1749000" and "currency: GBP". The card now writes "£17,490.00" in the format of the user's language.
+  -->
+- cdb251a: Fixes for reference fields, required marks, single chart values and the API guide.
+  
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: A reference can be removed from a record again
+  detail: An optional reference field with a value offers a row with its emptyLabel (or None) that empties it.
+  -->
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: Fields nobody can change have no required mark
+  detail: Read-only fields no longer show the asterisk.
+  -->
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: A single measurement stands at its time
+  detail: A time series with one value no longer draws it in the middle of the chart.
+  -->
+  <!-- kumiko-changes
+  feature: agent-tools
+  type: fix
+  title: The API guide describes unknown_field correctly
+  detail: unknown_field only comes from the fields list of a list query; other unknown keys are ignored.
+  -->
+  <!-- kumiko-changes
+  feature: renderer
+  type: fix
+  title: Long field labels can be read in full on a phone
+  detail: Below 640 px a label above its field wraps instead of being cut off.
+  -->
+- f618d02: "Remove from team" on the members screen works for a SystemAdmin: the row action now sends the tenant of the row, which the server requires from a SystemAdmin. `tenant:query:team:list` rows carry `tenantId`.
+  
+  <!-- kumiko-changes
+  feature: tenant
+  type: fix
+  title: A SystemAdmin can remove a member from the members screen
+  detail: The action failed with "tenantId required"; it now sends the tenant of the shown row.
+  -->
+- c29d58e: A repeated `requestId` now gets the first result back for 15 minutes instead of 60 seconds. Handlers marked `returnsSecret` stay at 60 seconds.
+  
+  Existing options: returnsSecret on a screen is no option an app sets; buildAppSchema derives it from the handler, so a form can tell which retry window the server keeps.
+  
+  <!-- kumiko-changes
+  feature: framework
+  type: fix
+  title: A write can be safely repeated for 15 minutes
+  detail: IDEMPOTENCY_TTL_SECONDS is 900 instead of 60. A write handler whose answer holds a token, code, key or signed link declares returnsSecret true, then a batch containing it is cached for SECRET_RESULT_TTL_SECONDS (60). Set it on your own handlers that return such values, including handlers that pass one on from a nested dispatch. The generated API docs name the window per call. secretMint and actionForm screens of such a handler keep the plain network error text.
+  -->
+- a171880: The search index is built for the rows of every tenant again, also with row level security on.
+  
+  <!-- kumiko-changes
+  feature: server-runtime
+  type: fix
+  title: Search switched on later finds the older records
+  detail: With row level security on, the reindex at start saw no tenant, indexed nothing and still recorded the work as done, so records written before search was switched on were never found. The first start after this update builds the search index once more, in the background. Set KUMIKO_SKIP_SEARCH_REINDEX=1 to turn that off.
+  -->
+  
+  <!-- kumiko-changes
+  feature: agent-tools
+  type: fix
+  title: The API docs name the token limit of this app and the default
+  detail: The sentence about the rate limit on the token page of the generated API docs, in all five languages, now says how many calls this app allows per token and what the framework default is.
+  -->
+- 0799865: The collected mail wakes a sleeping app only when mail is waiting, and token warnings no longer wake it.
+  
+  <!-- kumiko-changes
+  feature: delivery
+  type: fix
+  title: Collected mail and token warnings no longer wake a sleeping app needlessly
+  detail: The cron jobs `collected-mail` and `token-alerts` no longer wake a sleeping app. A new job `collected-mail-wake` wakes it at the next collection time while mail waits. Token warnings now look back 48 hours instead of 2, so a warning survives the sleep, and each warning is reported once; only one that is 24 to 48 hours old at the deploy can appear a second time. Mail that is already waiting when this version is deployed has no wake job and goes out the next time the app is awake.
+  -->
+- cdb251a: Steps blocks accept the list of passed step keys.
+  
+  <!-- kumiko-changes
+  feature: template-resolver
+  type: improvement
+  title: Steps blocks can leave out steps that never happened
+  detail: Pass a list of step keys (last one is current) instead of one key: earlier steps missing from the list are not shown.
+  -->
+- c29d58e: `templateVariable.steps()` declares the list of reached steps a `data-steps` block reads.
+  
+  <!-- kumiko-changes
+  feature: template-resolver
+  type: improvement
+  title: Notifications can pass the list of reached steps
+  detail: A steps variable takes one stage key or a non-empty list of them, the last one being the current step. Only data-steps may use it, {{name}} as text is a validation error. Text variables keep working in data-steps.
+  -->
+- f618d02: With `tenant-lifecycle` mounted, the app start logs one warning naming every tenant-bound entity that has no `EXT_TENANT_DATA` destroy hook, whose rows would therefore survive the destruction of their tenant.
+  
+  <!-- kumiko-changes
+  feature: tenant-lifecycle
+  type: improvement
+  title: Warning at start about rows a tenant destroy leaves behind
+  detail: The start now names every entity without a tenant destroy hook. Register a destroy hook for it, or a documented no-op if its rows may outlive the tenant.
+  -->
+- Updated dependencies [8051594]
+- Updated dependencies [20c4c0e]
+- Updated dependencies [72ad680]
+- Updated dependencies [0799865]
+- Updated dependencies [c29d58e]
+- Updated dependencies [51f369b]
+- Updated dependencies [e8fddbf]
+- Updated dependencies [f1cb54c]
+- Updated dependencies [c29d58e]
+- Updated dependencies [cdb251a]
+- Updated dependencies [f618d02]
+- Updated dependencies [ead5184]
+- Updated dependencies [097fc11]
+- Updated dependencies [1afe590]
+- Updated dependencies [d525583]
+- Updated dependencies [a0b91e6]
+- Updated dependencies [dc4aa07]
+- Updated dependencies [1dfd7b0]
+- Updated dependencies [0799865]
+- Updated dependencies [aec85ed]
+- Updated dependencies [ca7ff5a]
+- Updated dependencies [8051594]
+- Updated dependencies [395f852]
+- Updated dependencies [cdb251a]
+- Updated dependencies [dc4aa07]
+- Updated dependencies [1dfd7b0]
+- Updated dependencies [c29d58e]
+- Updated dependencies [8e32c03]
+- Updated dependencies [dc4aa07]
+- Updated dependencies [0799865]
+- Updated dependencies [c29d58e]
+- Updated dependencies [c29d58e]
+- Updated dependencies [8051594]
+- Updated dependencies [c29d58e]
+- Updated dependencies [c29d58e]
+- Updated dependencies [c29d58e]
+- Updated dependencies [865cec8]
+  - @cosmicdrift/kumiko-renderer@0.432.0
+  - @cosmicdrift/kumiko-types@0.432.0
+  - @cosmicdrift/kumiko-framework@0.432.0
+  - @cosmicdrift/kumiko-testing@0.432.0
+
 ## 0.431.0
 
 ### Minor Changes

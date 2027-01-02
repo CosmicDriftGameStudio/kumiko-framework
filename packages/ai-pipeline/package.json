@@ -1,6 +1,6 @@
 {
   "name": "@cosmicdrift/kumiko-ai-pipeline",
-  "version": "0.431.0",
+  "version": "0.432.0",
   "description": "Lets each tenant switch and tune the steps of an AI pipeline you define in code.",
   "license": "MIT",
   "author": "Marc Frost <marc@cosmicdriftgamestudio.com>",

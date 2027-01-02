@@ -1,5 +1,71 @@
 [
   {
+    "version": "0.432.0",
+    "type": "improvement",
+    "title": "Scaffolded apps pin Bun 1.5.0",
+    "migration": "Optional. Raise BUN_VERSION in an existing deploy Dockerfile to 1.5.0 and bun-types to ^1.5.0 by hand. On Bun 1.5.0 a module mock ends with the test file that made it, and mocking a module again drops importers that are already loaded; move mocks shared by several test files into a preload."
+  },
+  {
+    "version": "0.432.0",
+    "type": "improvement",
+    "title": "Clearer start warning when no search adapter is wired"
+  },
+  {
+    "version": "0.432.0",
+    "type": "improvement",
+    "title": "API errors can link to one page of the app"
+  },
+  {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "preDelete hooks of registrar extensions now run"
+  },
+  {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "Four examples now start in a real app"
+  },
+  {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "The sign-in page learns its options without anonymousAccess"
+  },
+  {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "The dev page reloads only after a save"
+  },
+  {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "Overdue cron runs are no longer lost at start"
+  },
+  {
+    "version": "0.432.0",
+    "type": "improvement",
+    "title": "Package descriptions on npm say what each package is for"
+  },
+  {
+    "version": "0.432.0",
+    "type": "improvement",
+    "title": "A dev start prints a short, English log"
+  },
+  {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "A write can be safely repeated for 15 minutes"
+  },
+  {
+    "version": "0.432.0",
+    "type": "improvement",
+    "title": "Standby jobs do not block draining"
+  },
+  {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "kumiko-upgrade keeps steps open that name affected apps in words"
+  },
+  {
     "version": "0.431.0",
     "type": "breaking",
     "title": "The AI, prompt store and OAuth server packages move to the @cosmicdrift scope",

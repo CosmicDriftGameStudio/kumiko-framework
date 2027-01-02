@@ -1,5 +1,10 @@
 [
   {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "A deletion requested by an admin signs the member out at once"
+  },
+  {
     "version": "0.431.0",
     "type": "fix",
     "title": "The export download link works on every host"

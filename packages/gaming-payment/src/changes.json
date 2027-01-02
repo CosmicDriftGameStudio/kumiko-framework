@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "One credit message per purchase, no false confirmation errors"
+  },
+  {
+    "version": "0.432.0",
+    "type": "fix",
+    "title": "A purchase the store does not confirm is logged as an error"
+  },
+  {
     "version": "0.431.0",
     "type": "fix",
     "title": "One notification per recovered purchase, early check of the Google key"
