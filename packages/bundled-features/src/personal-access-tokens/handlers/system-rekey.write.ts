@@ -27,6 +27,7 @@ import { API_TOKEN_SOURCE, PatErrors } from "../web/constants.ts";
 // belong to the tenant and MCP must still be on, as for issue.
 export const systemRekeyPatWrite = defineWriteHandler({
   name: "system-rekey",
+  returnsSecret: true,
   schema: patSystemRekeyPayloadSchema,
   access: { roles: [SYSTEM_ROLE] },
   dispatchOnly: true,

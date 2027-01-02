@@ -2089,6 +2089,7 @@ type WriteHandlerDef = {
   description?: string;
   agent?: AgentHandlerHints;
   excludedFields?: string[]; // Fields a generic create/update handler never writes (`excludeFields`).
+  returnsSecret?: true; // The answer holds something that is shown only once, so the retry cache keeps it only briefly.
   unsafeSkipTransitionGuard?: boolean;
   rateLimit?: RateLimitDeclaration;
   additionalRateLimits?: PayloadRateLimitOption[]; // Per-payload-field limits, e.g. per recipient address.
@@ -2123,6 +2124,7 @@ type WriteHandlerDefinition<TName extends string = string, TSchema extends ZodTy
   dispatchOnly?: boolean;
   runsWhenFeatureOff?: boolean;
   tenantlessAnonymous?: boolean;
+  returnsSecret?: true; // The answer holds something that is shown only once, so the retry cache keeps it only briefly.
   transaction?: WriteHandlerTransactionMode;
   handler: (event: PreparedWriteEvent<z.infer<TSchema>, PreparedOrSkipped<TPrepared, TWhenNested>>, context: HandlerContext<TMap>) => Promise<WriteResult<TData>>;
   perform?: PipelineDef<z.infer<TSchema>, TData>;
@@ -2146,6 +2148,7 @@ type WriteHandlerInput<TName extends string = string, TSchema extends ZodType = 
   dispatchOnly?: boolean;
   runsWhenFeatureOff?: boolean;
   tenantlessAnonymous?: boolean;
+  returnsSecret?: true; // The answer holds something that is shown only once, so the retry cache keeps it only briefly.
   transaction?: WriteHandlerTransactionMode;
 };
 type WriteResult<TData = unknown> =

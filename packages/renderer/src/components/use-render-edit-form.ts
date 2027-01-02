@@ -67,7 +67,8 @@ function buildSubmitConfig<TValues extends FormValues, TCtx>(
   omitFields: readonly string[],
   scopeFieldNames: readonly string[] | undefined,
 ) {
-  const { writeCommand, payloadMode, buildPayload, serverFieldPathPrefix } = props;
+  const { writeCommand, payloadMode, buildPayload, serverFieldPathPrefix, answerHoldsSecret } =
+    props;
   return writeCommand !== undefined
     ? {
         type: writeCommand,
@@ -75,6 +76,7 @@ function buildSubmitConfig<TValues extends FormValues, TCtx>(
         ...(buildPayload !== undefined && { buildPayload }),
         ...(omitFields.length > 0 && { omitFields }),
         ...(serverFieldPathPrefix !== undefined && { serverFieldPathPrefix }),
+        ...(answerHoldsSecret && { answerHoldsSecret }),
         ...(scopeFieldNames !== undefined && { validateScope: scopeFieldNames }),
       }
     : undefined;

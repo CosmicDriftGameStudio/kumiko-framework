@@ -25,6 +25,7 @@ import {
   validateExtendSchemaCollisions,
   validateFileFields,
   validateLocatedTimestamps,
+  validateNotBefore,
   validateSearchableFieldReadAccess,
   validateTransitions,
 } from "./entity-field-checks.ts";
@@ -178,6 +179,7 @@ const FEATURE_CHECKS: readonly FeatureCheck[] = [
   { check: "validateHandlerAccess", run: (f) => validateHandlerAccess(f) },
   { check: "validateAccessDeclarations", run: (f) => validateAccessDeclarations(f) },
   { check: "validateLocatedTimestamps", run: (f) => validateLocatedTimestamps(f) },
+  { check: "validateNotBefore", run: (f) => validateNotBefore(f) },
   { check: "validateEntityIndexes", run: (f) => validateEntityIndexes(f) },
   { check: "validateConfigKeyBounds", run: (f) => validateConfigKeyBounds(f) },
   { check: "validateConfigKeyRequired", run: (f) => validateConfigKeyRequired(f) },

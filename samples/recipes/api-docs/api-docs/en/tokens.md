@@ -145,4 +145,4 @@ The response contains `rows` and `nextCursor`. For the next page send `nextCurso
 
 ## Safe retries
 
-Send a `requestId` with write and batch calls, any string that is unique per change. If the connection drops, send the same call with the same `requestId` again within 60 seconds: you get the first result and the change does not run twice.
+Send a `requestId` with write and batch calls, any string that is unique per change. If the connection drops, send the same call with the same `requestId` again within 15 minutes: you get the first result and the change does not run twice.

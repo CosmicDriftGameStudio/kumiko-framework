@@ -19,6 +19,7 @@ const executor = createEventStoreExecutor(userMfaTable, userMfaEntity, {
 export function createRegenerateRecoveryHandler() {
   return defineWriteHandler({
     name: "regenerate-recovery",
+    returnsSecret: true,
     schema: z.object({ code: z.string().min(6).max(9) }),
     rateLimit: { per: "user+handler", limit: 5, windowSeconds: 300 },
     escapeHatch: { grants: ["unsafeRaw"], reason: MFA_CREDENTIAL_REVOKE_REASON },

@@ -1540,6 +1540,7 @@ type RenderEditProps<TValues extends FormValues, TCtx = unknown> = {
   payloadMode?: "values" | "changes";
   buildPayload?: (snapshot: FormSnapshot<TValues>, shapedValues: unknown) => unknown;
   serverFieldPathPrefix?: string; // Prefix to strip from server validation issue paths before mapping them onto form fields — see SubmitConfig.serverFieldPathPrefix.
+  answerHoldsSecret?: boolean; // The write handler is `returnsSecret`: its answer is kept too briefly to promise a safe resend.
   onDelete?: () => Promise<DispatcherError | void> | DispatcherError | void; // Returning the rejected write's error shows it in the form-error banner; returning nothing means the delete went through.
   onCancel?: () => void;
   onReload?: () => unknown; // Reloads the host record.

@@ -31,6 +31,7 @@ async function forwardIntoLinkTenant(
 export function createAnonymousLinkHandlers(rateLimit: RateLimitDeclaration, linkSecret: string) {
   const openByLink = defineWriteHandler({
     name: "open-by-link",
+    returnsSecret: true,
     schema: OpenByLinkSchema,
     access: { roles: ["anonymous"], anySignedIn: true },
     rateLimit,

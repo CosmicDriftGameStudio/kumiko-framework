@@ -76,6 +76,7 @@ export function createCheckoutSessionHandler(options: ResolvedBillingFoundationO
     : createCheckoutSessionSchema;
   return defineWriteHandler({
     name: "create-checkout-session",
+    returnsSecret: true,
     description:
       'Opens a hosted checkout page at the named subscription provider for the caller\'s tenant and returns its URL; use it when a tenant admin wants to make a one-off payment (mode: "payment") or subscribe to a price already known to be valid. Redirect URLs must share the configured baseUrl origin. Prefer billing-foundation:write:start-plan-checkout / :switch-plan for catalog-driven plan purchases.',
     schema,

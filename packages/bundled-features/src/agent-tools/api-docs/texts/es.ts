@@ -39,7 +39,7 @@ export const esApiDocsTexts = {
       "`POST /api/batch` recibe `commands`, una lista de llamadas de escritura `{ type, payload }`. Se ejecutan en una transacción: si una falla, ninguna surte efecto. La respuesta tiene entonces `isSuccess: false`, el `error` y `failedIndex`, la posición de la llamada fallida contada desde 0. `POST /api/query-batch` recibe `queries`, una lista de 1 a 50 llamadas de lectura `{ type, payload }`. La respuesta contiene `results` en el mismo orden, cada uno con `data` o `error`.",
     "overview.retry.heading": "Reintentos seguros",
     "overview.retry.body":
-      "Envía un `requestId` en las llamadas de escritura y de lote, cualquier cadena única por cambio. Si se corta la conexión, vuelve a enviar la misma llamada con el mismo `requestId` en {seconds} segundos: recibes el primer resultado y el cambio no se ejecuta dos veces.",
+      "Envía un `requestId` en las llamadas de escritura y de lote, cualquier cadena única por cambio. Si se corta la conexión, vuelve a enviar la misma llamada con el mismo `requestId` en {minutes} minutos: recibes el primer resultado y el cambio no se ejecuta dos veces.",
     "tokens.title": "Token, errores y listas",
     "tokens.description":
       "Crea un token para {appName}, elige sus permisos y consulta errores y listas.",
@@ -123,12 +123,14 @@ export const esApiDocsTexts = {
     "overview.failures.body":
       "Una llamada fallida responde con un estado 4xx o 5xx. Con un 5xx el fallo es nuestro. `error.code` indica el motivo, por ejemplo:",
     "overview.noResponse":
-      "¿Ninguna respuesta? Envía otra vez la misma llamada de escritura con el mismo `requestId` en {seconds} segundos, así no ocurre nada dos veces.",
+      "¿Ninguna respuesta? Envía otra vez la misma llamada de escritura con el mismo `requestId` en {minutes} minutos, así no ocurre nada dos veces.",
     "overview.allErrors": "Todos los códigos de error están en {tokensTitle}.",
     "tokens.create.warning":
       "El token deja de funcionar si cambias tu contraseña o abandonas la cuenta. Para un programa que se ejecuta de forma permanente, créalo con un usuario propio.",
     "reference.requestId":
-      "`requestId` es opcional pero recomendable: usa uno nuevo en cada llamada. Si no llega respuesta, envía la misma llamada con el mismo `requestId` en {seconds} segundos: recibes el primer resultado y nada ocurre dos veces.",
+      "`requestId` es opcional pero recomendable: usa uno nuevo en cada llamada. Si no llega respuesta, envía la misma llamada con el mismo `requestId` en {minutes} minutos: recibes el primer resultado y nada ocurre dos veces.",
+    "reference.requestIdSecret":
+      "La respuesta de esta llamada contiene algo que solo se muestra una vez. Por eso aquí solo recibes de nuevo el primer resultado durante {seconds} segundos.",
     "reference.listCall":
       "Esta llamada devuelve una lista y acepta los campos comunes de las listas, ver {tokensTitle}.",
   },

@@ -82,16 +82,18 @@ type DateTimeFieldProps = {
   readonly onClear: () => void;
 };
 
-function startValueOf(withTime: boolean): PlainDateTime {
+function startValueOf({
+  withTime,
+  minimumDate,
+  maximumDate,
+}: Pick<DateTimeFieldProps, "withTime" | "minimumDate" | "maximumDate">): PlainDateTime {
   const now = Temporal.Now.plainDateTimeISO();
-  return withTime ? nextFullHour(now) : startOfDay(now);
+  const start = withTime ? nextFullHour(now) : startOfDay(now);
+  return clampTo(start, minimumDate, maximumDate);
 }
 
-function StartButton({
-  withTime,
-  disabled,
-  onPick,
-}: Pick<DateTimeFieldProps, "withTime" | "disabled" | "onPick">): ReactNode {
+function StartButton(props: DateTimeFieldProps): ReactNode {
+  const { disabled, onPick } = props;
   const styles = useThemedStyles(dateTimeStyles);
   const t = useTranslation();
   const outlined = useFieldChrome()?.outlined === true;
@@ -106,7 +108,7 @@ function StartButton({
       accessibilityLabel={text}
       disabled={disabled === true}
       accessibilityState={{ disabled: disabled === true }}
-      onPress={() => onPick(startValueOf(withTime))}
+      onPress={() => onPick(startValueOf(props))}
       style={outlined ? styles.startOutlined : invites ? styles.startTint : styles.start}
     >
       {outlined ? null : (
@@ -286,9 +288,7 @@ function DateTimeControls(
   const { DateTimePicker } = useSystemControls();
   if (DateTimePicker === undefined) return <TypedDateTime {...props} />;
   if (props.value === undefined) {
-    return (
-      <StartButton withTime={props.withTime} disabled={props.disabled} onPick={props.onPick} />
-    );
+    return <StartButton {...props} />;
   }
   return <PickerPair {...props} value={props.value} />;
 }
@@ -326,7 +326,7 @@ function DateTimeField(props: DateTimeFieldProps): ReactNode {
   const dateOpenRef = useRef<(() => void) | undefined>(undefined);
   const controls = <DateTimeControls {...props} dateOpenRef={dateOpenRef} />;
   const openDate = (): void => {
-    if (props.value === undefined) props.onPick(startValueOf(props.withTime));
+    if (props.value === undefined) props.onPick(startValueOf(props));
     else dateOpenRef.current?.();
   };
   if (chrome?.outlined === true) {
@@ -342,7 +342,13 @@ function DateTimeField(props: DateTimeFieldProps): ReactNode {
       </AndroidOutlinedField>
     );
   }
-  if (chrome?.shape === "line") return <FieldRow chrome={chrome}>{controls}</FieldRow>;
+  if (chrome?.shape === "line") {
+    return (
+      <FieldRow chrome={chrome} wrapsWhenNarrow>
+        {controls}
+      </FieldRow>
+    );
+  }
   return (
     <View
       style={[

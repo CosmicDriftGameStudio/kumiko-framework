@@ -45,7 +45,7 @@ curl -X POST \
 }'
 ```
 
-`requestId` is optional but recommended: use a new one for every call. If you get no answer, send the same call with the same `requestId` again within 60 seconds: you get the first result and nothing happens twice.
+`requestId` is optional but recommended: use a new one for every call. If you get no answer, send the same call with the same `requestId` again within 15 minutes: you get the first result and nothing happens twice.
 
 **Example response**
 
@@ -105,7 +105,7 @@ curl -X POST \
 }'
 ```
 
-`requestId` is optional but recommended: use a new one for every call. If you get no answer, send the same call with the same `requestId` again within 60 seconds: you get the first result and nothing happens twice.
+`requestId` is optional but recommended: use a new one for every call. If you get no answer, send the same call with the same `requestId` again within 15 minutes: you get the first result and nothing happens twice.
 
 **Example response**
 
@@ -190,7 +190,7 @@ curl -X POST \
 }'
 ```
 
-`requestId` is optional but recommended: use a new one for every call. If you get no answer, send the same call with the same `requestId` again within 60 seconds: you get the first result and nothing happens twice.
+`requestId` is optional but recommended: use a new one for every call. If you get no answer, send the same call with the same `requestId` again within 15 minutes: you get the first result and nothing happens twice.
 
 **Example response**
 

@@ -25,6 +25,7 @@ export const ScreenRefreshContext = createContext<ScreenRefresh | undefined>(und
 export type ScreenRefreshHandle = {
   readonly registry: ScreenRefresh;
   readonly pullToRefresh: ReactElement<RefreshControlProps>;
+  readonly reload: () => Promise<void>;
 };
 
 /**
@@ -77,7 +78,7 @@ export function useScreenRefresh(reloadOnForeground: boolean): ScreenRefreshHand
   const pullToRefresh = (
     <RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} />
   );
-  return { registry, pullToRefresh };
+  return { registry, pullToRefresh, reload: reloadAll };
 }
 
 /** Takes a query into the reload of the screen it sits on. */

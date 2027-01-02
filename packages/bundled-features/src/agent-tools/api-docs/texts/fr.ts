@@ -40,7 +40,7 @@ export const frApiDocsTexts = {
       "`POST /api/batch` prend `commands`, une liste d'appels d'écriture `{ type, payload }`. Ils s'exécutent dans une transaction : si l'un échoue, aucun n'a d'effet. La réponse contient alors `isSuccess: false`, l'`error` et `failedIndex`, la position de l'appel en échec comptée à partir de 0. `POST /api/query-batch` prend `queries`, une liste de 1 à 50 appels de lecture `{ type, payload }`. La réponse contient `results` dans le même ordre, chacun avec `data` ou `error`.",
     "overview.retry.heading": "Réessayer sans risque",
     "overview.retry.body":
-      "Envoyez un `requestId` avec les appels d'écriture et de lot, une chaîne quelconque unique par modification. Si la connexion coupe, renvoyez le même appel avec le même `requestId` dans les {seconds} secondes : vous recevez le premier résultat et la modification ne s'exécute pas deux fois.",
+      "Envoyez un `requestId` avec les appels d'écriture et de lot, une chaîne quelconque unique par modification. Si la connexion coupe, renvoyez le même appel avec le même `requestId` dans les {minutes} minutes : vous recevez le premier résultat et la modification ne s'exécute pas deux fois.",
     "tokens.title": "Jeton, erreurs et listes",
     "tokens.description":
       "Créez un jeton pour {appName}, choisissez ses droits et consultez les erreurs et les listes.",
@@ -127,12 +127,14 @@ export const frApiDocsTexts = {
     "overview.failures.body":
       "Un appel en échec répond avec un statut 4xx ou 5xx. Avec un 5xx, l'erreur vient de nous. `error.code` en donne la raison, par exemple :",
     "overview.noResponse":
-      "Aucune réponse ? Renvoyez le même appel d'écriture avec le même `requestId` dans les {seconds} secondes, rien ne se produit alors deux fois.",
+      "Aucune réponse ? Renvoyez le même appel d'écriture avec le même `requestId` dans les {minutes} minutes, rien ne se produit alors deux fois.",
     "overview.allErrors": "Tous les codes d'erreur sont listés sous {tokensTitle}.",
     "tokens.create.warning":
       "Le jeton cesse de fonctionner si vous changez votre mot de passe ou quittez le compte. Pour un programme qui tourne en permanence, créez-le avec un utilisateur dédié.",
     "reference.requestId":
-      "`requestId` est facultatif mais recommandé : utilisez-en un nouveau pour chaque appel. Sans réponse, renvoyez le même appel avec le même `requestId` dans les {seconds} secondes : vous recevez le premier résultat et rien ne se produit deux fois.",
+      "`requestId` est facultatif mais recommandé : utilisez-en un nouveau pour chaque appel. Sans réponse, renvoyez le même appel avec le même `requestId` dans les {minutes} minutes : vous recevez le premier résultat et rien ne se produit deux fois.",
+    "reference.requestIdSecret":
+      "La réponse de cet appel contient quelque chose qui n'est affiché qu'une fois. Ici, vous ne recevez donc de nouveau le premier résultat que pendant {seconds} secondes.",
     "reference.listCall":
       "Cet appel renvoie une liste et accepte les champs communs des listes, voir {tokensTitle}.",
   },

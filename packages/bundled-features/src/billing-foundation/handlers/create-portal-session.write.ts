@@ -31,6 +31,7 @@ const createPortalSessionSchema = z.object({}).strict();
 export function createPortalSessionHandler(options: BillingFoundationOptions) {
   return defineWriteHandler({
     name: "create-portal-session",
+    returnsSecret: true,
     description:
       "Returns a hosted billing-portal URL at the provider that already holds the tenant's subscription; use it when a tenant admin wants to change payment method, see invoices or cancel.",
     schema: createPortalSessionSchema,

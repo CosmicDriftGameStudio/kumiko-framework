@@ -36,6 +36,7 @@ export function createPatSystemIssueHandler(opts: {
 }) {
   return defineWriteHandler({
     name: "system-issue",
+    returnsSecret: true,
     schema: patSystemIssuePayloadSchema,
     access: { roles: [SYSTEM_ROLE] },
     dispatchOnly: true,

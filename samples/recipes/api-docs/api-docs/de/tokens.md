@@ -145,4 +145,4 @@ Die Antwort enthält `rows` und `nextCursor`. Für die nächste Seite sendest du
 
 ## Sicher wiederholen
 
-Sende bei Schreib- und Batch-Aufrufen eine `requestId` mit, eine beliebige Zeichenfolge, die pro Änderung eindeutig ist. Reißt die Verbindung ab, sende denselben Aufruf mit derselben `requestId` innerhalb von 60 Sekunden erneut: Du bekommst das erste Ergebnis und die Änderung läuft nicht doppelt.
+Sende bei Schreib- und Batch-Aufrufen eine `requestId` mit, eine beliebige Zeichenfolge, die pro Änderung eindeutig ist. Reißt die Verbindung ab, sende denselben Aufruf mit derselben `requestId` innerhalb von 15 Minuten erneut: Du bekommst das erste Ergebnis und die Änderung läuft nicht doppelt.

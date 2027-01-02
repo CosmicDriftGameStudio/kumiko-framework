@@ -35,6 +35,7 @@ function isEmbeddedListField(field: FieldDefinition): boolean {
 // Renders raw to the user without a de+en default in i18n-defaults.ts.
 export const REQUIRED_FIELD_I18N_KEY = "kumiko.validation.required";
 export const OPTION_NOT_AVAILABLE_I18N_KEY = "kumiko.validation.optionNotAvailable";
+export const BEFORE_START_I18N_KEY = "kumiko.validation.beforeStart";
 
 function isRequiredValueMissing(
   spec: Exclude<EditFieldSpec, string>,
@@ -92,6 +93,26 @@ function addEmbeddedRequirementIssues(
       params: { [I18N_KEY_PARAM]: REQUIRED_FIELD_I18N_KEY },
     });
   }
+}
+
+function addBeforeStartIssue(
+  ctx: FormRefinementCtx,
+  name: string,
+  field: FieldDefinition,
+  record: Record<string, unknown>,
+): void {
+  if (field.type !== "timestamp" || field.notBefore === undefined) return;
+  const value = record[name];
+  const start = record[field.notBefore];
+  if (typeof value !== "string" || typeof start !== "string") return;
+  // An unparsable or empty value compares false and stays with the other checks.
+  if (!(Date.parse(value) < Date.parse(start))) return;
+  ctx.addIssue({
+    code: "custom",
+    path: [name],
+    message: `"${name}" must not be before "${field.notBefore}".`,
+    params: { [I18N_KEY_PARAM]: BEFORE_START_I18N_KEY },
+  });
 }
 
 function addUnavailableOptionIssues(
@@ -194,6 +215,7 @@ export function buildFormSchema(
           continue;
         }
         selectFieldsToCheck[spec.field] = field;
+        addBeforeStartIssue(ctx, spec.field, field, record);
         // On insert the server turns an empty select into its default, so a presence
         // error would block a value the user may leave empty.
         if (verb === "create" && isSelectWithDefault(field)) continue;

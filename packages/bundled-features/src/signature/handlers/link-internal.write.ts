@@ -84,6 +84,7 @@ export function createLinkInternalHandlers(
 ) {
   const linkOpen = defineWriteHandler<"link-open", typeof OpenByLinkSchema, LinkOpenData>({
     name: "link-open",
+    returnsSecret: true,
     schema: OpenByLinkSchema,
     access: internalAccess,
     agent: { expose: false },

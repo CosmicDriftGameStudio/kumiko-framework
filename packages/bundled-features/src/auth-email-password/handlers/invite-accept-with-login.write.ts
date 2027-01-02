@@ -159,6 +159,7 @@ export function createInviteAcceptWithLoginHandler(opts: InviteAcceptWithLoginOp
     InviteAcceptWithLoginData
   >({
     name: "invite-accept-with-login",
+    returnsSecret: true,
     schema: InviteAcceptWithLoginSchema,
     access: { roles: ["anonymous"] },
     rateLimit: { per: "ip+handler", limit: 20, windowSeconds: 60 },

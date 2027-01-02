@@ -31,6 +31,7 @@ export type EnableStartPreauthOptions = {
 export function createEnableStartPreauthHandler(opts: EnableStartPreauthOptions) {
   return defineWriteHandler({
     name: "enable-start-preauth",
+    returnsSecret: true,
     schema: z.object({
       preauthSetupToken: z.string().min(1),
       accountLabel: z.string().min(1).max(200),

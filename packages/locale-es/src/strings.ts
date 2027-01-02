@@ -829,6 +829,8 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "delivery:nav.deliveryLog": "Entregas",
   "dispatcher.errors.aborted": "Solicitud cancelada.",
   "dispatcher.errors.network": "Error de red. Comprueba tu conexión e inténtalo de nuevo.",
+  "dispatcher.errors.submit-unanswered":
+    "El servidor no ha respondido. Puede que ya haya llegado. Deja el formulario abierto y vuelve a enviarlo sin cambios en los próximos 15 minutos y no se guardará dos veces.",
   "errors.access.denied": "No tienes permiso para hacer esto.",
   "errors.access.fieldApprovalRequired": "Este cambio necesita aprobación.",
   "errors.cap.exceeded": "Límite alcanzado. Mejora tu plan o espera al siguiente período.",
@@ -1725,6 +1727,7 @@ export const localeEsBundle: Readonly<Record<string, string>> = {
   "kumiko.validation.invalid": "Valor no válido.",
   "kumiko.validation.out-of-range": "Valor fuera del rango permitido.",
   "kumiko.validation.required": "Campo obligatorio.",
+  "kumiko.validation.beforeStart": "No puede ser anterior al inicio.",
   "kumiko.validation.optionNotAvailable": "No disponible para la selección actual.",
   "kumiko.validation.too-long": "Demasiado largo (máximo {max} caracteres).",
   "kumiko.validation.too-short": "Demasiado corto (mínimo {min} caracteres).",

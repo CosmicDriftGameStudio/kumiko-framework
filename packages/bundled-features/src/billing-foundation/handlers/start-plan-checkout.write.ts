@@ -76,6 +76,7 @@ export function createStartPlanCheckoutHandler(
 
   return defineWriteHandler({
     name: "start-plan-checkout",
+    returnsSecret: true,
     description:
       "Starts a hosted checkout for a plan tier when the tenant has no active subscription; the server picks price and redirect URLs. Name the provider with providerName when the catalog offers several.",
     schema,

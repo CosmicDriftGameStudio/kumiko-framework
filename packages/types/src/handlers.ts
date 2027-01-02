@@ -1048,6 +1048,8 @@ export type WriteHandlerDef = {
   /** Fields a generic create/update handler never writes (`excludeFields`).
    *  Set only when non-empty; the renderer and the agent manifest read it from here. */
   readonly excludedFields?: readonly string[];
+  /** The answer holds something that is shown only once, so the retry cache keeps it only briefly. */
+  readonly returnsSecret?: true;
   readonly unsafeSkipTransitionGuard?: boolean;
   readonly rateLimit?: RateLimitDeclaration;
   /** Per-payload-field limits, e.g. per recipient address. Complements

@@ -319,3 +319,21 @@ describe("buildFormSchema — conditional requirements", () => {
     expect(issuePaths(result)).toEqual([["condition"]]);
   });
 });
+
+describe("buildFormSchema — notBefore", () => {
+  const window: Fields = {
+    from: { type: "timestamp" },
+    to: { type: "timestamp", notBefore: "from" },
+  };
+  const schema = buildFormSchema(entityWith(window), screenWith(["from", "to"]), "create");
+  const from = "2026-05-01T23:00:00Z";
+
+  test.each<[string, string, string[][]]>([
+    ["before the start", "2026-05-01T01:00:00Z", [["to"]]],
+    ["at the start", from, []],
+    ["after the start", "2026-05-02T01:00:00Z", []],
+    ["empty", "", []],
+  ])("an end %s", (_name, to, paths) => {
+    expect(issuePaths(schema.safeParse({ from, to }))).toEqual(paths);
+  });
+});

@@ -997,3 +997,15 @@ test("a step list reads as erased instead of showing the raw marker", () => {
     items,
   });
 });
+
+test("notBefore sets the field's lower bound once the other field has a value", () => {
+  const entity = entityOf({
+    from: { type: "timestamp" },
+    to: { type: "timestamp", notBefore: "from" },
+  });
+  const minOf = (values: Record<string, unknown>) =>
+    asFields(compute([{ fields: ["from", "to"] }], { entity, values }).sections[0]).fields[1]?.min;
+
+  expect(minOf({ from: "" })).toBeUndefined();
+  expect(minOf({ from: "2026-05-01T23:00:00Z" })).toBe("2026-05-01T23:00:00Z");
+});

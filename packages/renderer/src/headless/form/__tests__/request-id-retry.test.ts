@@ -73,6 +73,22 @@ describe("form-controller requestId across retries", () => {
     expect(requestIds[1]).toBe(requestIds[0]);
   });
 
+  test("an unanswered submit says so instead of the plain network error", async () => {
+    const { dispatcher } = scriptedDispatcher([{ isSuccess: false, error: NETWORK_ERROR }]);
+    const result = await formWith(dispatcher).submit();
+    expect(result).toMatchObject({ error: { i18nKey: "dispatcher.errors.submit-unanswered" } });
+  });
+
+  test("a form whose answer holds a secret keeps the plain network error", async () => {
+    const { dispatcher } = scriptedDispatcher([{ isSuccess: false, error: NETWORK_ERROR }]);
+    const form = createFormController({
+      initial: { title: "a" },
+      submit: { type: "app:write:token:create", dispatcher, answerHoldsSecret: true },
+    });
+    const result = await form.submit();
+    expect(result).toMatchObject({ error: { i18nKey: NETWORK_ERROR.i18nKey } });
+  });
+
   test("retry after a server error gets a fresh requestId", async () => {
     const { dispatcher, requestIds } = scriptedDispatcher([
       { isSuccess: false, error: SERVER_ERROR },

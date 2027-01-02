@@ -65,3 +65,20 @@ describe("validateBoot — entity.lockedWhen", () => {
     expect(entity(fields, { field: "lock", eq: "x" })).toThrow(`lockedWhen field "lock" ${reason}`);
   });
 });
+
+describe("validateBoot — notBefore bounds", () => {
+  const startsAt = createTimestampField();
+  const endsAt = createTimestampField({ notBefore: "startsAt" });
+
+  test("a notBefore naming another timestamp field boots", () => {
+    expect(entity({ startsAt, endsAt })).not.toThrow();
+  });
+
+  test.each<[string, Fields]>([
+    ["a missing field", { endsAt }],
+    ["a field of another type", { startsAt: plaintextText, endsAt }],
+    ["the field itself", { startsAt: createTimestampField({ notBefore: "startsAt" }) }],
+  ])("rejects %s", (_name, fields) => {
+    expect(entity(fields)).toThrow(/not another timestamp field/);
+  });
+});

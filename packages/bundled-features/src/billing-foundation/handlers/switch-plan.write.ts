@@ -41,6 +41,7 @@ export function createSwitchPlanHandler(
 
   return defineWriteHandler({
     name: "switch-plan",
+    returnsSecret: true,
     description:
       "Switches the existing subscription to another plan tier: opens the provider's confirmation page (answers { url }), or applies the switch in-app for providers that preview and apply themselves (answers { applied: true }; send consent when consumer protection is configured).",
     schema,

@@ -82,6 +82,7 @@ export function createInviteSignupCompleteHandler(opts: InviteSignupCompleteOpti
     InviteSignupCompleteData
   >({
     name: "invite-signup-complete",
+    returnsSecret: true,
     schema: InviteSignupCompleteSchema,
     access: { roles: ["anonymous"], personalData: "public-intake" },
     rateLimit: { per: "ip+handler", limit: 20, windowSeconds: 60 },

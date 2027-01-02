@@ -75,6 +75,6 @@ Ein gescheiterter Aufruf antwortet mit Status 4xx oder 5xx. Bei 5xx liegt der Fe
 | `pat_rate_limited` | 429 | Zu viele Aufrufe mit diesem Token. Warte so viele Sekunden, wie der Header `Retry-After` angibt. |
 | `internal_error` | 500 | Unerwarteter Serverfehler. Lies nach einem Schreibaufruf erst nach, ob die Änderung angekommen ist. Wenn nicht, wiederhole später. |
 
-Gar keine Antwort? Sende denselben Schreibaufruf mit derselben `requestId` innerhalb von 60 Sekunden erneut, dann passiert nichts doppelt.
+Gar keine Antwort? Sende denselben Schreibaufruf mit derselben `requestId` innerhalb von 15 Minuten erneut, dann passiert nichts doppelt.
 
 Alle Fehlercodes stehen unter Token, Fehler und Listen.

@@ -18,6 +18,7 @@ export type IdempotencyGuard = {
     requestId: string,
     token: string,
     result: unknown,
+    maxTtlSeconds?: number,
   ): Promise<void>;
   release(tenantId: string, userId: string, requestId: string, token: string): Promise<void>;
   // Keeps the pending lock alive while the owner's handler runs; returns an idempotent stop function.
@@ -31,7 +32,9 @@ export type IdempotencyGuard = {
 const PENDING_PREFIX = "__pending__:";
 
 // How long a repeated requestId gets the first result back; the API docs state it.
-export const IDEMPOTENCY_TTL_SECONDS = 60;
+export const IDEMPOTENCY_TTL_SECONDS = 900;
+// For results of `returnsSecret` handlers: a one-time secret should not linger in Redis.
+export const SECRET_RESULT_TTL_SECONDS = 60;
 
 export function createIdempotencyGuard(
   redis: Redis,
@@ -144,7 +147,7 @@ export function createIdempotencyGuard(
       });
     },
 
-    async store(tenantId, userId, requestId, token, result) {
+    async store(tenantId, userId, requestId, token, result, maxTtlSeconds = ttl) {
       const key = `${prefix}${tenantId}:${userId}:${requestId}`;
       // @cast-boundary db-operator — Lua EVAL return type is untyped in ioredis
       const written = (await redis.eval(
@@ -153,7 +156,7 @@ export function createIdempotencyGuard(
         key,
         token,
         JSON.stringify(result),
-        String(ttl),
+        String(Math.min(ttl, maxTtlSeconds)),
       )) as number;
       // written === 0 means another process reclaimed this key after our
       // lock expired and is (or already did) persist its own result —

@@ -174,6 +174,30 @@ export function validateLocatedTimestamps(feature: FeatureDefinition): void {
   }
 }
 
+// The renderer looks the named field up among the values of the same form, so a wrong name would
+// silently drop the bound.
+export function validateNotBefore(feature: FeatureDefinition): void {
+  const forms = [
+    ...Object.entries(feature.entities ?? {}).map(
+      ([name, entity]) => [`entity "${name}"`, entity.fields] as const,
+    ),
+    ...Object.values(feature.screens ?? {}).flatMap((screen) =>
+      screen.type === "actionForm" ? [[`screen "${screen.id}"`, screen.fields] as const] : [],
+    ),
+  ];
+  for (const [where, fields] of forms) {
+    for (const [fieldName, field] of Object.entries(fields)) {
+      if (field.type !== "timestamp" || field.notBefore === undefined) continue;
+      if (field.notBefore !== fieldName && fields[field.notBefore]?.type === "timestamp") continue;
+      throw bootRuleError(ENTITY_STRUCTURE_RULES.notBeforeTarget, {
+        message:
+          `Feature "${feature.name}", ${where}: field "${fieldName}" has notBefore: ` +
+          `"${field.notBefore}", which is not another timestamp field there.`,
+      });
+    }
+  }
+}
+
 export function validateFileFields(feature: FeatureDefinition): boolean {
   return Object.values(feature.entities ?? {}).some((entity) =>
     Object.values(entity.fields).some((field) => holdsFileRefs(field)),

@@ -54,6 +54,7 @@ export function createPatCreateHandler(opts: CreatePatOptions = {}) {
   const kinds = opts.kinds ?? PAT_DEFAULT_KINDS;
   return defineWriteHandler({
     name: "create",
+    returnsSecret: true,
     schema: z.object({
       name: z.string().min(1).max(120),
       scopes: z.array(z.string().min(1)).min(1),

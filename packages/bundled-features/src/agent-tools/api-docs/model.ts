@@ -18,6 +18,7 @@ export type ApiDocsHandler = {
   readonly inputSchema: Readonly<Record<string, unknown>> | undefined;
   readonly fieldLabels: Readonly<Record<string, LocalizedText>>;
   readonly example: ApiExampleFile | undefined;
+  readonly returnsSecret?: true;
 };
 
 export type ApiDocsGrantLevel = "read" | "write";

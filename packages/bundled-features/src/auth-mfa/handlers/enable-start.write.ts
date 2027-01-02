@@ -17,6 +17,7 @@ export type EnableStartOptions = {
 export function createEnableStartHandler(opts: EnableStartOptions) {
   return defineWriteHandler({
     name: "enable-start",
+    returnsSecret: true,
     schema: z.object({
       // Optional client-supplied label for the otpauth:// URI / authenticator-
       // app entry. Omitted by the declarative secretMint screen (mint has no

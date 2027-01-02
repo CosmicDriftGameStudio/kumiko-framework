@@ -41,7 +41,7 @@ export const deApiDocsTexts = {
       "`POST /api/batch` nimmt `commands`, eine Liste von Schreibaufrufen `{ type, payload }`. Sie laufen in einer Transaktion: Schlägt einer fehl, wirkt keiner. Die Antwort hat dann `isSuccess: false`, den `error` und `failedIndex`, die Position des gescheiterten Aufrufs ab 0 gezählt. `POST /api/query-batch` nimmt `queries`, eine Liste von 1 bis 50 Leseaufrufen `{ type, payload }`. Die Antwort enthält `results` in derselben Reihenfolge, jeweils mit `data` oder `error`.",
     "overview.retry.heading": "Sicher wiederholen",
     "overview.retry.body":
-      "Sende bei Schreib- und Batch-Aufrufen eine `requestId` mit, eine beliebige Zeichenfolge, die pro Änderung eindeutig ist. Reißt die Verbindung ab, sende denselben Aufruf mit derselben `requestId` innerhalb von {seconds} Sekunden erneut: Du bekommst das erste Ergebnis und die Änderung läuft nicht doppelt.",
+      "Sende bei Schreib- und Batch-Aufrufen eine `requestId` mit, eine beliebige Zeichenfolge, die pro Änderung eindeutig ist. Reißt die Verbindung ab, sende denselben Aufruf mit derselben `requestId` innerhalb von {minutes} Minuten erneut: Du bekommst das erste Ergebnis und die Änderung läuft nicht doppelt.",
     "tokens.title": "Token, Fehler und Listen",
     "tokens.description":
       "Lege einen Token für {appName} an, wähle seine Rechte und schlage Fehler und Listen nach.",
@@ -128,12 +128,14 @@ export const deApiDocsTexts = {
     "overview.failures.body":
       "Ein gescheiterter Aufruf antwortet mit Status 4xx oder 5xx. Bei 5xx liegt der Fehler bei uns. `error.code` nennt den Grund, zum Beispiel:",
     "overview.noResponse":
-      "Gar keine Antwort? Sende denselben Schreibaufruf mit derselben `requestId` innerhalb von {seconds} Sekunden erneut, dann passiert nichts doppelt.",
+      "Gar keine Antwort? Sende denselben Schreibaufruf mit derselben `requestId` innerhalb von {minutes} Minuten erneut, dann passiert nichts doppelt.",
     "overview.allErrors": "Alle Fehlercodes stehen unter {tokensTitle}.",
     "tokens.create.warning":
       "Der Token funktioniert nicht mehr, wenn du dein Passwort änderst oder das Konto verlässt. Für ein Programm, das dauerhaft läuft, lege ihn mit einem eigenen Benutzer an.",
     "reference.requestId":
-      "`requestId` ist freiwillig, aber empfohlen: Nimm für jeden Aufruf eine neue. Kommt keine Antwort, sende denselben Aufruf mit derselben `requestId` innerhalb von {seconds} Sekunden erneut: Du bekommst das erste Ergebnis und nichts passiert doppelt.",
+      "`requestId` ist freiwillig, aber empfohlen: Nimm für jeden Aufruf eine neue. Kommt keine Antwort, sende denselben Aufruf mit derselben `requestId` innerhalb von {minutes} Minuten erneut: Du bekommst das erste Ergebnis und nichts passiert doppelt.",
+    "reference.requestIdSecret":
+      "Die Antwort dieses Aufrufs enthält etwas, das nur einmal gezeigt wird. Deshalb bekommst du das erste Ergebnis hier nur {seconds} Sekunden lang erneut.",
     "reference.listCall":
       "Dieser Aufruf liefert eine Liste und nimmt die gemeinsamen Listen-Felder, siehe {tokensTitle}.",
   },

@@ -61,6 +61,8 @@ export type RenderEditProps<TValues extends FormValues, TCtx = unknown> = {
    *  onto form fields — see SubmitConfig.serverFieldPathPrefix. Only needed
    *  when buildPayload nests the form values under a key. */
   readonly serverFieldPathPrefix?: string;
+  /** The write handler is `returnsSecret`: its answer is kept too briefly to promise a safe resend. */
+  readonly answerHoldsSecret?: boolean;
   /** Returning the rejected write's error shows it in the form-error banner;
    *  returning nothing means the delete went through. */
   // biome-ignore lint/suspicious/noConfusingVoidType: existing `() => void` callbacks must stay assignable

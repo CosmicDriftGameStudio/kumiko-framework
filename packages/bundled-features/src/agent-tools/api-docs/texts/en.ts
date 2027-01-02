@@ -38,7 +38,7 @@ export const enApiDocsTexts = {
       "`POST /api/batch` takes `commands`, a list of `{ type, payload }` write calls. They run in one transaction: if one fails, none takes effect. The response then has `isSuccess: false`, the `error` and `failedIndex`, the position of the failed call counted from 0. `POST /api/query-batch` takes `queries`, a list of 1 to 50 read calls `{ type, payload }`. The response has `results` in the same order, each with `data` or `error`.",
     "overview.retry.heading": "Safe retries",
     "overview.retry.body":
-      "Send a `requestId` with write and batch calls, any string that is unique per change. If the connection drops, send the same call with the same `requestId` again within {seconds} seconds: you get the first result and the change does not run twice.",
+      "Send a `requestId` with write and batch calls, any string that is unique per change. If the connection drops, send the same call with the same `requestId` again within {minutes} minutes: you get the first result and the change does not run twice.",
     "tokens.title": "Token, errors and lists",
     "tokens.description":
       "Create a token for {appName}, choose its rights, and look up errors and lists.",
@@ -122,12 +122,14 @@ export const enApiDocsTexts = {
     "overview.failures.body":
       "A failed call answers with status 4xx or 5xx. With a 5xx the fault is on our side. `error.code` says why, for example:",
     "overview.noResponse":
-      "No answer at all? Send the same write call again with the same `requestId` within {seconds} seconds, then nothing happens twice.",
+      "No answer at all? Send the same write call again with the same `requestId` within {minutes} minutes, then nothing happens twice.",
     "overview.allErrors": "All error codes are listed under {tokensTitle}.",
     "tokens.create.warning":
       "The token stops working when you change your password or leave the account. For a program that runs permanently, create it with a user of its own.",
     "reference.requestId":
-      "`requestId` is optional but recommended: use a new one for every call. If you get no answer, send the same call with the same `requestId` again within {seconds} seconds: you get the first result and nothing happens twice.",
+      "`requestId` is optional but recommended: use a new one for every call. If you get no answer, send the same call with the same `requestId` again within {minutes} minutes: you get the first result and nothing happens twice.",
+    "reference.requestIdSecret":
+      "The answer of this call holds something that is shown only once. So here you get the first result again for only {seconds} seconds.",
     "reference.listCall":
       "This call returns a list and takes the shared list fields, see {tokensTitle}.",
   },

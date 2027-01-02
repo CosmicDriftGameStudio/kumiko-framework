@@ -23,6 +23,7 @@ export type LoginWithCodeOptions = Pick<LoginHandlerOptions, "mfaStatusChecker">
 export function createLoginWithCodeHandler(opts: LoginWithCodeOptions = {}) {
   return defineWriteHandler({
     name: "login-with-code",
+    returnsSecret: true,
     schema: z.object({
       requestId: z.string().min(1),
       code: z.string().min(1),

@@ -4,10 +4,8 @@ import type { DeleteContext, SaveContext } from "@cosmicdrift/kumiko-types/hooks
 import { errorMessageOf } from "@cosmicdrift/kumiko-types/type-guards";
 import { requestContext } from "../api/request-context.ts";
 import { runWithWriteOrigin } from "../api/request-context-scopes.ts";
-
 import { transaction } from "../db/query.ts";
 import type { SessionUser } from "../engine/types/index.ts";
-
 import {
   InternalError,
   UnprocessableError,
@@ -15,7 +13,6 @@ import {
   writeFailure,
 } from "../errors/index.ts";
 import { toWriteErrorInfo } from "../errors/write-error-info.ts";
-
 import { createFallbackLogger } from "../logging/utils.ts";
 import { parseJsonSafe } from "../utils/safe-json.ts";
 import { flushAfterRollback } from "./after-rollback-sink.ts";
@@ -31,6 +28,7 @@ import {
   wrapToKumiko,
 } from "./dispatcher-utils.ts";
 import { buildHandlerContext } from "./handler-context.ts";
+import { SECRET_RESULT_TTL_SECONDS } from "./idempotency.ts";
 import {
   type PreTransactionReservations,
   reserveBeforeTransaction,
@@ -356,7 +354,17 @@ function createBatchReply(
   const finalize = async (result: BatchResult): Promise<BatchResult> => {
     const masked = maskForClient(result);
     if (requestId && idempotency && idempotencyToken) {
-      await idempotency.store(user.tenantId, user.id, requestId, idempotencyToken, masked);
+      const holdsSecret = commands.some(
+        ({ type }) => ctx.registry.getWriteHandler(type)?.returnsSecret,
+      );
+      await idempotency.store(
+        user.tenantId,
+        user.id,
+        requestId,
+        idempotencyToken,
+        masked,
+        holdsSecret ? SECRET_RESULT_TTL_SECONDS : undefined,
+      );
     }
     return masked;
   };

@@ -11,6 +11,11 @@ export const ENTITY_STRUCTURE_RULES = {
     summary: "A timestamp locatedBy points at a tz field.",
     fix: "Point locatedBy at a field of type tz.",
   },
+  notBeforeTarget: {
+    id: "entity/not-before-target",
+    summary: "A timestamp notBefore names another timestamp field of the same entity or form.",
+    fix: "Point notBefore at another field of type timestamp.",
+  },
   indexColumnsEmpty: {
     id: "entity-index/columns-empty",
     summary: "An entity index lists at least one column.",
