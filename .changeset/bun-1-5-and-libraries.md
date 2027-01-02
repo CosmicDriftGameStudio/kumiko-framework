@@ -4,7 +4,7 @@
 "@cosmicdrift/kumiko-bundled-features": patch
 ---
 
-New apps start on Bun 1.5.0. The framework and its tests run on Bun 1.5.0, and its libraries are on their newest minor versions.
+New apps start on Bun 1.5.0. The framework and its tests run on Bun 1.5.0, and its libraries are on their newest minor versions. An inbound mail whose HTML is nested deeper than 999 levels is rejected; the limit was 1000, where sanitize-html 2.19 now cuts a mail off without a report.
 
 <!-- kumiko-changes
 feature: framework
