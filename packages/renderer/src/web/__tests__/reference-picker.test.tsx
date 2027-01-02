@@ -9,8 +9,16 @@ import { DispatcherProvider } from "../../index.ts";
 import { showForm } from "./_action-form-stage.tsx";
 import { liveEvents } from "./_kumiko-screen-helpers.tsx";
 import { picker, pickerShows } from "./_picker-stage.tsx";
-import { editScreen, entityWith, mount } from "./_render-edit-stage.tsx";
-import { act, click, createMockDispatcher, render, screen, waitFor } from "./test-utils.tsx";
+import { editScreen, entityWith, mount, save } from "./_render-edit-stage.tsx";
+import {
+  act,
+  click,
+  createMockDispatcher,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "./test-utils.tsx";
 
 const LIST = "catalog:query:widget:list";
 const OPTIONS = "catalog:query:widget-options";
@@ -54,7 +62,7 @@ function widgetServer() {
 
 function mountAssignee(field: Record<string, unknown>, readOnly = false, assignee = LAST) {
   const { asked, dispatcher } = widgetServer();
-  mount(
+  const { sent } = mount(
     {
       entity: entityWith({ assignee: { ...widget, ...field } }),
       screen: editScreen({ sections: [{ fields: [{ field: "assignee", readOnly }] }] }),
@@ -63,7 +71,7 @@ function mountAssignee(field: Record<string, unknown>, readOnly = false, assigne
     },
     { dispatcher },
   );
-  return asked;
+  return { asked, sent };
 }
 
 describe("reference label of a stored record", () => {
@@ -79,7 +87,7 @@ describe("reference label of a stored record", () => {
     ["picker", false, "combobox-kumiko-edit-assignee"],
     ["read-only value", true, "field-value-assignee"],
   ])("optionsQuery, %s: page by limit, record by ids", async (_name, readOnly, testId) => {
-    const asked = mountAssignee({ optionsQuery: OPTIONS }, readOnly);
+    const { asked } = mountAssignee({ optionsQuery: OPTIONS }, readOnly);
     await waitFor(() =>
       expect(screen.getByTestId(testId).textContent).toBe(`Option ${WIDGET_COUNT}`),
     );
@@ -90,7 +98,7 @@ describe("reference label of a stored record", () => {
   });
 
   test("optionsQuery: the opened picker offers the composed labels", async () => {
-    const asked = mountAssignee({ optionsQuery: OPTIONS }, false, "");
+    const { asked } = mountAssignee({ optionsQuery: OPTIONS }, false, "");
     await click(picker("assignee"));
     const options = await screen.findAllByRole("option");
     expect(options[0]?.textContent).toBe("Option 1");
@@ -114,6 +122,21 @@ describe("reference label of a stored record", () => {
     const options = await screen.findAllByRole("option");
     expect(options[0]?.textContent).toBe("Option 1");
     expect([...new Set(asked.map(({ type }) => type))]).toEqual([OPTIONS]);
+  });
+});
+
+describe("detaching a reference", () => {
+  test("the None row leaves while searching and otherwise saves null", async () => {
+    const { sent } = mountAssignee({}, false, "widget-1");
+    await pickerShows("assignee", "Widget 1");
+    await click(picker("assignee"));
+    const search = screen.getByPlaceholderText("Search…");
+    fireEvent.change(search, { target: { value: "Widget 2" } });
+    await waitFor(() => expect(screen.queryByText("None")).toBeNull());
+    fireEvent.change(search, { target: { value: "" } });
+    await click(await screen.findByText("None"));
+    await save();
+    expect(sent.at(-1)?.payload).toMatchObject({ assignee: null });
   });
 });
 
@@ -141,14 +164,14 @@ describe("a linked record renamed by someone else", () => {
     await click(picker("assignee"));
     const optionLabels = () =>
       screen.getAllByRole("option").map((option) => option.textContent?.trim());
-    await waitFor(() => expect(optionLabels()).toEqual(["Alpha", "Beta", "Gamma"]));
+    await waitFor(() => expect(optionLabels()).toEqual(["Alpha", "Beta", "Gamma", "None"]));
 
     page = page.map((row) => (row.id === "w2" ? { ...row, name: "Beta renamed" } : row)).reverse();
     act(() => live.emit("widget"));
 
     await pickerShows("assignee", "Beta renamed");
     expect(picker("assignee").getAttribute("aria-expanded")).toBe("true");
-    expect(optionLabels()).toEqual(["Alpha", "Beta renamed", "Gamma"]);
+    expect(optionLabels()).toEqual(["Alpha", "Beta renamed", "Gamma", "None"]);
   });
 
   test("useReferenceLookup resolves the new name", async () => {

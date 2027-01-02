@@ -589,7 +589,7 @@ export type AppRuntimeOptions = {
    *  trust no proxy header, only the socket address (or "unknown") counts.
    *  Dev usually runs unproxied, so runDevApp normally leaves it unset. */
   readonly trustedProxyHops?: number;
-  /** Links the app's own error reasons to its own docs (`docsUrl` in error responses); framework reasons keep the framework docs link. */
+  /** Links the app's own error reasons to its own docs (`docsUrl` in error responses); framework reasons keep the framework docs link. `{ page }` links every error to that page. */
   readonly errorDocs?: ErrorDocsConfig;
 };
 

@@ -109,11 +109,18 @@ export function ReferenceInput({
     );
   }
   const stringValue = field.value === undefined || field.value === null ? "" : String(field.value);
+  // A set value needs a row that takes it back. It stands last and leaves while searching: Enter
+  // picks the first row, which must never be the one that empties the field.
+  const canClear = stringValue !== "" && field.required !== true && !state.isSearching;
+  const singleOptions = canClear
+    ? [...options, { value: "", label: field.emptyLabel ?? t("kumiko.field.none") }]
+    : options;
   return (
     <>
       <Input
         kind="combobox"
         {...baseInputProps}
+        options={singleOptions}
         value={stringValue}
         onChange={(v) => onChange(v === "" ? null : v)}
       />

@@ -308,6 +308,14 @@ an admin never edits another user's signature.
 - Record images (`document-pdf` only): a variable of type `images` holds one entry per photo, either a FileRef id string or `{ fileRefId, caption? }` (mixed is fine; type `DocumentImageValue`, exported from `template-resolver`). The Images block (`div[data-images]`) prints them in a two-column grid; the optional `data-image-columns="1" | "2" | "3"` changes the column count (any other value is dropped), so a cover photo can span the full width. An entry with a caption renders as `<figure class="kumiko-doc-image"><img><figcaption>`; the caption is text only and capped at 200 characters. Print CSS keeps headings with the following text (`break-after: avoid`) and does not split paragraphs, list items, table rows or figures across pages; tables of up to 8 rows stay whole, longer ones break between rows.
 - `r.notification(..., { record: { entity, map } })` maps an entity row to the declared variables (`mapRecordToVariables`); boot validates the entity, variables, and field paths.
 
+## Steps block (`<div data-steps="stage">`)
+
+The variable `stage` takes either form, in mail, PDF and preview:
+
+- a step key (`"investigating"`): every step up to it is filled, the later ones are grey.
+- a list of the keys that really happened (`["reported", "resolved"]`, last one is current):
+  an earlier step missing from the list is left out entirely, later steps stay grey.
+
 ## Out of scope
 
 - Rendering (Markdown/MJML to HTML/PDF), see `renderer-foundation`

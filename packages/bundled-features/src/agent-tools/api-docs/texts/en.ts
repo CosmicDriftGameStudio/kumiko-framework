@@ -133,7 +133,7 @@ export const enApiDocsTexts = {
   },
   errorMeanings: {
     validation_error:
-      "The payload does not match the call's fields. `details` names the fields. `unknown_field` there means that the field does not exist.",
+      "The payload does not match the call's fields. `details` names the fields. `unknown_field` only appears when the `fields` list of a list query names a field it cannot return. Otherwise an unknown key in `payload` is ignored without an error, in write calls too, so check the spelling.",
     unauthenticated: "No valid credentials were sent.",
     missing_token: "The `Authorization` header is missing.",
     invalid_token: "The token is unknown, revoked or expired.",

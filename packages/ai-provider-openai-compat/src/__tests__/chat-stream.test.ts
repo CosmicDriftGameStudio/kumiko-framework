@@ -2,7 +2,8 @@
 // chatStream() against a stubbed SSE endpoint: parity with chat(), keepalive
 // comments, errors after HTTP 200, abort, and the OpenRouter-only cache marker.
 
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import * as dns from "node:dns/promises";
 import {
   type ChatRequest,
   type ChatResponse,
@@ -334,6 +335,9 @@ describe("cache_control toward OpenRouter only", () => {
   });
 
   test("an openrouter.ai subdomain such as the EU endpoint gets the marker", async () => {
+    const address = { address: "203.0.113.10", family: 4 };
+    // `lookup` is overloaded and the spy takes the single-address type; the caller asks for all.
+    using _ = spyOn(dns, "lookup").mockResolvedValue(Object.assign([address], address));
     fetchMock = installFetchMock(() =>
       Response.json({
         choices: [{ message: { content: "ok" }, finish_reason: "stop" }],

@@ -198,6 +198,17 @@ describe("renderer-mail-html :: steps block", () => {
     expect(html).toMatch(/color:#5A6170;font-weight:400">Behoben/);
   });
 
+  test("a list of passed keys drops the earlier stages that were never reported", () => {
+    const html = renderSteps(["reported", "resolved"]);
+    expect(html).not.toContain("Untersucht");
+    expect(html).toContain("Gemeldet");
+    expect(barColors(html)).toEqual(["#F2B53A", "#F2B53A"]);
+
+    const open = renderSteps(["reported"]);
+    expect(open).toContain("Behoben");
+    expect(barColors(open)).toEqual(["#F2B53A", "#ECEDEA", "#ECEDEA"]);
+  });
+
   test("an unknown or missing stage leaves every stage open", () => {
     expect(barColors(renderSteps("closed"))).toEqual(["#ECEDEA", "#ECEDEA", "#ECEDEA"]);
     expect(barColors(renderSteps(undefined))).toEqual(["#ECEDEA", "#ECEDEA", "#ECEDEA"]);

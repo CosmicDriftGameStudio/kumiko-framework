@@ -10,6 +10,7 @@ import type { KumikoError } from "./kumiko-error.ts";
 // response (e.g. internal_error in production). An app's own reason not covered
 // by `errorDocs` links to the framework page of its error code, unless the app
 // overrode that code too (then there is no page and the field is absent).
+// `errorDocs: { page }` replaces the link of every error with that one URL.
 export type ErrorResponseBody = {
   readonly error: {
     readonly code: string;

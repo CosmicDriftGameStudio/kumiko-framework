@@ -342,22 +342,31 @@ export function TimeseriesChart({
   const span = Math.max(1, windowEndMs - windowStartMs);
   const xOf = (atMs: number) =>
     Math.max(0, Math.min(1, (atMs - windowStartMs) / span)) * TIMESERIES_VIEW_WIDTH;
+  // A lone value stands at its time, kept inside the box; without any time extent it is centred.
+  const dotXOf = (atMs: number) =>
+    windowEndMs > windowStartMs
+      ? Math.max(
+          SINGLE_POINT_RADIUS,
+          Math.min(TIMESERIES_VIEW_WIDTH - SINGLE_POINT_RADIUS, xOf(atMs)),
+        )
+      : TIMESERIES_VIEW_WIDTH / 2;
   const color = TONE_VAR[tone];
   const hasReferenceLines = drawableLines.length > 0;
 
   const renderSeries = (): ReactNode => {
     if (lineSet !== undefined) {
       return lineSet.map((line) => (
-        <TimeseriesLinePath key={line.key} line={line} xOf={xOf} yOf={yOf} />
+        <TimeseriesLinePath key={line.key} line={line} xOf={xOf} dotXOf={dotXOf} yOf={yOf} />
       ));
     }
-    const singleValue = values.length === 1 ? values[0] : undefined;
-    if (singleValue !== undefined) {
+    const measured = points.filter((p) => p.value !== null);
+    const single = measured.length === 1 ? measured[0] : undefined;
+    if (single !== undefined && single.value !== null) {
       return (
         <circle
           data-testid="timeseries-single-point"
-          cx={TIMESERIES_VIEW_WIDTH / 2}
-          cy={clampDotY(yOf(singleValue), TIMESERIES_VIEW_HEIGHT)}
+          cx={dotXOf(single.atMs)}
+          cy={clampDotY(yOf(single.value), TIMESERIES_VIEW_HEIGHT)}
           r={SINGLE_POINT_RADIUS}
           fill={color}
         />
@@ -526,19 +535,20 @@ function TimeseriesArea({
 function TimeseriesLinePath({
   line,
   xOf,
+  dotXOf,
   yOf,
 }: {
   readonly line: TimeseriesLine;
   readonly xOf: (atMs: number) => number;
+  readonly dotXOf: (atMs: number) => number;
   readonly yOf: (value: number) => number;
 }): ReactNode {
   const drawn = line.points.flatMap((p) =>
-    p.value === null ? [] : [{ x: xOf(p.atMs), y: yOf(p.value) }],
+    p.value === null ? [] : [{ atMs: p.atMs, x: xOf(p.atMs), y: yOf(p.value) }],
   );
   const only = drawn.length === 1 ? drawn[0] : undefined;
   if (only !== undefined) {
-    const cx = TIMESERIES_VIEW_WIDTH / 2;
-    return <circle cx={cx} cy={only.y} r={SINGLE_POINT_RADIUS} fill={line.color} />;
+    return <circle cx={dotXOf(only.atMs)} cy={only.y} r={SINGLE_POINT_RADIUS} fill={line.color} />;
   }
   return (
     <path

@@ -142,7 +142,7 @@ type TestStackOptions = {
   rateLimitNowMs?: () => number; // Time source of the stack's rate-limit resolver, so tests can freeze the clock instead of racing the window.
   instanceId?: string; // Forwarded to buildServer's `ServerOptions.instanceId`.
   trustedProxyHops?: number; // Forwarded to buildServer's top-level `ServerOptions.trustedProxyHops` — see there.
-  errorDocs?: ErrorDocsConfig; // Links the app's own error reasons to its own docs (`docsUrl` in error responses); framework reasons keep the framework docs link.
+  errorDocs?: ErrorDocsConfig; // Links the app's own error reasons to its own docs (`docsUrl` in error responses); framework reasons keep the framework docs link, `{ page }` links every error to that page.
   sharedRedisWith?: TestStack; // Second stack on the Redis namespace of `owner`: own connection, same keyPrefix, so rate-limit buckets, locks, idempotency keys and the cache-sync channel are shared across both.
   cacheSync?: boolean; // Publish/receive cache invalidations (tenant timezone, file providers, tier sets) over Redis Pub/Sub, namespaced by this stack's keyPrefix.
   validateBoot?: "full"; // "full" runs the prod-boot validateBoot over `features` (screens and ref entities across features included).

@@ -64,7 +64,7 @@ Status: 200
 
 | Code | HTTP-Status | Bedeutung |
 | --- | --- | --- |
-| `validation_error` | 400 | Die Daten in `payload` passen nicht zu den Feldern des Aufrufs. `details` nennt die Felder. `unknown_field` heißt dort: Das Feld gibt es nicht. |
+| `validation_error` | 400 | Die Daten in `payload` passen nicht zu den Feldern des Aufrufs. `details` nennt die Felder. `unknown_field` kommt nur, wenn die Liste `fields` einer Listenabfrage ein Feld nennt, das sie nicht liefern kann. Sonst wird ein unbekannter Schlüssel in `payload` ohne Fehler ignoriert, auch beim Schreiben: Prüfe die Schreibweise. |
 | `not_found` | 404 | Der Datensatz existiert nicht oder du darfst ihn nicht sehen. |
 | `unprocessable` | 422 | Die Daten sind gültig, aber eine Regel lehnt die Änderung ab. `details.reason` nennt die Regel. |
 
@@ -145,7 +145,7 @@ Status: 200
 
 | Code | HTTP-Status | Bedeutung |
 | --- | --- | --- |
-| `validation_error` | 400 | Die Daten in `payload` passen nicht zu den Feldern des Aufrufs. `details` nennt die Felder. `unknown_field` heißt dort: Das Feld gibt es nicht. |
+| `validation_error` | 400 | Die Daten in `payload` passen nicht zu den Feldern des Aufrufs. `details` nennt die Felder. `unknown_field` kommt nur, wenn die Liste `fields` einer Listenabfrage ein Feld nennt, das sie nicht liefern kann. Sonst wird ein unbekannter Schlüssel in `payload` ohne Fehler ignoriert, auch beim Schreiben: Prüfe die Schreibweise. |
 
 [Dazu kommen die Fehler bei jedem Aufruf](#errors-every-call)
 
@@ -239,7 +239,7 @@ Status: 200
 
 | Code | HTTP-Status | Bedeutung |
 | --- | --- | --- |
-| `validation_error` | 400 | Die Daten in `payload` passen nicht zu den Feldern des Aufrufs. `details` nennt die Felder. `unknown_field` heißt dort: Das Feld gibt es nicht. |
+| `validation_error` | 400 | Die Daten in `payload` passen nicht zu den Feldern des Aufrufs. `details` nennt die Felder. `unknown_field` kommt nur, wenn die Liste `fields` einer Listenabfrage ein Feld nennt, das sie nicht liefern kann. Sonst wird ein unbekannter Schlüssel in `payload` ohne Fehler ignoriert, auch beim Schreiben: Prüfe die Schreibweise. |
 | `not_found` | 404 | Der Datensatz existiert nicht oder du darfst ihn nicht sehen. |
 | `version_conflict` | 409 | Der Datensatz hat sich nach deinem Lesen geändert. Lies ihn neu und wiederhole mit der neuen `version`. |
 | `unprocessable` | 422 | Die Daten sind gültig, aber eine Regel lehnt die Änderung ab. `details.reason` nennt die Regel. |
@@ -302,7 +302,7 @@ Status: 200
 
 | Code | HTTP-Status | Bedeutung |
 | --- | --- | --- |
-| `validation_error` | 400 | Die Daten in `payload` passen nicht zu den Feldern des Aufrufs. `details` nennt die Felder. `unknown_field` heißt dort: Das Feld gibt es nicht. |
+| `validation_error` | 400 | Die Daten in `payload` passen nicht zu den Feldern des Aufrufs. `details` nennt die Felder. `unknown_field` kommt nur, wenn die Liste `fields` einer Listenabfrage ein Feld nennt, das sie nicht liefern kann. Sonst wird ein unbekannter Schlüssel in `payload` ohne Fehler ignoriert, auch beim Schreiben: Prüfe die Schreibweise. |
 | `not_found` | 404 | Der Datensatz existiert nicht oder du darfst ihn nicht sehen. |
 
 [Dazu kommen die Fehler bei jedem Aufruf](#errors-every-call)
@@ -364,7 +364,7 @@ Status: 200
 
 | Code | HTTP-Status | Bedeutung |
 | --- | --- | --- |
-| `validation_error` | 400 | Die Daten in `payload` passen nicht zu den Feldern des Aufrufs. `details` nennt die Felder. `unknown_field` heißt dort: Das Feld gibt es nicht. |
+| `validation_error` | 400 | Die Daten in `payload` passen nicht zu den Feldern des Aufrufs. `details` nennt die Felder. `unknown_field` kommt nur, wenn die Liste `fields` einer Listenabfrage ein Feld nennt, das sie nicht liefern kann. Sonst wird ein unbekannter Schlüssel in `payload` ohne Fehler ignoriert, auch beim Schreiben: Prüfe die Schreibweise. |
 
 [Dazu kommen die Fehler bei jedem Aufruf](#errors-every-call)
 

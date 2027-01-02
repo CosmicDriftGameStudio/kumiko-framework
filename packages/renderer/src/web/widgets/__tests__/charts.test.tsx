@@ -112,6 +112,22 @@ const renderSeries = (props: Partial<TimeseriesProps> = {}) =>
     />,
   ).container;
 
+describe("TimeseriesChart single measurement", () => {
+  const dotAt = (atMs: number) =>
+    Number(
+      renderSeries({ points: [{ atMs, value: 42 }] })
+        .querySelector('[data-testid="timeseries-single-point"]')
+        ?.getAttribute("cx"),
+    );
+
+  test("the dot stands at its time and stays inside the chart at both edges", () => {
+    expect(dotAt(500)).toBe(75);
+    expect(dotAt(0)).toBeGreaterThan(0);
+    expect(dotAt(2000)).toBeLessThan(300);
+    expect(dotAt(2000)).toBeGreaterThan(290);
+  });
+});
+
 describe("TimeseriesChart axes and height", () => {
   const textsOf = (container: HTMLElement, selector: string) =>
     [...container.querySelectorAll(selector)].map((node) => node.textContent);

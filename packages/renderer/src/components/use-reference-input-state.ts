@@ -118,5 +118,6 @@ export function useReferenceInputState(
     createdWithoutIdWarning,
     handleCreated,
     handleSearchChange,
+    isSearching: searchTerm !== "",
   };
 }

@@ -71,7 +71,7 @@ export type ServerOptions = {
   // deprecated `auth.trustedProxyHops`. Default 0 = trust no proxy header,
   // only the socket address (or "unknown") counts — see client-ip.ts.
   trustedProxyHops?: number;
-  /** Links the app's own error reasons to its own docs (`docsUrl` in error responses). Framework reasons keep linking to the framework docs. */
+  /** Links the app's own error reasons to its own docs (`docsUrl` in error responses); framework reasons keep linking to the framework docs. `{ page }` links every error to that page. */
   errorDocs?: ErrorDocsConfig;
   // No `files` option: file-storage is wired by mounting `file-foundation` +
   // a `file-provider-*` feature. Upload routes, ctx.services.files and the GDPR jobs

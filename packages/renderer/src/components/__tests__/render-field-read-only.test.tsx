@@ -231,3 +231,15 @@ describe("a renderer with a React cell and a native format", () => {
     expect(screen.getByTestId(drawn).textContent).toBe(isRegistered ? "cell" : "file-1");
   });
 });
+
+const marked: (boolean | undefined)[] = [];
+function MarkProbe({ required }: { readonly required?: boolean }) {
+  marked.push(required);
+  return null;
+}
+
+test("a required field nobody can change is not marked as required", () => {
+  showField(viewField({ required: true }), { primitives: { Field: MarkProbe } });
+  showReadOnly({ required: true }, { primitives: { Field: MarkProbe } });
+  expect(marked).toEqual([true, false]);
+});

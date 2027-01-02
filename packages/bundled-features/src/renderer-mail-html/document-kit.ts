@@ -124,13 +124,21 @@ export function createDocumentHandlebars(format: DocumentFormat): typeof Handleb
   return hbs;
 }
 
-// An unknown stage value reaches no stage: the row shows all stages as open.
+function stepKeyOf(value: unknown): string | undefined {
+  return typeof value === "string" || typeof value === "number" ? String(value).trim() : undefined;
+}
+
+// An unknown stage value reaches no stage: the row shows all stages as open. A list holds the stages
+// actually passed, the last one being current: an earlier stage missing from it is not shown.
 function isStepInState(value: unknown, index: unknown, keys: unknown, state: unknown): boolean {
   if (typeof index !== "number" || typeof keys !== "string") return false;
-  const current =
-    typeof value === "string" || typeof value === "number"
-      ? keys.split(",").indexOf(String(value).trim())
-      : -1;
+  const stepKeys = keys.split(",");
+  const passed = Array.isArray(value) ? value.map(stepKeyOf) : undefined;
+  const currentKey = stepKeyOf(passed === undefined ? value : passed.at(-1));
+  const current = currentKey === undefined ? -1 : stepKeys.indexOf(currentKey);
+  if (state === "shown") {
+    return passed === undefined || index >= current || passed.includes(stepKeys[index]);
+  }
   if (current < 0) return false;
   return state === "current" ? index === current : index <= current;
 }

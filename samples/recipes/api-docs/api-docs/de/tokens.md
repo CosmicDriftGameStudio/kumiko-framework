@@ -90,7 +90,7 @@ Bei einem Fehler ist der HTTP-Status 4xx oder 5xx und der Body enthält `error`.
 | Code | HTTP-Status | Bedeutung |
 | --- | --- | --- |
 | `ambiguous_auth` | 400 | Der Aufruf enthielt Session-Cookie und Token. Sende nur eines von beiden. |
-| `validation_error` | 400 | Die Daten in `payload` passen nicht zu den Feldern des Aufrufs. `details` nennt die Felder. `unknown_field` heißt dort: Das Feld gibt es nicht. |
+| `validation_error` | 400 | Die Daten in `payload` passen nicht zu den Feldern des Aufrufs. `details` nennt die Felder. `unknown_field` kommt nur, wenn die Liste `fields` einer Listenabfrage ein Feld nennt, das sie nicht liefern kann. Sonst wird ein unbekannter Schlüssel in `payload` ohne Fehler ignoriert, auch beim Schreiben: Prüfe die Schreibweise. |
 | `invalid_token` | 401 | Der Token ist unbekannt, widerrufen oder abgelaufen. |
 | `missing_token` | 401 | Der Header `Authorization` fehlt. |
 | `unauthenticated` | 401 | Es wurden keine gültigen Zugangsdaten gesendet. |

@@ -107,9 +107,10 @@ function FieldLabelElement({
       )}
     >
       {/* An inline label sits beside a checkbox and may carry legal text that
-          must stay readable in full, so it wraps instead of truncating; so does a settings row's. */}
+          must stay readable in full, so it wraps instead of truncating; so does a settings row's.
+          On a phone every label wraps: there is no hover to read the title. */}
       <span
-        className={layout === "inline" || layout === "row" ? undefined : "truncate"}
+        className={layout === "inline" || layout === "row" ? undefined : "sm:truncate"}
         title={typeof label === "string" ? label : undefined}
       >
         {label}

@@ -1,12 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import userEvent from "@testing-library/user-event";
 import type { ReactElement, ReactNode } from "react";
+import { createMockDispatcher } from "../../testing.ts";
 import { cleanup, render, screen } from "../../web/__tests__/test-utils.tsx";
 
 await import("../test-setup/react-native-web-alias.ts");
 const { NativeField } = await import("../field.tsx");
 const { NativeInput } = await import("../input.tsx");
 const { NativeText } = await import("../text.tsx");
+const { fieldOf, showField } = await import("../../components/__tests__/_render-field-stage.tsx");
 
 afterEach(cleanup);
 
@@ -420,5 +422,29 @@ describe("NativeField required mark", () => {
       </NativeField>,
     );
     expect(screen.queryByText("*")).toBeNull();
+  });
+});
+
+describe("a set reference", () => {
+  test("can be emptied through its None row", async () => {
+    const assignee = fieldOf(
+      {
+        name: "task",
+        fields: { assignee: { type: "reference", entity: "shop:widget", labelField: "name" } },
+      },
+      "assignee",
+      { assignee: "w1" },
+    );
+    const dispatcher = createMockDispatcher({
+      query: async () => ({
+        isSuccess: true,
+        data: { rows: [{ id: "w1", name: "Router" }], nextCursor: null },
+      }),
+    });
+    const { changes } = showField(assignee, { dispatcher, primitives: { Input: NativeInput } });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("combobox"));
+    await user.click(await screen.findByRole("option", { name: "None" }));
+    expect(changes).toEqual([null]);
   });
 });
