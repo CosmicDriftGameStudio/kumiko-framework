@@ -137,9 +137,11 @@ function JoinLinkPanel({ joinPath }: { readonly joinPath: AuthPath }): ReactNode
             <Text variant="small">{t(`tenant.members.roleHint.${role}`)}</Text>
           )}
           {url === null ? (
-            <Button disabled={busy} onClick={() => write(AuthHandlers.joinLinkCreate, { role })}>
-              {t("auth.joinLink.create")}
-            </Button>
+            <div className="flex">
+              <Button disabled={busy} onClick={() => write(AuthHandlers.joinLinkCreate, { role })}>
+                {t("auth.joinLink.create")}
+              </Button>
+            </div>
           ) : (
             <>
               <div className="flex flex-col gap-2 sm:flex-row">

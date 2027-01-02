@@ -469,6 +469,8 @@ function confirmInDialogFor(input: {
     screen.formLink,
     screen.mailto,
     screen.footerActions,
+    // The dialog draws no slots, and a letter preview beside the button is what the person approves.
+    screen.slots,
   ].some((feature) => feature !== undefined);
   if (needsThePage || !input.canFill()) return {};
   const sentence = input

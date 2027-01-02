@@ -8,20 +8,20 @@ verified: 2026-11-16
 What you can rely on before Kumiko cuts a 1.0, and what changes as it
 approaches one.
 
-## Current status: pre-1.0 (`0.x`) until January 2027
+## Current status: pre-1.0 (`0.x`)
 
-Kumiko is pre-1.0. Breaking changes land directly on `main` and ship in the
-next minor release. There is no deprecation window and no parallel-support
-period. Every breaking change carries a migration note in its package's
-`CHANGELOG.md` and `changes.json`; some also ship a codemod. The root
-[`CHANGELOG.md`](../../CHANGELOG.md) links all package changelogs.
+Kumiko is pre-1.0 and in beta since 0.432.0. Breaking changes land directly on
+`main` and ship in the next minor release. There is no deprecation window and
+no parallel-support period. Every breaking change carries a migration note in
+its package's `CHANGELOG.md` and `changes.json`; some also ship a codemod. The
+root [`CHANGELOG.md`](../../CHANGELOG.md) links all package changelogs.
 
 The AI packages are younger than the core and change more often until 1.0; their breaking changes go through the changelog and `kumiko-upgrade` like all others.
 
-## Beta from January 2027
+## Beta since 0.432.0
 
-The first release train in the first week of January 2027 starts the beta.
-The plan with the remaining work is
+The first release train, 0.432.0 in January 2027, started the beta. The plan
+with the remaining work is
 [`docs/plans/release-channels-beta-1.0.md`](../plans/release-channels-beta-1.0.md).
 
 - The npm dist-tag `latest` moves only with a release train, every two weeks.
@@ -39,9 +39,8 @@ The plan with the remaining work is
 
 ## What this means if you build on Kumiko today
 
-- Until the beta, pin the exact version you depend on (workspace `resolutions`
-  or a locked npm version) rather than a range, because a minor bump can remove
-  or rename an API. From the beta on, `^0.X.0` on `latest` is safe.
+- A minor bump can remove or rename an API. `^0.X.0` on `latest` stays within
+  one minor version and is safe; move to the next minor on purpose.
 - Before bumping, run `bunx kumiko-upgrade` to list every change between your
   installed and the target version, and `bunx kumiko-upgrade --apply` to run
   the codemods of pending breaking changes.
@@ -93,7 +92,7 @@ The guard fails on pending changelog entries and once for every open
 
 ## Release window
 
-- The Version PR is merged only by the framework owner (a person, never an agent session) once the work package is green. Until the beta there is no fixed release day; from January 2027 the Version PR is the release train and is merged every two weeks on the same weekday.
+- The Version PR is merged only by the framework owner (a person, never an agent session) once the work package is green. The Version PR is the release train and is merged every two weeks on the same weekday.
 - A `breaking` entry needs a non-empty `migration` text, and `codemod` where one
   can be automated. Without a codemod it lands in the consumer's `pendingManual`
   list, see above. `scripts/guard-changes-json.ts` enforces `migration`;

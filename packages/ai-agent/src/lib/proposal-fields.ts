@@ -1,7 +1,11 @@
 // @runtime client
 
 import { handlerFieldLabelKey } from "@cosmicdrift/kumiko-framework/ui-types";
-import { fieldLabelKey, fieldOptionLabelKey } from "@cosmicdrift/kumiko-renderer/headless";
+import {
+  fieldLabelKey,
+  fieldOptionLabelKey,
+  formatMoney,
+} from "@cosmicdrift/kumiko-renderer/headless";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import type { AttachmentRef } from "../attachments.ts";
 import { sanitizeAgentLabel } from "../label.ts";
@@ -61,6 +65,15 @@ function hasText(value: unknown): value is string {
 /** An explicit `null` or empty list clears the field: the card has to show it. */
 function isClearedValue(value: unknown): boolean {
   return value === null || (Array.isArray(value) && value.length === 0);
+}
+
+// Only the exact shape of a money field, in minor units: any further key would vanish from the card.
+function moneyText(value: unknown, locale: string | undefined): string | undefined {
+  if (!isPlainObject(value) || Object.keys(value).length !== 2) return undefined;
+  const { amount, currency } = value;
+  if (!Number.isSafeInteger(amount) || typeof amount !== "number") return undefined;
+  if (typeof currency !== "string" || !/^[A-Z]{3}$/.test(currency)) return undefined;
+  return formatMoney(amount, currency, { ...(locale !== undefined && { locale }) });
 }
 
 function isNestedValue(value: unknown): boolean {
@@ -198,7 +211,7 @@ export function proposalFieldRows(
     if (Array.isArray(value) && value.every(isPrimitive)) {
       return value.map((item) => display(key, String(item))).join(", ");
     }
-    return COLLAPSED_MARKER;
+    return moneyText(value, locale) ?? COLLAPSED_MARKER;
   }
 
   function referencedName(listKey: string, nameKey: string, name: string): string | undefined {
@@ -243,6 +256,8 @@ export function proposalFieldRows(
   }
 
   function nestedRows(key: string, label: string, value: unknown): readonly ProposalFieldRow[] {
+    const money = moneyText(value, locale);
+    if (money !== undefined) return [{ id: key, label, value: money }];
     if (isPlainObject(value)) {
       const children = childrenOf(key, key, value);
       return [{ id: key, label, value: children.length === 0 ? COLLAPSED_MARKER : "", children }];
@@ -255,6 +270,8 @@ export function proposalFieldRows(
       const position = `${label} ${index + 1}`;
       if (isPrimitive(element))
         return { id, label: position, value: display(key, String(element)) };
+      const amount = moneyText(element, locale);
+      if (amount !== undefined) return { id, label: position, value: amount };
       if (!isPlainObject(element)) return { id, label: position, value: COLLAPSED_MARKER };
       const nameKey = elementNameKey(element);
       const name = nameKey === undefined ? undefined : element[nameKey];

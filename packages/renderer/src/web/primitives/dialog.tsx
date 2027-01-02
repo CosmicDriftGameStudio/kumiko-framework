@@ -145,7 +145,7 @@ export function DefaultDialog({
       closeLabel={t("kumiko.dialog.close")}
       noAriaDescription={description === undefined}
       contentClassName={cn(
-        "grid w-full max-w-lg max-h-[90dvh] overflow-y-auto gap-4 border bg-card p-6 shadow-lg rounded-lg focus:outline-hidden",
+        "grid w-full max-w-lg has-[table]:max-w-4xl max-h-[90dvh] overflow-y-auto gap-4 border bg-card p-6 shadow-lg rounded-lg focus:outline-hidden",
         PHONE_SHEET_CLASS,
       )}
       // Radix's default initial focus lands on the first focusable in DOM order, which is Cancel

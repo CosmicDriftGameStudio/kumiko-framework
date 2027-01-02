@@ -17,6 +17,10 @@ function fakeFetch(respond: (url: string, init: RequestInit) => Promise<Response
   return mock(respond) as unknown as typeof globalThis.fetch;
 }
 
+function sseResponse(body: BodyInit): Response {
+  return new Response(body, { headers: { "content-type": "text/event-stream" } });
+}
+
 /** A dispatcher whose fetch always answers with `body`, plus the captured requests. */
 function live({
   status = 200,
@@ -325,7 +329,7 @@ describe("createLiveDispatcher", () => {
     const calls: Array<{ url: string; init: RequestInit }> = [];
     const fetch = fakeFetch(async (url, init) => {
       calls.push({ url, init });
-      return new Response(sse, { status: 200, headers: { "content-type": "text/event-stream" } });
+      return sseResponse(sse);
     });
 
     const disp = createLiveDispatcher({ fetch, readCsrf: () => "csrf-s" });
@@ -371,6 +375,18 @@ describe("createLiveDispatcher", () => {
     const thrown = await thrownBy(disp.stream("app:stream:x:tail", {}, { signal }));
 
     expect(thrown).toMatchObject({ code: "aborted" });
+  });
+
+  const busy = JSON.stringify({ code: "ai_provider_busy", i18nKey: "x", message: "busy" });
+  const droppedBody = () =>
+    new ReadableStream({ start: (body) => body.error(new TypeError("network error")) });
+  test.each([
+    ["an error frame", "online", () => sseResponse(`event: error\ndata: ${busy}\n\n`)],
+    ["a dropped connection", "offline", () => sseResponse(droppedBody())],
+  ] as const)("stream: after %s the app is %s", async (_case, status, respond) => {
+    const disp = createLiveDispatcher({ fetch: fakeFetch(async () => respond()) });
+    expect(await thrownBy(disp.stream("app:stream:x:tail", {}))).toBeDefined();
+    expect(disp.statusStore.getSnapshot()).toBe(status);
   });
 
   test("subscribeStatus returns unsubscribe handle", async () => {

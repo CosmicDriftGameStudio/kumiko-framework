@@ -148,7 +148,9 @@ export function createLiveTransport(options: LiveDispatcherOptions) {
       // body — both must map to the same `aborted` envelope so hooks
       // (useStreamHandler) can ignore user-cancel without an error toast.
       if (isAbortError(e) || opts?.signal?.aborted) throw buildAbortError();
-      observeNetworkOutcome(false);
+      // A DispatcherError (plain object) came from the answer itself, e.g. an error frame: the
+      // server was reached. Only a failed read throws a real Error.
+      if (e instanceof Error) observeNetworkOutcome(false);
       throw e;
     }
   }
