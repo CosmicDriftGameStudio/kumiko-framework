@@ -51,6 +51,7 @@ export function createIssueLoginLinkHandler(opts: LoginLinkOptions) {
 
   return defineWriteHandler<"issue-login-link", typeof IssueLoginLinkSchema, IssueLoginLinkData>({
     name: "issue-login-link",
+    returnsSecret: true,
     schema: IssueLoginLinkSchema,
     // In-process callers only (system identity): the response carries a working sign-in credential.
     access: { roles: access.system },

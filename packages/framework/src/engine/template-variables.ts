@@ -2,6 +2,7 @@ import type {
   TemplateImagesVariableDef,
   TemplateListVariableDef,
   TemplateScalarVariableDef,
+  TemplateStepsVariableDef,
   TemplateVariableDef,
   TemplateVariables,
 } from "@cosmicdrift/kumiko-types/config";
@@ -37,6 +38,9 @@ export const templateVariable = {
     opts: CommonOptions & { readonly example?: number } = {},
   ): TemplateScalarVariableDef => ({ type: "percent", ...opts }),
   images: (opts: CommonOptions = {}): TemplateImagesVariableDef => ({ type: "images", ...opts }),
+  steps: (
+    opts: CommonOptions & { readonly example?: string | readonly string[] } = {},
+  ): TemplateStepsVariableDef => ({ type: "steps", ...opts }),
   list: (
     item: Readonly<Record<string, TemplateScalarVariableDef>>,
     opts: CommonOptions & { readonly example?: readonly Readonly<Record<string, unknown>>[] } = {},
@@ -89,8 +93,11 @@ const imageEntrySchema = z.union([
 
 const imagesSchema = z.union([z.string(), z.array(imageEntrySchema)]);
 
+const stepsSchema = z.union([z.string(), z.array(z.string()).nonempty()]);
+
 function variableToZod(def: TemplateVariableDef): z.ZodType {
   if (def.type === "images") return imagesSchema;
+  if (def.type === "steps") return stepsSchema;
   if (def.type !== "list") return scalarToZod(def);
   return z.array(
     z.object(

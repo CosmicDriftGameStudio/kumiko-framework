@@ -50,6 +50,7 @@ const PREAUTH_TENANT_REASON =
 export function createEnableEmailStartPreauthHandler(opts: EnableEmailStartPreauthOptions) {
   return defineWriteHandler({
     name: "enable-email-start-preauth",
+    returnsSecret: true,
     schema: z.object({ preauthSetupToken: z.string().min(1) }),
     access: { roles: ["anonymous"] },
     tenantlessAnonymous: true,

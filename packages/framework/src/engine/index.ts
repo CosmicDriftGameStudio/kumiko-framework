@@ -33,6 +33,7 @@ export type {
   ReferenceDataDef,
   TemplateListVariableDef,
   TemplateScalarVariableDef,
+  TemplateStepsVariableDef,
   TemplateVariableDef,
   TemplateVariables,
   TranslationEntry,

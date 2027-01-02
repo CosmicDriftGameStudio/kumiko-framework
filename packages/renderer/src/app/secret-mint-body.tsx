@@ -252,6 +252,7 @@ export function SecretMintBody({ schema, screen, translate }: SecretMintBodyProp
         ),
       })}
       writeCommand={screen.handler}
+      {...(screen.returnsSecret && { answerHoldsSecret: true })}
       payloadMode="values"
       onSubmit={handleSubmitted}
       fillScreenHeight

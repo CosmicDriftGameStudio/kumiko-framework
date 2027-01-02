@@ -253,7 +253,7 @@ const TENANT_TIER_RESOLVER_EXT: "tenantTierResolver"; // Extension name under wh
 const WEBHOOK_ENTITY_VERBS: WebhookEntityVerb[];
 const access: { all; admin; systemAdmin; system; privileged; builtinUserRoles; tenantMembers; anonymous; roles; withSystem };
 const entityListSchema;
-const templateVariable: { text; link; richText; money; date; percent; images; list };
+const templateVariable: { text; link; richText; money; date; percent; images; steps; list };
 ```
 
 ## Classes
@@ -282,6 +282,7 @@ type ActionFormScreenDefinition = ScreenFrame & ScreenFillHeight & {
   linkPrefillFields?: string[]; // Fields a plain link may fill from its URL query (`?userCode=...`), for forms no navigate action leads to, such as a code from a device flow.
   writeExcludedFields?: string[]; // Derived by buildAppSchema from the `excludedFields` of the called `handler`; the form shows these fields read-only, not required and never in the payload.
   submitPrefilled?: boolean; // Submit is enabled without edits: values seeded from navigate `params` count as the user's intent.
+  returnsSecret?: true; // Derived by buildAppSchema from the called `handler`: its answer is not kept long enough to promise a safe resend after a lost one.
   handler: string; // Write-handler QN called on submit.
   fields: Readonly<Record<string, ActionFormFieldDefinition>>; // Form shape: field map by name.
   derive?: Readonly<Record<string, FormFieldDerivation>>; // Fields computed from other fields, shown read-only and recomputed on every change.
@@ -1819,6 +1820,7 @@ type SecretMintScreenDefinition = ScreenFrame & { // Mint form → one-time reve
     query: string;
   }; // Query run without parameters when the form opens, like an actionForm `load` with `singleton: true`.
   submitPrefilled?: boolean; // Submit is enabled without edits: values seeded from navigate `params` count as the user's intent.
+  returnsSecret?: true; // Derived by buildAppSchema — see ActionFormScreenDefinition.returnsSecret.
   handler: string; // Write-handler QN dispatched on submit.
   fields: Readonly<Record<string, FormFieldDefinition>>;
   layout: EditLayout;
@@ -1897,7 +1899,11 @@ type TemplateListVariableDef = TemplateVariableCommon & {
   example?: Readonly<Record<string, unknown>>[];
 };
 type TemplateScalarVariableDef = (TemplateVariableCommon & { type: "text"; example?: string; }) | (TemplateVariableCommon & { type: "link"; example?: string; }) | (TemplateVariableCommon & { type: "richText"; example?: string; }) | (TemplateVariableCommon & { type: "money"; example?: number | { amount: number; currency: string; }; }) | (TemplateVariableCommon & { type: "date"; example?: string; }) | (TemplateVariableCommon & { type: "percent"; example?: number; });
-type TemplateVariableDef = TemplateScalarVariableDef | TemplateListVariableDef | TemplateImagesVariableDef;
+type TemplateStepsVariableDef = TemplateVariableCommon & {
+  type: "steps";
+  example?: string | string[];
+};
+type TemplateVariableDef = TemplateScalarVariableDef | TemplateListVariableDef | TemplateImagesVariableDef | TemplateStepsVariableDef;
 type TemplateVariables = Readonly<Record<string, TemplateVariableDef>>;
 type TenantDataDestroyHook = (ctx: TenantDataHookCtx) => Promise<TenantDestroyHookResult | void>;
 type TenantDataDestroyPhase = "app-data" | "tenant-row";
@@ -2089,6 +2095,7 @@ type WriteHandlerDef = {
   description?: string;
   agent?: AgentHandlerHints;
   excludedFields?: string[]; // Fields a generic create/update handler never writes (`excludeFields`).
+  returnsSecret?: true; // The answer holds something that is shown only once, so the retry cache keeps it only briefly.
   unsafeSkipTransitionGuard?: boolean;
   rateLimit?: RateLimitDeclaration;
   additionalRateLimits?: PayloadRateLimitOption[]; // Per-payload-field limits, e.g. per recipient address.
@@ -2123,6 +2130,7 @@ type WriteHandlerDefinition<TName extends string = string, TSchema extends ZodTy
   dispatchOnly?: boolean;
   runsWhenFeatureOff?: boolean;
   tenantlessAnonymous?: boolean;
+  returnsSecret?: true; // The answer holds something that is shown only once, so the retry cache keeps it only briefly.
   transaction?: WriteHandlerTransactionMode;
   handler: (event: PreparedWriteEvent<z.infer<TSchema>, PreparedOrSkipped<TPrepared, TWhenNested>>, context: HandlerContext<TMap>) => Promise<WriteResult<TData>>;
   perform?: PipelineDef<z.infer<TSchema>, TData>;
@@ -2146,6 +2154,7 @@ type WriteHandlerInput<TName extends string = string, TSchema extends ZodType = 
   dispatchOnly?: boolean;
   runsWhenFeatureOff?: boolean;
   tenantlessAnonymous?: boolean;
+  returnsSecret?: true; // The answer holds something that is shown only once, so the retry cache keeps it only briefly.
   transaction?: WriteHandlerTransactionMode;
 };
 type WriteResult<TData = unknown> =

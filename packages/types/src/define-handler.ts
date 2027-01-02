@@ -66,6 +66,8 @@ export type WriteHandlerDefinition<
   readonly dispatchOnly?: boolean;
   readonly runsWhenFeatureOff?: boolean;
   readonly tenantlessAnonymous?: boolean;
+  /** The answer holds something that is shown only once, so the retry cache keeps it only briefly. */
+  readonly returnsSecret?: true;
   readonly transaction?: WriteHandlerTransactionMode;
   readonly handler: (
     event: PreparedWriteEvent<z.infer<TSchema>, PreparedOrSkipped<TPrepared, TWhenNested>>,
@@ -124,6 +126,8 @@ export type WriteHandlerInput<
   readonly dispatchOnly?: boolean;
   readonly runsWhenFeatureOff?: boolean;
   readonly tenantlessAnonymous?: boolean;
+  /** The answer holds something that is shown only once, so the retry cache keeps it only briefly. */
+  readonly returnsSecret?: true;
   readonly transaction?: WriteHandlerTransactionMode;
 } & ( // A literal `systemScope: true` switches the handler's context; absent keeps HandlerContext.
   | ({ readonly systemScope?: undefined } & WriteHandlerBody<

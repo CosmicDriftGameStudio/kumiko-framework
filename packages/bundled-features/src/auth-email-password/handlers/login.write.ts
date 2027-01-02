@@ -457,6 +457,7 @@ export function createLoginHandler(opts: LoginHandlerOptions = {}) {
 
   return defineWriteHandler({
     name: "login",
+    returnsSecret: true,
     schema: z.object({
       email: z.email(),
       password: z.string().min(1),

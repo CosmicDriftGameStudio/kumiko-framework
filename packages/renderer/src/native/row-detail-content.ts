@@ -34,6 +34,9 @@ export function shownValueOf(
   return shownText(t, stringValueOf(row, field)).trim();
 }
 
+// Formats draw an empty value as one dash or another (placeholder, en dash, hyphen); none of them is worth a preview line.
+const DASH_ONLY = /^[\s\u2014\u2013-]*$/;
+
 export function detailEntriesOf(
   props: Pick<DataTableProps, "columns">,
   row: ListRowViewModel,
@@ -56,16 +59,21 @@ export function detailEntriesOf(
         !(col.showOnNarrowOnly === true && fullLabels.has(col.label)) &&
         !isUndrawableCell(row, col),
     )
-    .map((col) => {
+    .flatMap((col) => {
       const fileIds = fileDisplayOf(col) === undefined ? [] : fileIdsOf(row.values[col.field]);
       const contactHref = formattedPhoneHref(col.renderer, row.values[col.field]);
+      const text = [
+        detailText(row, col, locale, t, nowMs),
+        shownValueOf(t, row, col.badgeDetailField),
+      ]
+        .filter((part) => part !== "")
+        .join(" · ");
+      // A column the narrow list leaves out is secondary, so the phone's page drops it while empty.
+      if (col.hideOnNarrow === true && fileIds.length === 0 && DASH_ONLY.test(text)) return [];
       return {
         field: col.field,
         label: col.label,
-        value:
-          [detailText(row, col, locale, t, nowMs), shownValueOf(t, row, col.badgeDetailField)]
-            .filter((text) => text !== "")
-            .join(" · ") || EMPTY_VALUE_PLACEHOLDER,
+        value: text || EMPTY_VALUE_PLACEHOLDER,
         tone:
           col.type === "select" || col.badgeToneField !== undefined
             ? statusToneOf(row, col)
@@ -77,8 +85,6 @@ export function detailEntriesOf(
 }
 
 const PREVIEW_ROWS = 5;
-// Formats draw an empty value as one dash or another (placeholder, en dash, hyphen); none of them is worth a preview line.
-const DASH_ONLY = /^[\s\u2014\u2013-]*$/;
 
 /** The card above the row's hold menu: its title and the first filled columns, which the row itself cuts off. */
 export function rowPreviewOf(

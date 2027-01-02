@@ -1048,6 +1048,8 @@ export type WriteHandlerDef = {
   /** Fields a generic create/update handler never writes (`excludeFields`).
    *  Set only when non-empty; the renderer and the agent manifest read it from here. */
   readonly excludedFields?: readonly string[];
+  /** The answer holds something that is shown only once, so the retry cache keeps it only briefly. */
+  readonly returnsSecret?: true;
   readonly unsafeSkipTransitionGuard?: boolean;
   readonly rateLimit?: RateLimitDeclaration;
   /** Per-payload-field limits, e.g. per recipient address. Complements
@@ -1094,13 +1096,9 @@ export type WriteHandlerDef = {
   readonly runsWhenFeatureOff?: boolean;
   /** The only way an anonymous write from the generic HTTP entry runs under SYSTEM_TENANT_ID (default tenant, host resolver or tenantless fallback); without it that write fails with 422 tenant_required. Also enables the tenantless fallback when the host resolves no tenant. Boot requires access.roles: ["anonymous"] and an ip-scoped rateLimit. */
   readonly tenantlessAnonymous?: boolean;
-  // Set when the author wrote a `perform: stepsPipeline(...)` block. Boot-
-  // validators (projection-allowlist) and Designer/AI tooling read this
-  // to inspect the step list. Absent on free-form handlers.
-  // Inline-import is intentional: step.ts imports HandlerContext from
-  // this file, a top-level `import type { PipelineDef } from "./step.js"`
-  // would form a type-only circular import that TS resolves but tooling
-  // (incremental compile, IDEs) sometimes mis-handles.
+  // Set for a `perform: stepsPipeline(...)` block: boot validators and Designer/AI tooling read the steps here.
+  // Inline import on purpose: step.ts imports HandlerContext from this file, and some tooling
+  // (incremental compile, IDEs) mishandles a top-level type-only cycle.
   readonly perform?: import("./step.ts").PipelineDef;
 };
 

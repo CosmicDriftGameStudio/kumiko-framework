@@ -2,6 +2,7 @@ import type {
   HandlerContext,
   TemplateListVariableDef,
   TemplateScalarVariableDef,
+  TemplateStepsVariableDef,
   TemplateVariableDef,
   TemplateVariables,
 } from "@cosmicdrift/kumiko-framework/engine";
@@ -17,7 +18,7 @@ const SAMPLE_LIST_ROWS = 3;
 type LabelText = (label: string) => string;
 
 function exampleFor(
-  def: TemplateScalarVariableDef,
+  def: TemplateScalarVariableDef | TemplateStepsVariableDef,
   example: unknown,
   labelText: LabelText,
 ): unknown {
@@ -25,11 +26,16 @@ function exampleFor(
   return isText && typeof example === "string" ? labelText(example) : example;
 }
 
-function sampleScalar(name: string, def: TemplateScalarVariableDef, labelText: LabelText): unknown {
+function sampleScalar(
+  name: string,
+  def: TemplateScalarVariableDef | TemplateStepsVariableDef,
+  labelText: LabelText,
+): unknown {
   if (def.example !== undefined) return exampleFor(def, def.example, labelText);
   const label = def.label === undefined ? name : labelText(def.label);
   switch (def.type) {
     case "text":
+    case "steps":
       return `[${label}]`;
     case "richText":
       return `<p>[${escapeHtml(label)}]</p>`;

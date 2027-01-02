@@ -106,6 +106,7 @@ const WRITE_HANDLER_KEY_KINDS: Record<keyof WriteHandlerDef, KeyClassification> 
   rateLimitCost: "opaque",
   escapeHatch: "modeled",
   dispatchOnly: "opaque",
+  returnsSecret: "opaque",
   runsWhenFeatureOff: "opaque",
   tenantlessAnonymous: "opaque",
   reserveBeforeTransaction: "opaque",

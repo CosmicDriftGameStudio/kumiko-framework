@@ -25,6 +25,7 @@ import {
 } from "./native-test-utils.tsx";
 
 const { HomeList } = await import("../native-home.tsx");
+const { ScreenReturnContext } = await import("../screen-return.ts");
 const { homeDashboardOf } = await import("../home-groups.ts");
 const { HomeNoticeContext } = await import("../home-screen-context.ts");
 const { GapBoardContext } = await import("../shell-shared.ts");
@@ -156,18 +157,20 @@ function renderHome({ menuOnly, list, notice, providers }: HomeSetup = {}) {
   const visibility = switchableVisibility();
   const homeDashboard = homeDashboardOf(menuNodes, { features: [feature] }, (label) => label);
   const page = (
-    <PageVisibilityProvider value={visibility}>
-      <GapBoardContext value={createGapBoard()}>
-        <HomeNoticeContext value={notice}>
-          <RedrawnHomeList
-            nodes={menuNodes}
-            features={[feature]}
-            homeDashboard={menuOnly ? undefined : homeDashboard}
-            {...list}
-          />
-        </HomeNoticeContext>
-      </GapBoardContext>
-    </PageVisibilityProvider>
+    <ScreenReturnContext value={visibility.onReturn}>
+      <PageVisibilityProvider value={visibility}>
+        <GapBoardContext value={createGapBoard()}>
+          <HomeNoticeContext value={notice}>
+            <RedrawnHomeList
+              nodes={menuNodes}
+              features={[feature]}
+              homeDashboard={menuOnly ? undefined : homeDashboard}
+              {...list}
+            />
+          </HomeNoticeContext>
+        </GapBoardContext>
+      </PageVisibilityProvider>
+    </ScreenReturnContext>
   );
   const view = renderNative(page, {
     nav: { navigate: (target) => void navigations.push(target) },
@@ -237,6 +240,15 @@ describe("the start page", () => {
     absent("list-count-ops:nav:notes");
     expect(server.batches).toEqual([["ops:query:tickets", "ops:query:note:list"]]);
     expect(server.singles).toEqual([]);
+  });
+
+  test("coming back to it reloads the counters and keeps the old ones meanwhile", async () => {
+    const { server, visibility } = renderHome({ menuOnly: true });
+    await shows(TICKET_COUNT, "7");
+    const loaded = server.batches.length;
+    act(visibility.comeBack);
+    expect(screen.getByTestId(TICKET_COUNT).textContent).toBe("7");
+    await waitFor(() => expect(server.batches.length).toBeGreaterThan(loaded));
   });
 
   test("the plus menu lists the create targets of the lists, a re-render keeps it", () => {

@@ -24,6 +24,7 @@ export function createEmailChallengeResendHandler(
 ) {
   return defineWriteHandler({
     name: "email-challenge-resend",
+    returnsSecret: true,
     schema: z.object({ challengeToken: z.string().min(1) }),
     access: { roles: ["anonymous"], personalData: "public-intake" },
     tenantlessAnonymous: true,

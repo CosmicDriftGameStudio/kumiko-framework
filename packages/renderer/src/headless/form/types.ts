@@ -317,6 +317,8 @@ export type SubmitConfig<TValues extends FormValues = FormValues> = {
   // When buildPayload nests values under a key, server issue paths carry it
   // ("changes.vin"); submit() strips this prefix so errors map onto form fields.
   readonly serverFieldPathPrefix?: string;
+  /** The write handler is `returnsSecret`: its answer is kept too briefly to promise a safe resend. */
+  readonly answerHoldsSecret?: boolean;
   /** Restricts submit()'s internal validate() call to these field names —
    *  same contract as validate()'s `scope` param. Set by RenderEdit when the
    *  caller's `fields` prop narrows which fields are rendered, so an

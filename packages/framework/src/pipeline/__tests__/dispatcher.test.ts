@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import {
   createRecordingProvider,
   expectError,
@@ -13,13 +13,14 @@ import {
   createRegistry,
   createTextField,
   defineFeature,
+  defineWriteHandler,
   type FeatureDefinition,
 } from "../../engine/index.ts";
 import type { TenantId } from "../../engine/types/identifiers.ts";
 import { createSecret } from "../../secrets/types.ts";
 import { createTestUser } from "../../seeding/seed-users.ts";
 import { createDispatcher } from "../dispatcher.ts";
-import type { IdempotencyGuard } from "../idempotency.ts";
+import { type IdempotencyGuard, SECRET_RESULT_TTL_SECONDS } from "../idempotency.ts";
 
 const admin = createTestUser({ roles: ["Admin"] });
 const guest = createTestUser({ roles: ["Guest"] });
@@ -466,6 +467,43 @@ describe("dispatcher.write idempotency", () => {
       dispatcher.write("echo:write:item:create", { name }, admin, requestId);
     expect(await create("A", "req-a")).toEqual({ isSuccess: true, data: { name: "A" } });
     expect(await create("B", "req-b")).toEqual({ isSuccess: true, data: { name: "B" } });
+  });
+
+  const keys = defineFeature("keys", (r) => {
+    r.writeHandler(
+      defineWriteHandler({
+        name: "mint",
+        returnsSecret: true,
+        schema: emptySchema,
+        handler: async () => ({ isSuccess: true, data: { token: "shown-once" } }),
+        access: { roles: ["Admin"] },
+      }),
+    );
+  });
+
+  test.each([
+    ["a plain batch keeps the default", ["echo:write:item:create"], undefined],
+    ["a returnsSecret command", ["keys:write:mint"], SECRET_RESULT_TTL_SECONDS],
+    [
+      "a batch holding one",
+      ["echo:write:item:create", "keys:write:mint"],
+      SECRET_RESULT_TTL_SECONDS,
+    ],
+  ])("result lifetime: %s", async (_name, types, maxTtlSeconds) => {
+    const guard = createMockIdempotencyGuard();
+    const store = spyOn(guard, "store");
+    const dispatcher = createDispatcher(
+      createRegistry([echoFeature, keys]),
+      {},
+      { idempotency: guard },
+    );
+    const result = await dispatcher.batch(
+      types.map((type) => ({ type, payload: { name: "a" } })),
+      admin,
+      "req-ttl",
+    );
+    expect(result.isSuccess).toBe(true);
+    expect(store.mock.calls[0]?.[5]).toBe(maxTtlSeconds);
   });
 });
 

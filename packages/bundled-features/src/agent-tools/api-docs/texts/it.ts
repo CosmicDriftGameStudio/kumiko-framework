@@ -40,7 +40,7 @@ export const itApiDocsTexts = {
       "`POST /api/batch` accetta `commands`, un elenco di chiamate di scrittura `{ type, payload }`. Vengono eseguite in una transazione: se una fallisce, nessuna ha effetto. La risposta ha allora `isSuccess: false`, l'`error` e `failedIndex`, la posizione della chiamata fallita contata da 0. `POST /api/query-batch` accetta `queries`, un elenco da 1 a 50 chiamate di lettura `{ type, payload }`. La risposta contiene `results` nello stesso ordine, ciascuno con `data` o `error`.",
     "overview.retry.heading": "Ripetere in sicurezza",
     "overview.retry.body":
-      "Invia un `requestId` con le chiamate di scrittura e di batch, una stringa qualsiasi unica per ogni modifica. Se la connessione cade, invia di nuovo la stessa chiamata con lo stesso `requestId` entro {seconds} secondi: ricevi il primo risultato e la modifica non viene eseguita due volte.",
+      "Invia un `requestId` con le chiamate di scrittura e di batch, una stringa qualsiasi unica per ogni modifica. Se la connessione cade, invia di nuovo la stessa chiamata con lo stesso `requestId` entro {minutes} minuti: ricevi il primo risultato e la modifica non viene eseguita due volte.",
     "tokens.title": "Token, errori ed elenchi",
     "tokens.description":
       "Crea un token per {appName}, scegli i suoi permessi e consulta errori ed elenchi.",
@@ -124,12 +124,14 @@ export const itApiDocsTexts = {
     "overview.failures.body":
       "Una chiamata fallita risponde con uno stato 4xx o 5xx. Con un 5xx l'errore è nostro. `error.code` indica il motivo, per esempio:",
     "overview.noResponse":
-      "Nessuna risposta? Invia di nuovo la stessa chiamata di scrittura con lo stesso `requestId` entro {seconds} secondi, così nulla avviene due volte.",
+      "Nessuna risposta? Invia di nuovo la stessa chiamata di scrittura con lo stesso `requestId` entro {minutes} minuti, così nulla avviene due volte.",
     "overview.allErrors": "Tutti i codici di errore sono elencati in {tokensTitle}.",
     "tokens.create.warning":
       "Il token smette di funzionare se cambi la password o lasci l'account. Per un programma sempre in esecuzione, crealo con un utente dedicato.",
     "reference.requestId":
-      "`requestId` è facoltativo ma consigliato: usane uno nuovo per ogni chiamata. Se non arriva risposta, invia di nuovo la stessa chiamata con lo stesso `requestId` entro {seconds} secondi: ricevi il primo risultato e nulla avviene due volte.",
+      "`requestId` è facoltativo ma consigliato: usane uno nuovo per ogni chiamata. Se non arriva risposta, invia di nuovo la stessa chiamata con lo stesso `requestId` entro {minutes} minuti: ricevi il primo risultato e nulla avviene due volte.",
+    "reference.requestIdSecret":
+      "La risposta di questa chiamata contiene qualcosa che viene mostrato una sola volta. Per questo qui ricevi di nuovo il primo risultato solo per {seconds} secondi.",
     "reference.listCall":
       "Questa chiamata restituisce un elenco e accetta i campi comuni degli elenchi, vedi {tokensTitle}.",
   },

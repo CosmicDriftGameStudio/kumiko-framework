@@ -43,6 +43,7 @@ import { HomeSections } from "./home-sections.tsx";
 import { GapCollectorProvider } from "./placeholders.tsx";
 import { ScreenHeaderContext, useLargeTitle } from "./screen-header.ts";
 import { ScreenRefreshContext, useScreenRefresh } from "./screen-refresh.tsx";
+import { useReloadOnReturn } from "./screen-return.ts";
 import { useSearchCapsuleContentInset } from "./search-capsule-inset.ts";
 import { ACCOUNT_SCREEN_ID, HOME_SCREEN_ID, useGapBoard } from "./shell-shared.ts";
 import { shellStyles } from "./shell-styles.ts";
@@ -318,6 +319,7 @@ export function HomeList({
   const { scrollRef, viewport, revealRow } = useScrollReveal();
   const [scrolled, setScrolled] = useState(false);
   const refresh = useScreenRefresh(true);
+  useReloadOnReturn(refresh.reload);
   const accountLast = useAccountLast(inSidebar);
   const accountRow = <AccountRow onPress={() => openScreen(ACCOUNT_SCREEN_ID)} />;
   const hasFab = Platform.OS === "android" && createButton !== undefined;

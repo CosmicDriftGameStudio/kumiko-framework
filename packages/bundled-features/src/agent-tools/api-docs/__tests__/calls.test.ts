@@ -11,7 +11,8 @@ import { createTenantFeature } from "../../../tenant/index.ts";
 import { createUserFeature } from "../../../user/feature.ts";
 import { generateApiDocs } from "../generate.ts";
 import type { ApiDocsHandler } from "../model.ts";
-import { errorsOfCall } from "../render-call.ts";
+import { errorsOfCall, exampleBlocks } from "../render-call.ts";
+import { apiDocsTextsFor } from "../texts/index.ts";
 import { fixtureConfig, fixtureInput } from "./fixtures.ts";
 
 const desk = defineFeature("desk", (r) => {
@@ -55,6 +56,25 @@ const { files, problems } = generateApiDocs(
   }),
 );
 const file = (path: string): string => files.get(path) ?? "";
+
+describe("repeat window of a call", () => {
+  const minting: ApiDocsHandler = {
+    qn: "desk:write:key:mint",
+    kind: "write",
+    title: {},
+    description: {},
+    fieldLabels: {},
+    example: undefined,
+    inputSchema: undefined,
+  };
+  const page = (handler: ApiDocsHandler) =>
+    exampleBlocks(handler, apiDocsTextsFor("en"), "https://api.example.test", false).join("\n");
+
+  test("only a call returning a secret names its shorter window", () => {
+    expect(page({ ...minting, returnsSecret: true })).toContain("only 60 seconds");
+    expect(page(minting)).not.toContain("only 60 seconds");
+  });
+});
 
 describe("errors of a call", () => {
   const callWith = (kind: "query" | "write", required: readonly string[]): ApiDocsHandler => ({

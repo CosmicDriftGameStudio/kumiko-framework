@@ -75,6 +75,6 @@ A failed call answers with status 4xx or 5xx. With a 5xx the fault is on our sid
 | `pat_rate_limited` | 429 | Too many calls with this token. Wait as many seconds as the `Retry-After` header says. |
 | `internal_error` | 500 | Unexpected server error. After a write call, first read whether the change arrived. If not, retry later. |
 
-No answer at all? Send the same write call again with the same `requestId` within 60 seconds, then nothing happens twice.
+No answer at all? Send the same write call again with the same `requestId` within 15 minutes, then nothing happens twice.
 
 All error codes are listed under Token, errors and lists.

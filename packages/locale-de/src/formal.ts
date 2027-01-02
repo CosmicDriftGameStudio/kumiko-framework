@@ -390,6 +390,8 @@ export const localeDeFormalOverrides: Readonly<Record<string, string>> = {
   "custom-fields.form.createMode": "Speichern Sie zuerst den Eintrag, um Custom-Felder zu setzen.",
   "dispatcher.errors.network":
     "Netzwerkfehler. Bitte überprüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
+  "dispatcher.errors.submit-unanswered":
+    "Keine Antwort vom Server. Vielleicht ist es schon angekommen. Lassen Sie das Formular offen und senden Sie es in den nächsten 15 Minuten unverändert noch einmal ab, dann wird es nicht doppelt gespeichert.",
   "errors.access.denied": "Dazu haben Sie keine Berechtigung.",
   "errors.demoReadOnly": "Diese Live-Demo ist schreibgeschützt.",
   "errors.download.urlMissing": "Download nicht verfügbar. Bitte versuchen Sie es erneut.",

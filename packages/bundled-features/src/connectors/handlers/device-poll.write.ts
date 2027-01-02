@@ -36,6 +36,7 @@ function outcome(data: DevicePollOutcome) {
 
 export const devicePollWrite = defineWriteHandler({
   name: "device-poll",
+  returnsSecret: true,
   schema: z.object({ deviceCode: z.string().min(1).max(200) }),
   access: { roles: access.system },
   agent: { expose: false },

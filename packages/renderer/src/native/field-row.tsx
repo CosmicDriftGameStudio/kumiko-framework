@@ -35,6 +35,16 @@ export const fieldRowStyles = createThemedStyles((colors) => {
     // A switch is narrow: its name gets the rest of the row, otherwise long names wrap early or break inside a word.
     labelBoxBesideSwitch: { flex: 1, maxWidth: "100%" },
     valueSwitch: { flex: 0 },
+    // Without a flex basis of 0 the value keeps its own width and moves under a name it does not fit beside.
+    // alignContent keeps a single line centred, which alignItems no longer does once a row may wrap.
+    rowWrapping: { flexWrap: "wrap", alignContent: "center", rowGap: 4 },
+    labelBoxWrapping: { maxWidth: "100%" },
+    valueWrapping: {
+      flexGrow: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "flex-end",
+    },
     labelError: { color: colors.destructive },
     locked: { flex: 1, fontSize: FIELD_FONT_SIZE, color: colors.mutedForeground, ...font },
     lockedValue: {
@@ -62,13 +72,21 @@ export function useFieldChrome(): FieldChrome | undefined {
 export function FieldRowLabel({
   chrome,
   onPress,
+  wraps = false,
 }: {
   readonly chrome: FieldChrome;
   readonly onPress?: (() => void) | undefined;
+  readonly wraps?: boolean;
 }): ReactNode {
   const styles = useThemedStyles(fieldRowStyles);
   return (
-    <View style={[styles.labelBox, chrome.shape === "switch" && styles.labelBoxBesideSwitch]}>
+    <View
+      style={[
+        styles.labelBox,
+        chrome.shape === "switch" && styles.labelBoxBesideSwitch,
+        wraps && styles.labelBoxWrapping,
+      ]}
+    >
       <Text
         nativeID={chrome.labelId}
         onPress={onPress}
@@ -84,18 +102,27 @@ export function FieldRowLabel({
 export function FieldRow({
   chrome,
   onLabelPress,
+  wrapsWhenNarrow = false,
   children,
 }: {
   readonly chrome: FieldChrome;
   /** A tap on the name acts on the control, like a system form row. */
   readonly onLabelPress?: (() => void) | undefined;
+  /** For a control of fixed width, which would otherwise spill over the name. */
+  readonly wrapsWhenNarrow?: boolean;
   readonly children: ReactNode;
 }): ReactNode {
   const styles = useThemedStyles(fieldRowStyles);
   return (
-    <View style={styles.row}>
-      <FieldRowLabel chrome={chrome} onPress={onLabelPress} />
-      <View style={[styles.value, chrome.shape === "switch" && styles.valueSwitch]}>
+    <View style={[styles.row, wrapsWhenNarrow && styles.rowWrapping]}>
+      <FieldRowLabel chrome={chrome} onPress={onLabelPress} wraps={wrapsWhenNarrow} />
+      <View
+        style={
+          wrapsWhenNarrow
+            ? styles.valueWrapping
+            : [styles.value, chrome.shape === "switch" && styles.valueSwitch]
+        }
+      >
         {children}
       </View>
     </View>

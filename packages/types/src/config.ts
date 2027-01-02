@@ -609,8 +609,18 @@ export type TemplateListVariableDef = TemplateVariableCommon & {
 // FileRef id or id[] of the record's images; only an images block renders it, never inline text.
 export type TemplateImagesVariableDef = TemplateVariableCommon & { readonly type: "images" };
 
+// Keys of the stages reached, the last one current; a string names the current stage only. The keys
+// are internal, so only a steps block renders it, never inline text.
+export type TemplateStepsVariableDef = TemplateVariableCommon & {
+  readonly type: "steps";
+  readonly example?: string | readonly string[];
+};
+
 export type TemplateVariableDef =
-  TemplateScalarVariableDef | TemplateListVariableDef | TemplateImagesVariableDef;
+  | TemplateScalarVariableDef
+  | TemplateListVariableDef
+  | TemplateImagesVariableDef
+  | TemplateStepsVariableDef;
 
 export type TemplateVariables = Readonly<Record<string, TemplateVariableDef>>;
 

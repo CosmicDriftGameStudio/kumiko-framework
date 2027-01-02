@@ -1,4 +1,7 @@
-import { IDEMPOTENCY_TTL_SECONDS } from "@cosmicdrift/kumiko-framework/pipeline";
+import {
+  IDEMPOTENCY_TTL_SECONDS,
+  SECRET_RESULT_TTL_SECONDS,
+} from "@cosmicdrift/kumiko-framework/pipeline";
 import { isPlainObject } from "@cosmicdrift/kumiko-types/type-guards";
 import { curlExample } from "./curl.ts";
 import { codeSpan, fenced } from "./markdown.ts";
@@ -6,7 +9,7 @@ import type { ApiDocsGrantLevel, ApiDocsHandler, ApiDocsScope } from "./model.ts
 import { type ApiDocsTexts, type DocumentedErrorCode, formatApiDocsText } from "./texts/index.ts";
 
 export function repeatText(template: string): string {
-  return formatApiDocsText(template, { seconds: IDEMPOTENCY_TTL_SECONDS });
+  return formatApiDocsText(template, { minutes: IDEMPOTENCY_TTL_SECONDS / 60 });
 }
 
 /** A token right as the token page names it: area and level, not the grant code. */
@@ -33,6 +36,14 @@ export function exampleBlocks(
     fenced("bash", curlExample(handler, baseUrl)),
     ...(handler.kind === "write" && explainsRequestId
       ? [repeatText(text["reference.requestId"])]
+      : []),
+    // Also where the page explains requestId once: this call's window differs from that one.
+    ...(handler.returnsSecret
+      ? [
+          formatApiDocsText(text["reference.requestIdSecret"], {
+            seconds: SECRET_RESULT_TTL_SECONDS,
+          }),
+        ]
       : []),
     ...(response === undefined
       ? []

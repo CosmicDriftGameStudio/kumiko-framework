@@ -363,6 +363,28 @@ describe("timestamp input with a system picker", () => {
   });
 });
 
+describe("start value of an empty timestamp", () => {
+  test("is not before the minimum", async () => {
+    setSystemTime(new Date(2026, 5, 8, 7, 20));
+    const onChange = spy();
+    renderWithPicker(
+      <TimestampHarness initial="" wallClock min="2026-06-08T23:00" onChange={onChange} />,
+    );
+    await click("Choose");
+    expect(onChange).toHaveBeenCalledWith("2026-06-08T23:00");
+  });
+});
+
+describe("timestamp row", () => {
+  test("lets the value move under a name it does not fit beside", () => {
+    renderWithPicker(<TimestampHarness initial="2026-06-08T10:00" wallClock />);
+    const name = screen.getByText("Start").parentElement;
+    const row = name?.parentElement;
+    expect(row && getComputedStyle(row).flexWrap).toBe("wrap");
+    expect(name && getComputedStyle(name).maxWidth).toBe("100%");
+  });
+});
+
 describe("located timestamp input", () => {
   const berlin = (at: string) => ({ at, tz: "Europe/Berlin" });
 

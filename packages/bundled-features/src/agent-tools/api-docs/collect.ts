@@ -126,6 +126,7 @@ function buildHandler(
     inputSchema,
     fieldLabels,
     example: examples.get(qn),
+    ...("returnsSecret" in def && def.returnsSecret && { returnsSecret: true }),
   };
 }
 

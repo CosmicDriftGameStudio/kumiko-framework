@@ -37,7 +37,7 @@ export function deriveFieldHints(input: FieldHintInput) {
   return {
     ...selectFieldHints(input),
     ...textFieldHints(fieldDef),
-    ...dateFieldHints(fieldDef),
+    ...dateFieldHints(fieldDef, input.values),
     ...numericFieldHints(fieldDef, currency),
     ...referenceFieldHints(input),
     ...fileFieldHints(input),
@@ -155,7 +155,7 @@ function textFieldHints(fieldDef: EntityFieldDef) {
   };
 }
 
-function dateFieldHints(fieldDef: EntityFieldDef) {
+function dateFieldHints(fieldDef: EntityFieldDef, values: Readonly<Record<string, unknown>>) {
   const isDated =
     fieldDef.type === "date" ||
     fieldDef.type === "timestamp" ||
@@ -164,8 +164,16 @@ function dateFieldHints(fieldDef: EntityFieldDef) {
   return {
     ...(fieldDef.type === "timestamp" && fieldDef.locatedBy !== undefined && { wallClock: true }),
     ...definedProps(fieldDef, ["min", "max"]),
+    ...notBeforeHint(fieldDef, values),
     ...(fieldDef.locale !== undefined && { dateLocale: fieldDef.locale }),
   };
+}
+
+// The other field's value replaces a static `min`; the server still enforces the static one.
+function notBeforeHint(fieldDef: EntityFieldDef, values: Readonly<Record<string, unknown>>) {
+  if (fieldDef.type !== "timestamp" || fieldDef.notBefore === undefined) return {};
+  const other = values[fieldDef.notBefore];
+  return typeof other === "string" && other !== "" ? { min: other } : {};
 }
 
 function numericFieldHints(fieldDef: EntityFieldDef, currency: string) {

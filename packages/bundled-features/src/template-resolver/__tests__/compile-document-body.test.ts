@@ -328,6 +328,15 @@ describe("compileDocumentBodyToHandlebars :: steps block", () => {
     expect(compile('<div data-steps="stage"><span data-step="a&quot;b">A</span></div>')).toBe("");
   });
 
+  test("a steps variable is never printed as text", () => {
+    const withStage = { stage: templateVariable.steps() };
+    const out = compileDocumentBodyToHandlebars(
+      '<p>a <span data-variable="stage"></span>b</p>',
+      withStage,
+    );
+    expect(out).toBe("<p>a b</p>");
+  });
+
   test("headings get their size inline for mail only", () => {
     expect(compile("<h1>T</h1>")).toBe("<h1>T</h1>");
     expect(

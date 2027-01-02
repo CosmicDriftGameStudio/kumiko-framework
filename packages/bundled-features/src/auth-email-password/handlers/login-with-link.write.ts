@@ -67,6 +67,7 @@ export type LoginWithLinkOptions = Pick<LoginHandlerOptions, "mfaStatusChecker">
 export function createLoginWithLinkHandler(opts: LoginWithLinkOptions = {}) {
   return defineWriteHandler({
     name: "login-with-link",
+    returnsSecret: true,
     schema: z.object({ token: z.string().min(1).max(512) }),
     access: { roles: ["anonymous"] },
     // The token has 256 bits, so guessing is hopeless; the IP bucket only bounds probing volume.

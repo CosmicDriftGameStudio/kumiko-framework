@@ -3,7 +3,11 @@ import { sleep, waitFor } from "@cosmicdrift/kumiko-testing/helpers";
 import { createTestRedis, type TestRedis } from "@cosmicdrift/kumiko-testing/stack";
 import { generateId } from "../../utils/index.ts";
 import { createEventDedup } from "../event-dedup.ts";
-import { createIdempotencyGuard, IDEMPOTENCY_TTL_SECONDS } from "../idempotency.ts";
+import {
+  createIdempotencyGuard,
+  IDEMPOTENCY_TTL_SECONDS,
+  SECRET_RESULT_TTL_SECONDS,
+} from "../idempotency.ts";
 import { RedisKeys } from "../redis-keys.ts";
 
 let testRedis: TestRedis;
@@ -78,6 +82,16 @@ describe("idempotency guard", () => {
     await (await acquire()).store("done");
     const ttl = await testRedis.redis.ttl(key);
     expect(ttl).toBeWithin(IDEMPOTENCY_TTL_SECONDS - 5, IDEMPOTENCY_TTL_SECONDS + 1);
+  });
+
+  test("a result with a lower cap is kept only that long", async () => {
+    const { identity, check, key } = request();
+    const guard = createIdempotencyGuard(testRedis.redis);
+    const first = await check();
+    if (first.status !== "acquired") throw new Error(`expected the lock: ${first.status}`);
+    const { tenantId, userId, requestId } = identity;
+    await guard.store(tenantId, userId, requestId, first.token, {}, SECRET_RESULT_TTL_SECONDS);
+    expect(await testRedis.redis.ttl(key)).toBeWithin(1, SECRET_RESULT_TTL_SECONDS + 1);
   });
 
   test("a repeated request gets the stored result until the TTL is over", async () => {

@@ -1057,6 +1057,7 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "kumiko.secretMint.done": "Done.",
 
     "kumiko.validation.required": "Required.",
+    "kumiko.validation.beforeStart": "Must not be earlier than the start.",
     "kumiko.validation.optionNotAvailable": "Not available for the current selection.",
     "kumiko.validation.invalid": "Invalid value.",
     "kumiko.validation.too-short": "Too short (at least {min} characters).",
@@ -1136,6 +1137,8 @@ export const kumikoDefaultTranslations: TranslationsByLocale = {
     "auth.errors.tenantMismatchNamed":
       "This tab belongs to {current}. In another tab you are now working in a different workspace, so nothing was loaded or saved here. Switch back to {current} there and you can continue here with what you entered. Reloading this page discards it.",
     "dispatcher.errors.network": "Network error. Please check your connection and try again.",
+    "dispatcher.errors.submit-unanswered":
+      "No answer from the server. It may already have arrived. Keep the form open and send it again unchanged within the next 15 minutes and it will not be saved twice.",
     "dispatcher.errors.aborted": "Request was cancelled.",
   },
 };

@@ -20,7 +20,7 @@ const name = column("name");
 const short = column("rentShort", { label: "Rent", showOnNarrowOnly: true });
 const full = column("rent", { label: "Rent", hideOnNarrow: true });
 const start = column("start", { label: "Start", hideOnNarrow: true });
-const lease = { name: "Lease A", rentShort: "1,450 base", rent: "1,450" };
+const lease = { name: "Lease A", rentShort: "1,450 base", rent: "1,450", start: "May 1" };
 
 test.each<[string, columns: Column[], rent: unknown, fields: string[]]>([
   ["is left out when the list has the full column", [name, short, full], "1,450", ["rent"]],
@@ -53,4 +53,9 @@ test("an erased status detail reads as deleted on the row's page", () => {
     reason: PII_ERASED_SENTINEL,
   });
   expect(entry?.value).toBe("Closed · kumiko.pii.erased");
+});
+
+test("an empty column the narrow list leaves out has no line, other empty columns keep theirs", () => {
+  const columns = [name, column("city"), column("correctedAt", { hideOnNarrow: true })];
+  expect(entriesOf(columns, { name: "Ada" }).map(({ field }) => field)).toEqual(["city"]);
 });

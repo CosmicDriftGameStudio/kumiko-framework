@@ -6,7 +6,7 @@ import type { ActionFormScreenDefinition } from "@cosmicdrift/kumiko-framework/u
 import { type ReactNode, useState } from "react";
 import type { WriteResult } from "../../headless/index.ts";
 import type { FieldProps, KeyValueListProps } from "../../primitives.tsx";
-import { act, fireEvent, screen, waitFor } from "../../web/__tests__/test-utils.tsx";
+import { act, fireEvent, render, screen, waitFor } from "../../web/__tests__/test-utils.tsx";
 import { ActionFormBody } from "../action-form-body.tsx";
 import { type ActionNotice, ActionNoticeProvider } from "../client-actions.tsx";
 import { useNavigateWithInitialValues } from "../nav.tsx";
@@ -173,6 +173,23 @@ describe("where the submit goes", () => {
       "ai:write:execute-dialog-step",
       "app:write:compose",
     ]);
+  });
+
+  test.each<[string, FormOverrides, RegExp]>([
+    ["keeps its answer", {}, /may already have arrived/],
+    ["returns a secret", { returnsSecret: true }, /check your connection/],
+  ])("a lost answer of a handler that %s says what can be promised", async (_, overrides, text) => {
+    const error = {
+      code: "network_error",
+      httpStatus: 0,
+      i18nKey: "dispatcher.errors.network",
+      message: "offline",
+    };
+    await openForm({ overrides, saved: { isSuccess: false, error } });
+    await submit();
+    // The test Form does not draw the banner slot.
+    const banner = render(<div>{shown.form?.errorBanner}</div>);
+    expect(banner.container.textContent).toMatch(text);
   });
 
   test("a server issue under values.subject shows at the field subject", async () => {

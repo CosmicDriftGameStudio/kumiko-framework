@@ -35,6 +35,7 @@ function result(data: DeviceStartResult) {
 // TenantAdmin confirms. Only hashes are stored. Beyond the open-request caps it starts nothing.
 export const deviceStartWrite = defineWriteHandler({
   name: "device-start",
+  returnsSecret: true,
   schema: z.object({
     requestIp: z.string().max(64),
     maxStartsPerMinute: z.number().int().positive().default(PAIRING_STARTS_PER_MINUTE),

@@ -71,7 +71,11 @@ function projectScreen(
     case "actionForm":
       return projectActionFormScreen(screen, urlPrefillFields(), context);
     case "secretMint":
-      return { ...screen, urlPrefillFields: sortedUrlPrefillFields(urlPrefillFields()) };
+      return {
+        ...screen,
+        urlPrefillFields: sortedUrlPrefillFields(urlPrefillFields()),
+        ...handlerReturnsSecret(screen.handler, registry),
+      };
     default:
       return screen;
   }
@@ -100,8 +104,13 @@ function projectActionFormScreen(
       new Set([...(urlPrefillFields ?? []), ...(screen.linkPrefillFields ?? [])]),
     ),
     ...(excluded !== undefined && { writeExcludedFields: excluded }),
+    ...handlerReturnsSecret(screen.handler, registry),
     ...(labelEntityFields.length > 0 && { labelEntityFields }),
   };
+}
+
+function handlerReturnsSecret(handler: string, registry: Registry): { returnsSecret?: true } {
+  return registry.getWriteHandler(handler)?.returnsSecret ? { returnsSecret: true } : {};
 }
 
 function actionFormLabelEntityFields(

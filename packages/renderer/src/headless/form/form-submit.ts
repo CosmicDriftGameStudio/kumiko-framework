@@ -19,6 +19,9 @@ import type {
 } from "./types.ts";
 import { groupIssuesByPath } from "./zod-bridge.ts";
 
+// Only a form submit keeps its requestId for the retry, so only it may promise no double save (within IDEMPOTENCY_TTL_SECONDS).
+const UNANSWERED_SUBMIT_I18N_KEY = "dispatcher.errors.submit-unanswered";
+
 type Attempt = { readonly requestId: string; readonly fingerprint: string };
 
 type OutgoingSubmit<TValues extends FormValues> = {
@@ -126,7 +129,11 @@ async function sendSubmit<TValues extends FormValues, TCtx, TData>(
   retryKeys.record(attempt, result);
 
   if (!result.isSuccess) {
-    const error = showServerErrors(form, result.error, config.serverFieldPathPrefix);
+    const shown = showServerErrors(form, result.error, config.serverFieldPathPrefix);
+    const error =
+      isTransportFailure(result) && !config.answerHoldsSecret
+        ? { ...shown, i18nKey: UNANSWERED_SUBMIT_I18N_KEY }
+        : shown;
     return { validationBlocked: false, isSuccess: false, isNoOp: false, error };
   }
   rememberSentEmpties(payload, form.forceIncludeEmpty);

@@ -2520,6 +2520,7 @@ type SubmitConfig<TValues extends FormValues = FormValues> = {
   omitFields?: string[]; // Top-level payload keys removed right before dispatch, for fields that are shown or validated but must not reach the write handler.
   buildPayload?: (snapshot: FormSnapshot<TValues>, shapedValues: unknown) => unknown;
   serverFieldPathPrefix?: string;
+  answerHoldsSecret?: boolean; // The write handler is `returnsSecret`: its answer is kept too briefly to promise a safe resend.
   validateScope?: string[]; // Restricts submit()'s internal validate() call to these field names — same contract as validate()'s `scope` param.
 };
 type SubmitOverrides<TValues extends FormValues> = { // Applies to one submit only.
@@ -4714,6 +4715,7 @@ type TimestampFieldDef = PiiAndFieldState & {
   sensitive?: boolean;
   access?: FieldAccess;
   locatedBy?: string; // Marker: this timestamp field represents wall-clock time at a location.
+  notBefore?: string; // Name of another timestamp field of the same form this value must not precede.
   min?: string; // Permitted bounds as ISO datetime values.
   max?: string;
   locale?: string; // Format/locale override for display and input parsing.

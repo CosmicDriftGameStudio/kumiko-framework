@@ -68,6 +68,7 @@ export const paragraphTextKeys = [
   "overview.allErrors",
   "tokens.create.warning",
   "reference.requestId",
+  "reference.requestIdSecret",
   "reference.listCall",
   "overview.intro",
   "overview.endpoints.query",

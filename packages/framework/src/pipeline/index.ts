@@ -40,7 +40,11 @@ export type { PruneEventsOptions } from "./event-retention.ts";
 export { ConsumerLagError, pruneEvents } from "./event-retention.ts";
 export { FORGOTTEN_KEYS_CONSUMER_NAME } from "./forgotten-keys-consumer.ts";
 export type { IdempotencyGuard } from "./idempotency.ts";
-export { createIdempotencyGuard, IDEMPOTENCY_TTL_SECONDS } from "./idempotency.ts";
+export {
+  createIdempotencyGuard,
+  IDEMPOTENCY_TTL_SECONDS,
+  SECRET_RESULT_TTL_SECONDS,
+} from "./idempotency.ts";
 export { assertIrreversibleOperationAllowed } from "./irreversible-operation-gate.ts";
 export type { SystemHooks } from "./lifecycle-pipeline.ts";
 export { createLifecycleHooks } from "./lifecycle-pipeline.ts";

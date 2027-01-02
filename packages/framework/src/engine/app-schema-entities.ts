@@ -174,6 +174,8 @@ const FORWARDED_FIELD_PROPERTIES: readonly (readonly [
   ["writeOnly", isTrueValue],
   // timestamp: the edit view-model derives its wall-clock input mode from this.
   ["locatedBy", isStringValue],
+  // timestamp: the renderer derives the lower bound and the submit check from the named field.
+  ["notBefore", isStringValue],
   // file/image/images: upload picker constraints; the first variant key picks
   // the preview variant.
   ["accept", isJsonSafeArray],

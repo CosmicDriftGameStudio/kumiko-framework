@@ -837,6 +837,8 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "dispatcher.errors.aborted": "Anfrage abgebrochen.",
   "dispatcher.errors.network":
     "Netzwerkfehler. Bitte überprüfe deine Verbindung und versuche es erneut.",
+  "dispatcher.errors.submit-unanswered":
+    "Keine Antwort vom Server. Vielleicht ist es schon angekommen. Lass das Formular offen und sende es in den nächsten 15 Minuten unverändert noch einmal ab, dann wird es nicht doppelt gespeichert.",
   "errors.access.denied": "Dazu hast du keine Berechtigung.",
   "errors.access.fieldApprovalRequired": "Diese Änderung braucht eine Freigabe.",
   "errors.cap.exceeded":
@@ -1740,6 +1742,7 @@ export const localeDeBundle: Readonly<Record<string, string>> = {
   "kumiko.validation.invalid": "Ungültiger Wert.",
   "kumiko.validation.out-of-range": "Wert außerhalb des erlaubten Bereichs.",
   "kumiko.validation.required": "Pflichtfeld.",
+  "kumiko.validation.beforeStart": "Darf nicht vor dem Beginn liegen.",
   "kumiko.validation.optionNotAvailable": "Für die aktuelle Auswahl nicht verfügbar.",
   "kumiko.validation.too-long": "Zu lang. Höchstens {max} Zeichen erlaubt.",
   "kumiko.validation.too-short": "Zu kurz. Mindestens {min} Zeichen erforderlich.",

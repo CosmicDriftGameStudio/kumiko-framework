@@ -45,7 +45,7 @@ curl -X POST \
 }'
 ```
 
-`requestId` ist freiwillig, aber empfohlen: Nimm für jeden Aufruf eine neue. Kommt keine Antwort, sende denselben Aufruf mit derselben `requestId` innerhalb von 60 Sekunden erneut: Du bekommst das erste Ergebnis und nichts passiert doppelt.
+`requestId` ist freiwillig, aber empfohlen: Nimm für jeden Aufruf eine neue. Kommt keine Antwort, sende denselben Aufruf mit derselben `requestId` innerhalb von 15 Minuten erneut: Du bekommst das erste Ergebnis und nichts passiert doppelt.
 
 **Beispielantwort**
 
@@ -105,7 +105,7 @@ curl -X POST \
 }'
 ```
 
-`requestId` ist freiwillig, aber empfohlen: Nimm für jeden Aufruf eine neue. Kommt keine Antwort, sende denselben Aufruf mit derselben `requestId` innerhalb von 60 Sekunden erneut: Du bekommst das erste Ergebnis und nichts passiert doppelt.
+`requestId` ist freiwillig, aber empfohlen: Nimm für jeden Aufruf eine neue. Kommt keine Antwort, sende denselben Aufruf mit derselben `requestId` innerhalb von 15 Minuten erneut: Du bekommst das erste Ergebnis und nichts passiert doppelt.
 
 **Beispielantwort**
 
@@ -190,7 +190,7 @@ curl -X POST \
 }'
 ```
 
-`requestId` ist freiwillig, aber empfohlen: Nimm für jeden Aufruf eine neue. Kommt keine Antwort, sende denselben Aufruf mit derselben `requestId` innerhalb von 60 Sekunden erneut: Du bekommst das erste Ergebnis und nichts passiert doppelt.
+`requestId` ist freiwillig, aber empfohlen: Nimm für jeden Aufruf eine neue. Kommt keine Antwort, sende denselben Aufruf mit derselben `requestId` innerhalb von 15 Minuten erneut: Du bekommst das erste Ergebnis und nichts passiert doppelt.
 
 **Beispielantwort**
 
