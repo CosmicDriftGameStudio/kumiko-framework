@@ -257,6 +257,32 @@ describe("proposalFieldRows for a 3-segment handler QN", () => {
   });
 });
 
+describe("proposalFieldRows for money values", () => {
+  const rowsOf = (input: Readonly<Record<string, unknown>>) =>
+    proposalFieldRows("billing:write:invoice:close", input, t, undefined, undefined, undefined, {
+      locale: "en-GB",
+    });
+
+  test("an amount with its currency reads as money, on its own, nested and in a list", () => {
+    const price = { amount: 1749000, currency: "GBP" };
+    expect(rowsOf({ price })).toEqual([{ id: "price", label: "price", value: "£17,490.00" }]);
+    expect(rowsOf({ offer: { price } })[0]?.children?.[0]?.value).toBe("£17,490.00");
+    expect(rowsOf({ rates: [price] })[0]?.value).toBe("£17,490.00");
+    expect(rowsOf({ price: { amount: 500, currency: "JPY" } })[0]?.value).toBe("JP¥500");
+  });
+
+  test("anything but exactly amount and currency keeps its own lines, so nothing is hidden", () => {
+    const withMore = rowsOf({ price: { amount: 100, currency: "EUR", taxFree: true } });
+    expect(withMore[0]?.children?.map((child) => child.id)).toEqual([
+      "price.amount",
+      "price.currency",
+      "price.taxFree",
+    ]);
+    expect(rowsOf({ price: { amount: 1.5, currency: "EUR" } })[0]?.children).toHaveLength(2);
+    expect(rowsOf({ price: { amount: 100, currency: "credits" } })[0]?.children).toHaveLength(2);
+  });
+});
+
 describe("proposalFieldRows for nested values", () => {
   const nestedT = (key: string, params?: Record<string, unknown>) =>
     key === "ai-agent:ui.proposalMoreEntries" ? `+${String(params?.["count"])} more` : t(key);

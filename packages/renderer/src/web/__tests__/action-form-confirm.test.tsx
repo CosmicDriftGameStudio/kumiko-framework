@@ -64,6 +64,22 @@ describe("actionForm confirm dialog", () => {
     expect(view.opened).toHaveLength(1);
   });
 
+  test("with a sidebar it stays a page, so the preview beside the button is not lost", () => {
+    showForm(
+      {
+        fields: { id: { type: "text" } },
+        layout: { sections: [{ fields: [{ field: "id", visible: false }] }] },
+        summary,
+        redirect: "customer-list",
+        slots: { sidebar: { react: { __component: "LetterPreview" } } },
+        submitPrefilled: true,
+      },
+      { texts },
+    );
+    screen.getByTestId("render-edit-submit");
+    expect(screen.queryByTestId("render-edit-confirm-confirm")).toBeNull();
+  });
+
   test("with an input it stays a page", () => {
     showForm({ fields: { name: { type: "text" } }, summary, redirect: "customer-list" }, { texts });
     screen.getByTestId("render-edit-submit");
