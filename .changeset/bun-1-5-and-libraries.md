@@ -1,0 +1,15 @@
+---
+"@cosmicdrift/kumiko-dev-server": patch
+"@cosmicdrift/kumiko-framework": patch
+"@cosmicdrift/kumiko-bundled-features": patch
+---
+
+New apps start on Bun 1.5.0. The framework and its tests run on Bun 1.5.0, and its libraries are on their newest minor versions.
+
+<!-- kumiko-changes
+feature: framework
+type: improvement
+title: Scaffolded apps pin Bun 1.5.0
+detail: The framework builds and tests on Bun 1.5.0. Bun 1.4.5 stays the minimum for existing apps.
+migration: Optional. Raise BUN_VERSION in an existing deploy Dockerfile to 1.5.0 and bun-types to ^1.5.0 by hand. On Bun 1.5.0 a module mock ends with the test file that made it, and mocking a module again drops importers that are already loaded; move mocks shared by several test files into a preload.
+-->
