@@ -100,10 +100,15 @@ class VersionConflictError extends ConflictError {
 ## Types
 
 ```ts
-type ErrorDocsConfig = { // Links an app's own error reasons to its own docs; uncovered reasons fall back to the framework page of the error code.
-  baseUrl: string;
-  reasons?: string[] | "all";
-};
+type ErrorDocsConfig = // `{ baseUrl, reasons }` links an app's own error reasons to its own docs; uncovered reasons fall back to the framework page of the error code.
+  | {
+    baseUrl: string;
+    reasons?: string[] | "all";
+  }
+  | {
+    page: string;
+  }
+;
 type FailureReasons<TName extends string> = {
   reasonOf(name: TName): string; // The `details.reason` slug a client compares against: `alreadyPaid` → `already_paid`.
   translationKeys: TranslationKeys; // `<feature>.errors.<name>` → texts; register with `r.translations({ keys })` and ship to the client bundle.
