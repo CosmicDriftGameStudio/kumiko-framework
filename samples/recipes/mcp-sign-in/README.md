@@ -12,7 +12,7 @@ These steps expose the tasks of the quickstart app. MCP is
 the protocol AI clients use to call your app.
 
 1. Install the sign-in package, on the same version as your other `@cosmicdrift/*` packages
-   (newer than 0.431.0), and add this file:
+   (0.432.0 or newer), and add this file:
 
 ```bash
 bun add @cosmicdrift/kumiko-oauth-server
